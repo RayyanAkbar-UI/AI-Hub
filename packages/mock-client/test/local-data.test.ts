@@ -454,35 +454,82 @@ describe('deleting a conversation', () => {
     expect(state.messages[0]?.parentId).toBeNull();
   });
 
-  it('gives a repeated start the conversation that its first attempt stored', async () => {
-    const shared = createMemoryStateStore();
-    let loseNext = false;
-    const client = createMockClient({
-      pause: async () => undefined,
-      store: {
-        read: () => shared.read(),
-        update: async (change) => {
-          await shared.update(change);
-          if (!loseNext) return;
-          loseNext = false;
-          throw new Error('connection lost');
+  describe('when a write is stored but reported as failed', () => {
+    /** `afterLoss` runs in another tab between the lost report and the next attempt. */
+    const setupLoss = async (afterLoss?: (other: AiHubClient) => Promise<void>) => {
+      const shared = createMemoryStateStore();
+      const other = createMockClient({ store: shared });
+      let loseNext = false;
+      const client = createMockClient({
+        pause: async () => undefined,
+        store: {
+          read: () => shared.read(),
+          update: async (change) => {
+            await shared.update(change);
+            if (!loseNext) return;
+            loseNext = false;
+            await afterLoss?.(other);
+            throw new Error('connection lost');
+          },
         },
-      },
+      });
+      const epoch = await epochOf(client);
+      const request = makeRequest({ conversationId: uuid() });
+      const { estimateId } = await client.estimate({ request, epoch });
+      const input = { request, estimateId, epoch, draftEditId: uuid() };
+      const stored = async () => LocalStateSchema.parse(await shared.read());
+      return { client, input, stored, loseNextReport: () => (loseNext = true) };
+    };
+
+    const deleteAll = async (other: AiHubClient): Promise<void> => {
+      const { epoch, conversations } = await other.loadState();
+      for (const { id } of conversations) await other.deleteConversation({ id, epoch });
+    };
+
+    it('gives a repeated start the conversation that its first attempt stored', async () => {
+      const { client, input, stored, loseNextReport } = await setupLoss();
+      loseNextReport();
+      expect(await codeOf(client.startRun(input))).toContain('connection lost');
+      const job = await client.startRun(input);
+      await collect(client, job.id);
+      const state = await stored();
+      expect(job.conversationId).toBe(only(state.conversations).id);
+      expect(state.messages.map(({ conversationId }) => conversationId)).toEqual([
+        job.conversationId,
+        job.conversationId,
+      ]);
     });
-    const epoch = await epochOf(client);
-    const request = makeRequest({ conversationId: uuid() });
-    const { estimateId } = await client.estimate({ request, epoch });
-    const input = { request, estimateId, epoch, draftEditId: uuid() };
-    loseNext = true;
-    expect(await codeOf(client.startRun(input))).toContain('connection lost');
-    const job = await client.startRun(input);
-    await collect(client, job.id);
-    const state = LocalStateSchema.parse(await shared.read());
-    expect(job.conversationId).toBe(only(state.conversations).id);
-    expect(state.messages.map(({ conversationId }) => conversationId)).toEqual([
-      job.conversationId,
-      job.conversationId,
-    ]);
+
+    it('never brings a question back that was deleted before the repeated start', async () => {
+      const { client, input, stored, loseNextReport } = await setupLoss(deleteAll);
+      loseNextReport();
+      expect(await codeOf(client.startRun(input))).toContain('connection lost');
+      const before = await stored();
+      expect(before.messages).toEqual([]);
+      for (let attempt = 0; attempt < 2; attempt++) {
+        expect(await codeOf(client.startRun(input))).toBe('JOB_CANCELLED');
+      }
+      expect(await stored()).toEqual(before);
+      expect(before.simulatedCreditBalance).toBe(INITIAL_SIMULATED_CREDITS);
+
+      // The same prompt under a new request ID is new work.
+      expect((await runToEnd(client)).at(-1)?.kind).toBe('run.completed');
+      expect((await stored()).messages).toHaveLength(2);
+    });
+
+    it('does not claim that nothing was charged if the answer was deleted at once', async () => {
+      const { client, input, stored, loseNextReport } = await setupLoss(deleteAll);
+      const { id } = await client.startRun(input);
+      loseNextReport();
+      expect((await collect(client, id)).at(-1)).toMatchObject({
+        kind: 'run.failed',
+        payload: { error: { code: 'UNKNOWN_USAGE' } },
+      });
+      expect(await stored()).toMatchObject({
+        messages: [],
+        simulatedCreditBalance: INITIAL_SIMULATED_CREDITS - MOCK_RUN_COST,
+      });
+    });
   });
 
   it('leaves other conversations and their runs alone', async () => {

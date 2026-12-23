@@ -86,6 +86,8 @@ interface Start {
   /** The user message, new or already stored. */
   readonly questionId: Uuid;
   readonly answerId: Uuid;
+  /** A write of the question was tried. If it failed, it may still have been stored. */
+  isTried: boolean;
   /** Shared by calls that arrive while the first one is still being stored. */
   pending: Promise<Job> | undefined;
 }
@@ -460,12 +462,17 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
   const complete = (run: Run): Promise<void> =>
     enqueue(async () => {
       if (isFinished(run)) return;
+      let isTried = false;
       const write = (): Promise<void> =>
         commit(run.start.epoch, (state) => {
+          if (isTried && !isAsked(run, state)) {
+            throw fail('UNKNOWN_USAGE', 'The question was deleted while its answer was stored');
+          }
           if (hasAnswer(state, run) || !isAsked(run, state)) return state;
           if (state.simulatedCreditBalance < MOCK_RUN_COST) {
             throw fail('QUOTA_EXCEEDED', 'Another tab used the remaining credits');
           }
+          isTried = true;
           return {
             ...withAnswer(state, run),
             simulatedCreditBalance: subtractSimulatedCredits(
@@ -560,6 +567,11 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
           conversationId = stored.conversationId;
           return state;
         }
+        if (start.isTried) {
+          // Either the write was lost, or it was stored and the question has been deleted since.
+          // Nobody can tell, so a deleted question must not return. A new request ID can start.
+          throw fail('JOB_CANCELLED', 'The question of this request is no longer stored');
+        }
         requireEstimate(input.estimateId, start);
         requireContext(request, state);
         requireCredits(request, state);
@@ -568,6 +580,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
         const known = state.conversations.find(({ id }) => id === request.conversationId);
         if (known) conversationId = known.id;
         if (request.questionId) return state;
+        start.isTried = true;
         return withQuestion(state, start.questionId, conversationId, request, input.draftEditId);
       });
 
@@ -658,6 +671,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
         runId: newId(),
         questionId: request.questionId ?? newId(),
         answerId: newId(),
+        isTried: false,
         pending: undefined,
       };
       if (start.payload !== payload) {
