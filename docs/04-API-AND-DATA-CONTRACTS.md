@@ -1,0 +1,85 @@
+# API and Data Contracts (v1 proposal)
+COORD owns packages/contracts and versioned API schema. Validate via runtime schema library selected in P0. Use UUIDs, ISO-8601 UTC timestamps, request IDs, integer monetary units (IDR micro-units or integer IDR ceiling; choose one consistent documented unit), never client-controlled cost.
+
+## Core types
+- RunMode = mock | local | live.
+- Capability = text | reasoning | image_input | file_input | tools | image_output | video_output | audio_in | audio_out | search | computer | code.
+- ModelDescriptor: id, provider, displayName, mode, capabilities[], contextLimit, maxOutputTokens, priceVersion|null, enabled, unavailableReason|null. Mock entries may display synthetic names only. Model ids from real provider metadata only.
+- Message: id, conversationId, role(user/assistant/tool/system), contentParts[] (typed text, attachmentRef, citationRef, toolCallResult), createdAt, parentId|null, modelId|null, mode.
+- TaskRequest: clientRequestId, projectId?, conversationId?, modelId, mode, taskType, prompt, attachmentIds[], memoryScope, maxCostIdr, maxOutputTokens, toolPolicy. Server validates bounded sizes.
+- Estimate: estimateId, priceVersion, currency IDR, worstCaseCostIdr, expiresAt, limits, featureFlags, breakdown[], warnings[].
+- Usage: providerRequestId, reportedAt, input/output/reasoning/cached counters where available, tool charge, normalizedCostIdr, priceVersion, status(estimated/confirmed/unresolved). Do not double-count provider-reported reasoning already included in output.
+- Job: id, ownerId, type, status, progress?, timestamps, estimateId, reservationId?, resultRefs[], error?, cancelRequested.
+- Artifact: id, ownerId, jobId, mime, extension, hash, sizeBytes, storageKey, sourceMode, createdAt. Never trust original filename as path.
+- Citation: id, sourceUrl, title, retrievedAt, excerptBoundary/hash, linked claim. Only actual retrieved or demo fixture references labeled mock.
+- Error: code, humanMessage, requestId, retryable, safe details. Error codes: INVALID_INPUT, FORBIDDEN, MODE_DISABLED, CAPABILITY_UNAVAILABLE, QUOTA_EXCEEDED, ESTIMATE_EXPIRED, RATE_LIMITED, PROVIDER_TIMEOUT, JOB_CANCELLED, VALIDATION_FAILED, UNKNOWN_USAGE.
+
+## Provider adapter
+listModels() -> descriptor[]
+estimate(request, pricingSnapshot) -> Estimate
+stream(request, AbortSignal) -> AsyncIterable<Event>
+startJob(request) -> provider job/result
+pollJob(providerId) -> normalized status
+cancelJob(providerId) -> cancellation confirmation or unsupported
+getUsage(providerId) -> Usage | unresolved
+All adapters implement declared supported subset; unsupported returns typed error. Mock adapters must cover deterministic success, timeout, quota, malformed event, cancellation, rate limit, partial results. Local adapter may report token count when available, zero vendor billing, separate estimated compute resource use.
+
+## HTTP /api/v1 (live/local server)
+| Method path | Purpose / controls |
+|---|---|
+| GET /models | authorized registry; disabled capabilities/reasons |
+| POST /auth/invite/redeem | single-use hashed invite, rate limited, expiry |
+| GET /me | account status, consent, mode, credits |
+| GET/POST /projects; GET/PATCH/DELETE /projects/:id | owner scope, validated resources |
+| GET/POST /conversations; GET/DELETE /conversations/:id | pagination, owner checks |
+| POST /estimates | capability + budget evaluation; version/expiry |
+| POST /runs | validates estimate and idempotency key, atomically reserves before queued |
+| GET /runs/:id | metadata, owner scope |
+| GET /runs/:id/events | SSE authenticated, event sequence and reconnect last ID, redacted in logs |
+| POST /runs/:id/cancel | idempotent, may not refund provider charge |
+| POST /files | bounded multipart upload, validate content/type/hash/storage ownership |
+| GET /files/:id/download | authorized short-lived controlled download |
+| DELETE /files/:id | delete reference and underlying data per retention policy |
+| GET /credits | ledger balances, reservations, transaction history |
+| POST /feedback | voluntary rating/text, separate analytics consent |
+| GET/DELETE /me/data | data export / deletion workflow with verified user |
+| GET /admin/beta/spend; POST /admin/beta/pause | role checks, audit, no raw prompts |
+| POST /admin/beta/invites | admin only, cap, hashed unique invite, expiry |
+| POST /admin/beta/adjust | explicit founder authorization, idempotent limited grants/audit |
+| POST /payments/sandbox/webhook | P8 or approved sandbox; authenticated signature and event dedup |
+
+P1 does not need live endpoints; its frontend uses same request/response concepts via in-process mock client. Do not introduce endpoint drift without ADR. Authenticate requests via maintained session/token mechanism. Require TLS for live, CSRF protection where cookie-based, reject wrong audiences and expired credentials. Rate limit by account and global budget.
+
+## Streaming / async jobs
+Event envelope: runId, seq (monotonic), timestamp, kind, payload. Kinds: run.started, text.delta, tool.requested, tool.approval_required, tool.progress, artifact.ready, usage.reported, run.completed, run.failed, run.cancelled. Do not expose hidden chain-of-thought; only provider-supported concise status. Terminal events idempotent, reconstruct via persisted job status.
+States queued -> running -> waiting_approval -> running -> completed/failed/cancelled. Abort signal + server timeout. No background retry of sensitive or unbounded tasks. If remote provider cannot cancel immediately, hold spend reservation until reconciled.
+
+## Server schema (logical)
+Every tenant-owned row carries owner_id or workspace_id; authorization filters enforced on every access, DB constraints and RLS where applicable.
+| Table | Keys/constraints |
+|---|---|
+| users | id PK; auth_subject unique; role; status; expires_at |
+| invites | id; token_hash unique; used_by FK; expiry; quota tier; one-time atomically consumed |
+| consent | user FK, version, granted_at, revoked_at; append-only history |
+| projects | id; owner FK; title; timestamps |
+| conversations | id; project nullable; owner FK; mode; deleted_at |
+| messages | id; conversation FK; parent FK; role; parts JSON validated; sequence unique per branch |
+| files | id; owner/project; storage key unique; mime; size; sha256; state |
+| memories | id; owner/project; source reference; retention; vector optional after ADR |
+| models/pricing_versions | registry key, enabled, capability schema, token/tool rates, effective timestamp, source URL |
+| jobs | id; owner; status; request_id; idempotency uniqueness per owner; estimate version; cancel flag |
+| job_events | job/seq unique; kind; redacted payload; retention |
+| reservations | id; job unique; owner; amount; status; price_version |
+| ledger_entries | id; immutable entry type/grant/reserve/release/settle/adjust; owner; amount; job/reservation; unique idempotency key |
+| budget_periods | period id; currency; global limit; reserved/settled counters; start/end |
+| usage_events | provider + external event unique; job; counters; actual cost; reconciliation status |
+| feedback | pseudonymous owner/consent, rating; optional text; separate retention |
+| audit_events | actor, action, resource, result, time; no raw chat/file content |
+
+Use DB transactions and locked budget rows consistently to avoid concurrent race conditions. Cascade content deletion deliberately; retain minimal financial/audit records with documented retention and pseudonymization. P0 generates a schema version, P2 migrations; QA tests fresh migrations and owner isolation. Do not create real accounts or billing yet.
+
+## Localization contract (v1.1)
+- Locale = id | en, maps to id-ID or en-US formatting; default id. Define a typed LanguagePreference with uiLocale and optional separate responseLanguage (auto by default; explicit user request overrides); persisted locally for mock/local, optional scoped account preference in live. Existing users without preference default to id.
+- Jobs/events/errors use stable codes and safe parameters; UI maps codes to both catalogs. humanMessage is safe diagnostic/fallback only, not an untrusted raw customer-facing string. UI locale does not alter factual values, provider identifiers, idempotency payload semantics, currency or account balances.
+- For consent records, preserve consent version and displayed uiLocale where relevant; switch does not change consent status. Do not rewrite existing messages or files when switching locale.
+- Use docs/13-LOCALIZATION-SPEC.md for fallback/default, interpolation, formatting and bilingual acceptance.

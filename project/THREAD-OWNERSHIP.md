@@ -1,0 +1,29 @@
+# Specialist Threads and Ownership
+Logical roles, not permanent agents that all run at once.
+
+| Role | Writes after scaffold | Responsibilities |
+|---|---|---|
+| COORD — Lead/integrator | root manifests, lockfile, packages/contracts, packages/i18n scaffold, docs/decisions, planning, CI wiring | architecture, P0 scaffold, branch base, freeze, integration and gate |
+| UX — Desktop/frontend | apps/desktop, apps/web-demo, designated packages/i18n catalogs | original bilingual UI, catalog integration, accessibility, mode badges, installer |
+| CORE — Models/orchestration | packages/providers, packages/orchestrator, packages/fixtures | mock/local/live adapters behind flags, stream, registry, routing, Council/Arena, localized mock fixtures |
+| BACK — Data/ledger | apps/api, packages/ledger, packages/storage, db/migrations | auth, invites, reservations, file metadata, memory persistence, admin |
+| ART — Artifacts/code | workers/artifacts, workers/sandbox, artifact tests | validated Office/PDF, isolated jobs, preview |
+| AGENT — Research/automation/computer | workers/agent, packages/workflow | bounded planner, fixture browser, approvals, citations, scheduling |
+| MEDIA — Studio/voice | workers/media | media job contracts, mock samples, local audio option |
+| EXT — Extension | apps/extension | minimal permissions, selection/page summaries, explicit consent |
+| QA — Independent checks | tests/integration, tests/e2e, docs/reviews | black-box QA, regression, adversarial tests and gates |
+| MARKET — Validation/ops | private project storage only, outside this repository | Indonesian-first bilingual survey/interviews, landing copy, tester feedback and beta notes |
+
+No worker edits another module, schema, shared contracts, dependencies, CI or lockfile independently. COORD creates paths/interfaces before work begins. Propose cross-module changes via ADR; one writer for shared paths. QA does not self-certify implementation; a separate follow-up may fix issues.
+
+## Coordination cadence
+- Coordinator posts task IDs, base SHA, frozen contract version, paths, test criteria, scope and dependency order.
+- Separate branch per thread. PR target = approved integration branch, never auto-merge to main. Record actual branch/commit.
+- Worker completion report uses handoff template and includes exact commands, actual results, cost, failures, screenshots if UI.
+- If dependency is missing, stop or work only on independent fixtures; do not invent interface.
+- Coordinator integrates only after approval; QA checks integrated SHA. Founder authorizes merges and gate progression.
+- Conflicts: assign single-writer fix; no repeated speculative rebases.
+- Record decisions in docs/decisions/ADR-NNN-*.md and explicit founder approvals.
+- Two active workers max initially; third only explicitly approved. No extra paid usage, unbounded auto-fix, or repeated retries.
+
+COORD owns shared i18n schema and catalog ownership; UX is the designated catalog writer after scaffold approval. CORE, BACK, ART, AGENT, MEDIA and EXT propose new keys with Indonesian and English values to UX/COORD. QA independently checks catalogs and both languages. See docs/13-LOCALIZATION-SPEC.md.

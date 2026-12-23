@@ -1,0 +1,36 @@
+task_id,phase,week,role,depends_on,scope,write_paths,acceptance,status
+P0-01,P0,1,COORD,,Bootstrap contracts repo scripts architecture and i18n decision,root; packages/contracts; packages/i18n; scaffold paths; docs/decisions; CI,Baseline mock boots; actual lint/type/test/build; default id; catalog parity; no secrets; locked deps,PLANNED
+P0-02,P0,1,MARKET,,Prepare research instruments and recruitment plan,private storage,Indonesian-first survey interview consent draft with English alternative; no sending,PLANNED
+P0-03,P0,1,QA,P0-01;P0-02,Review integrated baseline,tests/integration; docs/reviews,G0 evidence; locale/catalog scaffold test; failures recorded; no spend,PLANNED
+P1-01,P1,2,CORE,P0-03,Deterministic provider and sample flows,packages/providers; packages/orchestrator; packages/fixtures,Mock success streaming cancel timeout quota; usable sample fixtures; localized id/en mock copy,PLANNED
+P1-02,P1,2-3,UX,P0-03,Original bilingual desktop and web demo shell and navigation,apps/desktop; apps/web-demo; designated packages/i18n catalogs,All mock views; Indonesian default+English switch; language persistence/offline; accessible localized labels; no API setup; contract-only UI,PLANNED
+P1-03,P1,2-3,MARKET,P0-02,Landing copy waitlist and scripted demo tasks,private storage,Indonesian-first draft assets and consent plus English equivalent; no public distribution,PLANNED
+P1-04,P1,3-4,UX,P1-01;P1-02,Integrate demo journeys and build Windows package,apps/desktop; apps/web-demo,Actual target install/launch or blocked fallback documented; hashes; fixture downloads; test both languages and state persistence,PLANNED
+P1-05,P1,4,QA,P1-03;P1-04,G1 end-to-end demo check,tests/e2e; tests/integration; docs/reviews,G1 checklist; id default/en switch/persist/offline; complete bilingual states/screenshots; network deny; UI and file proof; installer status,PLANNED
+P2-01,P2,5-6,CORE,P1-05,Provider abstraction stream and optional Ollama,packages/providers; packages/orchestrator,Capability registry; stream/cancel; optional local test actual/not-run,PLANNED
+P2-02,P2,5-7,BACK,P1-05,Auth/invite local DB and atomic simulated ledger,apps/api; packages/ledger; packages/storage; db/migrations,Atomic reservations; idempotency; owner isolation; no paid calls,PLANNED
+P2-03,P2,7-8,UX,P2-01;P2-02,Functional chat and credits UI,apps/desktop; apps/web-demo,History restart; branches; model unavailable; credit simulator and modes,PLANNED
+P2-04,P2,8,QA,P2-03,G2 regression,tests/integration; tests/e2e; docs/reviews,G2 tests incl real transactional DB locally,PLANNED
+P3-01,P3,9-11,ART,P2-04,Document renderers and restricted local code proof,workers/artifacts; workers/sandbox,Valid DOCX XLSX PPTX PDF; input checks; no host access; test fixtures,PLANNED
+P3-02,P3,9-11,BACK,P2-04,File project memory data lifecycle,apps/api; packages/storage; db/migrations,Owner isolation; consent; bounded retrieval; export/delete,PLANNED
+P3-03,P3,11-12,UX,P3-01;P3-02,Artifact and project screens,apps/desktop; apps/web-demo,Preview/download; scoped memory; deletion; clear limits,PLANNED
+P3-04,P3,12,QA,P3-03,G3 artifact and security check,tests/integration; tests/e2e; docs/reviews,Files open/render; injections; memory scope; sandbox limitations,PLANNED
+P4-01,P4,13-14,CORE,P3-04,Arena Council router and QA orchestration,packages/providers; packages/orchestrator,Bounded multi-call budgets; visible failure; independent outputs; no downgrade,PLANNED
+P4-02,P4,13-14,EXT,P3-04,Chrome dev-mode extension,apps/extension,Minimal permissions; page selection consent; Indonesian default and English switch/catalogs; mock only,PLANNED
+P4-03,P4,15,AGENT,P4-01,Typed workflow DAG manual dry-run,packages/workflow,Cycle/schema checks; bounded jobs and approval constraints,PLANNED
+P4-04,P4,15-16,UX,P4-01;P4-03,Integrate Arena Council router workflow UI,apps/desktop; apps/web-demo,Playable tasks; cost estimates; actual mode and per-model result labels,PLANNED
+P4-05,P4,16,QA,P4-02;P4-04,G4 cross-model/extension check,tests/integration; tests/e2e; docs/reviews,G4 evidence and privacy/partial failures,PLANNED
+P5-01,P5,17-19,AGENT,P4-05,Fixture browser research and dry-run automation,workers/agent; packages/workflow,Bounded action plan; approval; safe fixture citations; cancel; no real sites,PLANNED
+P5-02,P5,17-19,MEDIA,P4-05,Media job and optional local audio adapters,workers/media,Labeled samples; valid media; job states; duration/time caps; no paid API,PLANNED
+P5-03,P5,19-20,UX,P5-01;P5-02,Research Agent Studio voice job UX,apps/desktop; apps/web-demo,Progress pause approval cancel; clear fallback/labels,PLANNED
+P5-04,P5,20,QA,P5-03,G5 advanced tools security check,tests/integration; tests/e2e; docs/reviews,Fixture sandbox; no hidden action; source truth; no real credentials,PLANNED
+P6-01,P6,21-22,BACK,P5-04,Hard budget admin invites and privacy hardening,apps/api; packages/ledger; packages/storage; db/migrations,Race tests fail closed; revoke and kill; retention and reconciling,PLANNED
+P6-02,P6,21-22,CORE,P5-04,Verify provider commercial terms and design live adapters with fixtures,packages/providers; packages/providers/docs,Verified current registry and capabilities; fixture contract tests; live disabled,PLANNED
+P6-03,P6,21-23,MARKET,P5-04,Beta operations prep,private storage,Private planning documents; Indonesian-first and English invitation/consent drafts only,PLANNED
+P6-04,P6,23,UX,P6-01;P6-02,Installer and live-mode gated UI,apps/desktop; apps/web-demo,Real mock install; invite/consent; no client secrets; live disabled,PLANNED
+P6-05,P6,24,QA,P6-03;P6-04,G6 integrated release readiness,tests/integration; tests/e2e; docs/reviews,Security and budget evidence; bilingual consent/errors/billing; preflight plan; explicit approval needed,PLANNED
+P7-01,P7,25,COORD,P6-05,Founder-approved live preflight and beta environment,docs/decisions; deployment configs,Separate authorization; measured bounded real smoke; rollback; only approved capabilities,BLOCKED_APPROVAL
+P7-02,P7,25-28+2d,MARKET,P7-01,Run approved invited beta,private storage,Consent; anonymized metrics; records kept outside the repository,BLOCKED_APPROVAL
+P7-03,P7,25-28+2d,BACK,P7-01,Daily spend and incidents operation,private storage; apps/api only approved fixes,Meter reconciliation; alerts; revoke and stop; no overrun,BLOCKED_APPROVAL
+P7-04,P7,28+2d,QA,P7-02;P7-03,Final beta review,docs/reviews,Evidence reviewed privately; G7 go/no-go,BLOCKED_APPROVAL
+P8-01,P8,29+,COORD,P7-04,Commercial scope and budget review,docs/decisions; planning,No launch without G8 legal payments support signing and security evidence,BLOCKED_APPROVAL
