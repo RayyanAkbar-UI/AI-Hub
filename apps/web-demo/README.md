@@ -13,11 +13,21 @@ pnpm dev
 
 Offline use needs the production build: `pnpm build`, then `pnpm --filter @ai-hub/web-demo preview`.
 
+## Configuration
+
+No configuration is needed. The two settings are `AI_HUB_MODE` (only `mock`) and `AI_HUB_LIVE_ENABLED` (only `false`). They can come from two places:
+
+1. Process environment variables, which win.
+2. One optional file: `.env` in the repository root. Copy `.env.example` to create it, and save it as UTF-8.
+
+Each place is checked by itself. A prohibited value in either one stops `dev`, `build` and `preview`, even when the other says `mock`. Any other `.env` file in the repository root or in this folder, such as `.env.local`, also stops them.
+
 ## Check it
 
-| Command, from the repository root                                 | Purpose                                                  |
-| ----------------------------------------------------------------- | -------------------------------------------------------- |
-| `pnpm check`                                                      | Lint, types, unit tests, build, secret scan and licenses |
-| `pnpm --filter @ai-hub/web-demo exec playwright install chromium` | Download the test browser once                           |
-| `pnpm test:e2e`                                                   | Browser tests against the production build               |
-| `pnpm check:env`                                                  | Report provider credentials by name only                 |
+| Command, from the repository root                                 | Purpose                                                                          |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `pnpm check`                                                      | Lint, types, unit tests, refused configurations, build, secret scan and licenses |
+| `pnpm --filter @ai-hub/web-demo exec playwright install chromium` | Download the test browser once                                                   |
+| `pnpm test:e2e`                                                   | Browser tests against the production build                                       |
+| `pnpm check:config`                                               | Run the real commands with live and unknown settings, and expect refusal         |
+| `pnpm check:env`                                                  | Report provider credentials by name only                                         |

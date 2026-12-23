@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   canTransitionJob,
+  EstimateSchema,
+  UsageSchema,
   idempotencyPayload,
   isTerminalJobStatus,
   JobSchema,
@@ -81,6 +83,62 @@ describe('TaskRequest', () => {
     expect(idempotencyPayload(english)).toBe(idempotencyPayload(request));
     expect(idempotencyPayload(reordered)).toBe(idempotencyPayload(request));
     expect(idempotencyPayload({ ...request, prompt: 'Hai' })).not.toBe(idempotencyPayload(request));
+  });
+});
+
+describe('charge kinds', () => {
+  const simulated = { kind: 'simulated', simulatedCredits: 5 };
+  const real = { kind: 'real', currency: 'IDR', amountMicroIdr: 1_000_000 };
+  const issuePaths = (result: { error?: { issues: { path: PropertyKey[] }[] } | undefined }) =>
+    result.error?.issues.map(({ path }) => path.join('.')) ?? [];
+
+  const estimate = (mode: string, total: object, items: readonly object[]) =>
+    EstimateSchema.safeParse({
+      estimateId: uuid(3),
+      mode,
+      priceVersion: 'v1',
+      worstCaseCharge: total,
+      expiresAt: at,
+      limits: { maxOutputTokens: 1, maxSteps: 1, timeoutSeconds: 1 },
+      featureFlags: [],
+      breakdown: items.map((charge) => ({ item: 'tool', charge })),
+      warnings: [],
+    });
+  const usage = (totalCharge: object, toolCharge: object | null) =>
+    UsageSchema.safeParse({
+      providerRequestId: null,
+      reportedAt: at,
+      inputTokens: null,
+      outputTokens: null,
+      reasoningTokens: null,
+      cachedInputTokens: null,
+      toolCharge,
+      totalCharge,
+      priceVersion: 'v1',
+      status: 'confirmed',
+    });
+
+  it('accepts estimates and usage of one kind', () => {
+    expect(estimate('mock', simulated, [simulated, simulated]).success).toBe(true);
+    expect(estimate('live', real, [real]).success).toBe(true);
+    expect(estimate('mock', simulated, []).success).toBe(true);
+    expect(usage(simulated, simulated).success).toBe(true);
+    expect(usage(real, real).success).toBe(true);
+    expect(usage(real, null).success).toBe(true);
+  });
+
+  it('rejects every breakdown item that differs from the estimate total', () => {
+    expect(issuePaths(estimate('mock', simulated, [simulated, real, real]))).toEqual([
+      'breakdown.1.charge',
+      'breakdown.2.charge',
+    ]);
+    expect(issuePaths(estimate('live', real, [simulated]))).toEqual(['breakdown.0.charge']);
+    expect(issuePaths(estimate('local', real, [real, simulated]))).toEqual(['breakdown.1.charge']);
+  });
+
+  it('rejects usage whose tool charge differs from the total', () => {
+    expect(issuePaths(usage(simulated, real))).toEqual(['toolCharge']);
+    expect(issuePaths(usage(real, simulated))).toEqual(['toolCharge']);
   });
 });
 

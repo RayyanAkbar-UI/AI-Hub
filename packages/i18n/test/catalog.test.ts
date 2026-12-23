@@ -40,6 +40,9 @@ describe('catalog completeness', () => {
   it('uses the reference copy from docs/13-LOCALIZATION-SPEC.md', () => {
     expect(id['home.title']).toBe('Apa yang ingin Anda kerjakan?');
     expect(id['mode.mock']).toBe('Demo · simulasi');
+    expect(id['composer.promptLabel']).toBe('Instruksi Anda');
+    expect(id['billing.estimate']).toMatch(/^Perkiraan penggunaan: /);
+    expect(id['mode.mockNotice']).toMatch(/^Demo interaktif – hasil simulasi\./);
     expect(id['error.quotaExceeded']).toBe('Kredit tidak mencukupi.');
     expect(en['mode.mock']).toBe('Demo · simulated');
     expect(en['approval.approve']).toBe('Approve action');

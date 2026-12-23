@@ -93,6 +93,8 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
   const runs = new Map<Uuid, Run>();
   const runIdByRequestId = new Map<Uuid, Uuid>();
   let reservedCredits = 0;
+  /** Goes up on every reset. Work that began under an older number may not store or charge. */
+  let generation = 0;
 
   const timestamp = (): string => now().toISOString();
   const charge: Charge = { kind: 'simulated', simulatedCredits: MOCK_RUN_COST };
@@ -143,6 +145,10 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
     return run;
   };
 
+  const requireCurrent = (startedIn: number): void => {
+    if (startedIn !== generation) throw fail('JOB_CANCELLED', 'The demo data was reset');
+  };
+
   const readBalance = async (): Promise<SimulatedCredits> =>
     parseState(await store.read()).simulatedCreditBalance;
 
@@ -186,6 +192,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
 
   const execute = async (run: Run): Promise<void> => {
     const { request, abort } = run;
+    const startedIn = generation;
     const messageId = newId();
     try {
       setStatus(run, 'running');
@@ -202,13 +209,19 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
       }
 
       // From here the run is charged, so a late cancel no longer applies.
-      await updateState((state) => ({
-        ...state,
-        simulatedCreditBalance: subtractSimulatedCredits(
-          state.simulatedCreditBalance,
-          MOCK_RUN_COST,
-        ),
-      }));
+      await updateState((state) => {
+        // Checked when the write runs, because a reset may have been requested since.
+        requireCurrent(startedIn);
+        return {
+          ...state,
+          simulatedCreditBalance: subtractSimulatedCredits(
+            state.simulatedCreditBalance,
+            MOCK_RUN_COST,
+          ),
+        };
+      });
+      // A reset during the write replaces the charge, so this run must not complete.
+      requireCurrent(startedIn);
       emit(run, {
         kind: 'usage.reported',
         payload: {
@@ -229,6 +242,10 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
       setStatus(run, 'completed', { resultRefs: [{ type: 'message', messageId }] });
       emit(run, { kind: 'run.completed', payload: { messageId } });
     } catch (cause) {
+      if (startedIn !== generation) {
+        finishCancelled(run);
+        return;
+      }
       const error =
         cause instanceof AiHubError
           ? cause.data
@@ -236,7 +253,8 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
       setStatus(run, 'failed', { error });
       emit(run, { kind: 'run.failed', payload: { error } });
     } finally {
-      reservedCredits -= MOCK_RUN_COST;
+      // A reset already cleared older reservations.
+      if (startedIn === generation) reservedCredits -= MOCK_RUN_COST;
     }
   };
 
@@ -264,7 +282,10 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
 
     estimate: async (input) => {
       const request = parseRequest(input);
-      requireCredits(request, await readBalance());
+      const startedIn = generation;
+      const balance = await readBalance();
+      requireCurrent(startedIn);
+      requireCredits(request, balance);
       const estimate: Estimate = {
         estimateId: newId(),
         mode: 'mock',
@@ -304,7 +325,9 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
         throw fail('ESTIMATE_EXPIRED', 'The estimate has expired', true);
       }
 
+      const startedIn = generation;
       const balance = await readBalance();
+      requireCurrent(startedIn);
       // No await from here on: checking and reserving must happen in one step, and a
       // duplicate call may have started the run while the balance was being read.
       const duplicate = findExisting();
@@ -390,8 +413,14 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
       return updateState((state) => ({ ...state, ...changes }));
     },
 
-    resetState: async () => {
+    resetState: () => {
+      // Memory is cleared at once, before the write, so nothing older can slip between.
+      generation += 1;
       for (const run of runs.values()) run.abort.abort();
+      estimates.clear();
+      runs.clear();
+      runIdByRequestId.clear();
+      reservedCredits = 0;
       return write(initialState);
     },
 

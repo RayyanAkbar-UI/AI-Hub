@@ -28,14 +28,14 @@ export const mockModels: readonly ModelDescriptor[] = (['A', 'B'] as const).map(
 /** Fixed text. It never pretends to have read the prompt. */
 export const mockAnswer: Readonly<Record<Locale, readonly string[]>> = {
   id: [
-    'Ini adalah jawaban contoh yang tetap, ',
+    'Ini adalah contoh jawaban yang telah disiapkan, ',
     'bukan keluaran model AI. ',
     'Untuk hasil yang berguna, nyatakan tujuan Anda, ',
     'berikan konteks yang relevan, ',
     'lalu jelaskan bentuk keluaran yang Anda butuhkan.',
   ],
   en: [
-    'This is a fixed sample answer, ',
+    'This is a prepared sample answer, ',
     'not the output of an AI model. ',
     'For a useful result, state your goal, ',
     'give the relevant context, ',

@@ -312,6 +312,118 @@ describe.each([
   });
 });
 
+describe('reset', () => {
+  /** A store that can keep one finished write waiting until the test releases it. */
+  const slowStore = () => {
+    const inner = createMemoryStateStore();
+    const started = Promise.withResolvers<undefined>();
+    const gate = Promise.withResolvers<undefined>();
+    let hold = false;
+    return {
+      store: {
+        read: () => inner.read(),
+        update: async (change: (current: unknown) => unknown) => {
+          await inner.update(change);
+          if (!hold) return;
+          hold = false;
+          started.resolve(undefined);
+          await gate.promise;
+        },
+      },
+      holdNextWrite: () => {
+        hold = true;
+      },
+      writeStarted: started.promise,
+      release: () => gate.resolve(undefined),
+    };
+  };
+  const balanceOf = async (client: AiHubClient) =>
+    (await client.loadState()).simulatedCreditBalance;
+
+  it('forgets estimates, finished runs and request IDs', async () => {
+    const { client } = setup();
+    const request = makeRequest();
+    const finished = await begin(client, request);
+    await collect(client, finished.id);
+    const unused = makeRequest();
+    const { estimateId } = await client.estimate(unused);
+    await client.resetState();
+
+    expect(await codeOf(client.getJob(finished.id))).toBe('INVALID_INPUT');
+    expect(await codeOf(client.cancel(finished.id))).toBe('INVALID_INPUT');
+    expect(await codeOf(collect(client, finished.id))).toBe('INVALID_INPUT');
+    expect(await codeOf(client.startRun({ request: unused, estimateId }))).toBe('INVALID_INPUT');
+    // The same request ID now starts a new run, with a new charge on the new balance.
+    const again = await begin(client, request);
+    expect(again.id).not.toBe(finished.id);
+    await collect(client, again.id);
+    expect(await balanceOf(client)).toBe(INITIAL_SIMULATED_CREDITS - MOCK_RUN_COST);
+  });
+
+  it('cancels an unfinished run without a charge and releases its reservation', async () => {
+    const { pause } = manualPause();
+    const { client, store } = setup({ pause });
+    const { id } = await begin(client);
+    const reading = collect(client, id);
+    await Promise.resolve();
+    await client.resetState();
+    expect((await reading).at(-1)?.kind).toBe('run.cancelled');
+    expect(await balanceOf(client)).toBe(INITIAL_SIMULATED_CREDITS);
+
+    // With exactly one run affordable, a leaked reservation would refuse it.
+    const state = await client.loadState();
+    await store.update(() => ({ ...state, simulatedCreditBalance: MOCK_RUN_COST }));
+    expect(await codeOf(begin(client))).toBe('no error');
+  });
+
+  it('wins over a charge that is already being written', async () => {
+    const { store, holdNextWrite, writeStarted, release } = slowStore();
+    const { client } = setup({ store });
+    holdNextWrite();
+    const { id } = await begin(client);
+    const reading = collect(client, id);
+    await writeStarted;
+    const resetting = client.resetState();
+    release();
+    const fresh = await resetting;
+    const events = await reading;
+    expect(events.at(-1)?.kind).toBe('run.cancelled');
+    expect(events.some(({ kind }) => kind === 'usage.reported')).toBe(false);
+    expect(await store.read()).toEqual(fresh);
+    expect(fresh.simulatedCreditBalance).toBe(INITIAL_SIMULATED_CREDITS);
+  });
+
+  it('skips a charge that was queued but not yet written', async () => {
+    const { store, holdNextWrite, writeStarted, release } = slowStore();
+    const { client } = setup({ store });
+    holdNextWrite();
+    const saving = client.saveState({ messages: [] });
+    await writeStarted;
+    const { id } = await begin(client);
+    const reading = collect(client, id);
+    // Lets the run stream every chunk and queue its charge behind the held write.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const resetting = client.resetState();
+    release();
+    await Promise.all([saving, resetting]);
+    expect((await reading).at(-1)?.kind).toBe('run.cancelled');
+    expect(await balanceOf(client)).toBe(INITIAL_SIMULATED_CREDITS);
+  });
+
+  it('refuses an estimate or start that was in progress', async () => {
+    const { client } = setup();
+    const request = makeRequest();
+    const { estimateId } = await client.estimate(request);
+    const pending = [
+      codeOf(client.estimate(makeRequest())),
+      codeOf(client.startRun({ request, estimateId })),
+    ];
+    await client.resetState();
+    expect(await Promise.all(pending)).toEqual(['JOB_CANCELLED', 'JOB_CANCELLED']);
+    expect(await balanceOf(client)).toBe(INITIAL_SIMULATED_CREDITS);
+  });
+});
+
 describe('sample file', () => {
   it('downloads real bytes that match the descriptor', async () => {
     const { client } = setup();

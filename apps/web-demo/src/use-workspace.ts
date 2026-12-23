@@ -69,7 +69,9 @@ export const useWorkspace = (client: AiHubClient): Workspace => {
   const [notice, setNotice] = useState<Notice | null>(null);
   /** Latest state for callbacks that outlive a render, such as a streaming run. */
   const latest = useRef<LocalState | null>(null);
+  /** True during a run or a reset. Neither may start while the other is active. */
   const busy = useRef(false);
+  const resetting = useRef(false);
   const activeRunId = useRef<Uuid | null>(null);
   const stopRequested = useRef(false);
 
@@ -118,7 +120,8 @@ export const useWorkspace = (client: AiHubClient): Workspace => {
 
   const setDraft = useCallback(
     (draft: Partial<LocalState['draft']>) => {
-      if (!latest.current) return;
+      // An edit made during a reset would be stored after it and bring old text back.
+      if (!latest.current || resetting.current) return;
       void save({ draft: { ...latest.current.draft, ...draft } });
     },
     [save],
@@ -269,6 +272,8 @@ export const useWorkspace = (client: AiHubClient): Workspace => {
 
   const reset = useCallback(async (): Promise<boolean> => {
     if (busy.current) return false;
+    busy.current = true;
+    resetting.current = true;
     try {
       show(await client.resetState());
       setNotice({ kind: 'reset_done' });
@@ -276,6 +281,9 @@ export const useWorkspace = (client: AiHubClient): Workspace => {
     } catch (error) {
       setNotice(errorNotice(error, 'storage'));
       return false;
+    } finally {
+      busy.current = false;
+      resetting.current = false;
     }
   }, [client, show]);
 

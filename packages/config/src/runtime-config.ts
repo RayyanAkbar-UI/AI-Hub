@@ -1,13 +1,18 @@
 import { RunModeSchema, type RunMode } from '@ai-hub/contracts';
 
 export type ConfigProblem =
-  'UNKNOWN_MODE' | 'MODE_NOT_AVAILABLE' | 'INVALID_LIVE_FLAG' | 'LIVE_NOT_AUTHORIZED';
+  | 'UNKNOWN_MODE'
+  | 'MODE_NOT_AVAILABLE'
+  | 'INVALID_LIVE_FLAG'
+  | 'LIVE_NOT_AUTHORIZED'
+  | 'UNSUPPORTED_ENV_FILE'
+  | 'UNREADABLE_ENV_FILE';
 
 export class ConfigError extends Error {
   readonly problem: ConfigProblem;
 
   constructor(problem: ConfigProblem, message: string) {
-    super(message);
+    super(`${problem}: ${message}`);
     this.name = 'ConfigError';
     this.problem = problem;
   }

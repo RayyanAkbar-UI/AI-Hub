@@ -1,5 +1,24 @@
 {
-  "contractVersion": "1.0.0",
+  "contractVersion": "1.0.1",
+  "crossFieldRules": {
+    "ModelDescriptor": [
+      "unavailableReason is null exactly when enabled is true",
+      "an enabled live model has a priceVersion"
+    ],
+    "TaskRequest": [
+      "maxCharge is simulated exactly when mode is mock"
+    ],
+    "Estimate": [
+      "worstCaseCharge is simulated exactly when mode is mock",
+      "every breakdown charge has the same kind as worstCaseCharge"
+    ],
+    "Usage": [
+      "toolCharge, when present, has the same kind as totalCharge"
+    ],
+    "Job": [
+      "finishedAt is set exactly when status is completed, failed or cancelled"
+    ]
+  },
   "schemas": {
     "RunMode": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",

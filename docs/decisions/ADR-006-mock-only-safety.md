@@ -9,6 +9,7 @@ Owner: Coordinator, reviewed by QA and Security
 | Control | Behavior |
 | --- | --- |
 | Configuration | Unset means mock. Any other mode, a live flag of `true`, or an unknown or empty value stops the build and the app. No variable can enable live mode. |
+| Configuration sources | Process variables and one file, `.env` in the repository root. Each is checked separately, so an allowed value never hides a prohibited one. Any other `.env` file in the root or the app folder is refused. `pnpm check:config` proves this with the real commands. |
 | Client environment | The build reads two named variables. No other variable reaches the browser. |
 | Browser | The built page has a Content-Security-Policy with `connect-src 'none'`. A second guard wraps fetch, XHR, WebSocket, EventSource and sendBeacon. |
 | Unit tests | Every test process rejects non-loopback TCP connections before DNS, and all UDP. A test calls real provider hostnames and expects rejection. |
@@ -16,6 +17,10 @@ Owner: Coordinator, reviewed by QA and Security
 | Credentials | `pnpm check:env` reports credential variable names, never values, and fails if it finds one. |
 | Secrets | `pnpm scan:secrets` checks repository files and the build. CI also runs gitleaks over the full history. |
 | Supply chain | Locked exact versions, a seven-day minimum age, blocked install scripts, a license allowlist and `pnpm audit`. Actions are pinned by commit. |
+
+## Correction after QA, 2026-12-23
+
+The first version kept `.env.example` in the root but read `.env` from `apps/web-demo`. A live setting in the root file was therefore ignored instead of refused. The app stayed in mock mode, but the refusal was missing.
 
 ## Limits
 

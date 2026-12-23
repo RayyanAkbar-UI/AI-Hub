@@ -30,7 +30,7 @@ export { expect };
 export const text = {
   id: {
     title: 'Apa yang ingin Anda kerjakan?',
-    prompt: 'Prompt Anda',
+    prompt: 'Instruksi Anda',
     run: 'Jalankan tugas',
     stop: 'Hentikan',
     completed: 'Simulasi selesai. 5 kredit demo digunakan.',
@@ -38,7 +38,7 @@ export const text = {
   },
   en: {
     title: 'What would you like to work on?',
-    prompt: 'Your prompt',
+    prompt: 'Your instructions',
     run: 'Run task',
     stop: 'Stop',
     completed: 'Simulation complete. 5 demo credits used.',

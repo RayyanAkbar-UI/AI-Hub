@@ -16,12 +16,13 @@
     "test": "vitest run",
     "build": "pnpm --filter @ai-hub/web-demo build",
     "test:e2e": "pnpm --filter @ai-hub/web-demo test:e2e",
+    "check:config": "node scripts/check-config.ts",
     "check:env": "node scripts/check-env.ts",
     "check:licenses": "node scripts/licenses.ts --check",
     "licenses:write": "node scripts/licenses.ts --write",
     "scan:secrets": "node scripts/secret-scan.ts",
     "contracts:write": "node packages/contracts/scripts/write-schema.ts",
-    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm scan:secrets && pnpm check:licenses"
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm check:config && pnpm build && pnpm scan:secrets && pnpm check:licenses"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

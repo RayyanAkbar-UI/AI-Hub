@@ -25,19 +25,19 @@ export const en = {
   'mode.local': 'Local AI',
   'mode.live': 'Live AI',
   'mode.mockNotice':
-    'Interactive Demo – simulated outputs. No AI model is called and nothing is charged.',
+    'Interactive demo – simulated results. No AI model is called and nothing is charged.',
 
   'billing.demoCredit': 'Demo credits',
   'billing.balance':
     '{credits, plural, one {{credits, number} demo credit} other {{credits, number} demo credits}}',
   'billing.estimate':
-    'Simulated estimate: {credits, plural, one {{credits, number} demo credit} other {{credits, number} demo credits}}',
+    'Estimated usage: {credits, plural, one {{credits, number} demo credit} other {{credits, number} demo credits}}',
   'billing.noRealMoney': 'Demo credits have no cash value and cannot unlock Live mode.',
 
   'home.title': 'What would you like to work on?',
   'home.intro': 'Write a task to try the workflow with a sample answer.',
 
-  'composer.promptLabel': 'Your prompt',
+  'composer.promptLabel': 'Your instructions',
   'composer.placeholder': 'Ask, compare, or create anything…',
   'composer.hint': 'Enter to run, Shift + Enter for a new line, Escape to stop.',
   'composer.model': 'Model',

@@ -38,6 +38,10 @@ export interface AiHubClient {
   getJob(runId: Uuid): Promise<Job>;
   loadState(): Promise<LocalState>;
   saveState(patch: LocalStatePatch): Promise<LocalState>;
+  /**
+   * Deletes stored data and forgets every estimate, run and request ID. Runs in progress
+   * end as cancelled without a charge, and their IDs become unknown.
+   */
   resetState(): Promise<LocalState>;
   listSampleArtifacts(): Promise<readonly Artifact[]>;
   downloadSampleArtifact(artifactId: Uuid): Promise<ArtifactDownload>;

@@ -5,7 +5,7 @@ import { chooseLanguage, chooseTheme, expect, runTask, test, text } from './fixt
 test('shows one simulated answer that is labeled as simulated', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByText('Demo · simulasi')).toBeVisible();
-  await expect(page.getByText(/Demo Interaktif – keluaran simulasi/)).toBeVisible();
+  await expect(page.getByText(/Demo interaktif – hasil simulasi/)).toBeVisible();
   await runTask(page, 'id', 'Jelaskan fotosintesis');
   const answer = page.locator('.message-assistant');
   await expect(answer).toContainText('Mock Model A');

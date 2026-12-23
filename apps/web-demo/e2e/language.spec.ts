@@ -43,7 +43,9 @@ test('can switch while an answer is streaming', async ({ page }) => {
   await page.getByRole('button', { name: text.id.run }).click();
   await chooseLanguage(page, 'en');
   await expect(page.getByRole('status')).toHaveText(text.en.completed);
-  await expect(page.locator('.message-text').last()).toContainText('jawaban contoh yang tetap');
+  await expect(page.locator('.message-text').last()).toContainText(
+    'contoh jawaban yang telah disiapkan',
+  );
 });
 
 test('keeps language, theme, draft, history and credits after a reload', async ({ page }) => {
@@ -108,4 +110,12 @@ test('deleting demo data restores the Indonesian default after confirmation', as
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('lang', 'id');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  // Nothing from before the reset comes back with the next task.
+  await runTask(page, 'id', 'Tugas pertama setelah penghapusan');
+  await page.reload();
+  await expect(page.locator('.message-text')).toHaveCount(2);
+  await expect(page.locator('.message-text').first()).toHaveText(
+    'Tugas pertama setelah penghapusan',
+  );
+  await expect(page.getByText(text.id.balance('995'), { exact: true })).toBeVisible();
 });

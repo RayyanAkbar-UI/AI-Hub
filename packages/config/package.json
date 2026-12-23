@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./env-files": "./src/env-files.ts",
     "./node-guard": "./src/node-guard.ts",
     "./vitest-setup": "./src/vitest-setup.ts"
   },

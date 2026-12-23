@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-/** Contract version. Bump it with an ADR whenever a schema changes. */
-export const CONTRACT_VERSION = '1.0.0';
+/** Raise this for every contract change. ADR-007 says which part to raise. */
+export const CONTRACT_VERSION = '1.0.1';
 
 export const UuidSchema = z.uuid();
 export type Uuid = z.infer<typeof UuidSchema>;

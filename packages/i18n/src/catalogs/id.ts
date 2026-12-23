@@ -27,17 +27,18 @@ export const id = {
   'mode.local': 'AI lokal',
   'mode.live': 'AI langsung (Live)',
   'mode.mockNotice':
-    'Demo Interaktif – keluaran simulasi. Tidak ada model AI yang dipanggil dan tidak ada biaya.',
+    'Demo interaktif – hasil simulasi. Tidak ada model AI yang dipanggil dan tidak ada biaya.',
 
   'billing.demoCredit': 'Kredit demo',
   'billing.balance': '{credits, plural, other {{credits, number} kredit demo}}',
-  'billing.estimate': 'Estimasi simulasi: {credits, plural, other {{credits, number} kredit demo}}',
+  'billing.estimate':
+    'Perkiraan penggunaan: {credits, plural, other {{credits, number} kredit demo}}',
   'billing.noRealMoney': 'Kredit demo tidak bernilai uang dan tidak dapat membuka mode Live.',
 
   'home.title': 'Apa yang ingin Anda kerjakan?',
   'home.intro': 'Tulis tugas untuk mencoba alur kerja dengan jawaban contoh.',
 
-  'composer.promptLabel': 'Prompt Anda',
+  'composer.promptLabel': 'Instruksi Anda',
   'composer.placeholder': 'Tanya, bandingkan, atau buat sesuatu…',
   'composer.hint':
     'Enter untuk menjalankan, Shift + Enter untuk baris baru, Escape untuk menghentikan.',

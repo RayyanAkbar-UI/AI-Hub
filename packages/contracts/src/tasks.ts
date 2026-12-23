@@ -108,24 +108,39 @@ export const EstimateSchema = z
   .refine((estimate) => chargeMatchesMode(estimate.mode, estimate.worstCaseCharge), {
     error: 'The charge kind does not match the run mode',
     path: ['worstCaseCharge'],
+  })
+  .superRefine((estimate, context) => {
+    for (const [index, { charge }] of estimate.breakdown.entries()) {
+      if (charge.kind === estimate.worstCaseCharge.kind) continue;
+      context.addIssue({
+        code: 'custom',
+        message: 'Every breakdown charge must be the same kind as the total',
+        path: ['breakdown', index, 'charge'],
+      });
+    }
   });
 export type Estimate = z.infer<typeof EstimateSchema>;
 
 export const UsageStatusSchema = z.enum(['estimated', 'confirmed', 'unresolved']);
 
-export const UsageSchema = z.strictObject({
-  /** The provider's own reference. Null for mock runs, which have no provider. */
-  providerRequestId: z.string().min(1).max(200).nullable(),
-  reportedAt: TimestampSchema,
-  inputTokens: CountSchema.nullable(),
-  outputTokens: CountSchema.nullable(),
-  /** Already included in outputTokens when the provider reports it that way. */
-  reasoningTokens: CountSchema.nullable(),
-  cachedInputTokens: CountSchema.nullable(),
-  toolCharge: ChargeSchema.nullable(),
-  /** Total for the run, including toolCharge. */
-  totalCharge: ChargeSchema,
-  priceVersion: z.string().min(1).max(100),
-  status: UsageStatusSchema,
-});
+export const UsageSchema = z
+  .strictObject({
+    /** The provider's own reference. Null for mock runs, which have no provider. */
+    providerRequestId: z.string().min(1).max(200).nullable(),
+    reportedAt: TimestampSchema,
+    inputTokens: CountSchema.nullable(),
+    outputTokens: CountSchema.nullable(),
+    /** Already included in outputTokens when the provider reports it that way. */
+    reasoningTokens: CountSchema.nullable(),
+    cachedInputTokens: CountSchema.nullable(),
+    toolCharge: ChargeSchema.nullable(),
+    /** Total for the run, including toolCharge. */
+    totalCharge: ChargeSchema,
+    priceVersion: z.string().min(1).max(100),
+    status: UsageStatusSchema,
+  })
+  .refine(({ toolCharge, totalCharge }) => (toolCharge ?? totalCharge).kind === totalCharge.kind, {
+    error: 'The tool charge must be the same kind as the total',
+    path: ['toolCharge'],
+  });
 export type Usage = z.infer<typeof UsageSchema>;
