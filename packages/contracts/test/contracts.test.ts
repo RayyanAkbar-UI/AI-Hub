@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import {
   canTransitionJob,
   DEMO_ACTIONS,
@@ -324,6 +325,18 @@ describe('preferences and state', () => {
       citations: [],
       consents: [],
     });
+    // The frozen file keeps the two forms apart in the same way.
+    const { acceptedInput, schemas } = contractJsonSchema() as Record<
+      'acceptedInput' | 'schemas',
+      { LocalState: { required: string[] } }
+    >;
+    const accepted = z.fromJSONSchema(acceptedInput.LocalState);
+    expect(accepted.safeParse(state).success).toBe(true);
+    expect(accepted.safeParse({ ...state, epoch: undefined }).success).toBe(false);
+    expect([...acceptedInput.LocalState.required].sort()).toEqual(Object.keys(state).sort());
+    expect([...schemas.LocalState.required].sort()).toEqual(
+      Object.keys(LocalStateSchema.parse(state)).sort(),
+    );
     for (const wrong of [{ epoch: undefined }, { origin: undefined }, { schemaVersion: 1 }]) {
       expect(LocalStateSchema.safeParse({ ...state, ...wrong }).success).toBe(false);
     }

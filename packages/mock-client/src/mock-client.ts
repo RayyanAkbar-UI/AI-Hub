@@ -86,7 +86,6 @@ interface Start {
   /** The user message, new or already stored. */
   readonly questionId: Uuid;
   readonly answerId: Uuid;
-  readonly conversationId: Uuid;
   /** Shared by calls that arrive while the first one is still being stored. */
   pending: Promise<Job> | undefined;
 }
@@ -96,6 +95,7 @@ interface Run {
   /** What has been streamed so far. */
   text: string;
   readonly start: Start;
+  readonly conversationId: Uuid;
   readonly request: TaskRequest;
   readonly events: RunEvent[];
   readonly abort: AbortController;
@@ -325,6 +325,10 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
     if (projectId && !state.projects.some(({ id }) => id === projectId)) {
       throw fail('INVALID_INPUT', 'Unknown project');
     }
+    const conversation = state.conversations.find(({ id }) => id === conversationId);
+    if (conversation && conversation.projectId !== (projectId ?? null)) {
+      throw fail('INVALID_INPUT', 'The conversation does not belong to this project');
+    }
     if (memoryScope === 'project') {
       if (!projectId) throw fail('INVALID_INPUT', 'Project memory needs a project');
       requireNoteConsent(state);
@@ -376,7 +380,8 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
 
   const withQuestion = (
     state: LocalState,
-    { questionId, conversationId }: Start,
+    questionId: Uuid,
+    conversationId: Uuid,
     request: TaskRequest,
     draftEditId: Uuid,
   ): LocalState => {
@@ -426,7 +431,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
    * messages in between.
    */
   const withAnswer = (state: LocalState, run: Run, ending?: Message['ending']): LocalState => {
-    const { questionId, answerId, conversationId, runId } = run.start;
+    const { questionId, answerId, runId } = run.start;
     const last = state.messages.findLastIndex(
       ({ id, role, parentId }) =>
         id === questionId || (role === 'assistant' && parentId === questionId),
@@ -435,7 +440,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
       ...state,
       messages: state.messages.toSpliced(last + 1, 0, {
         id: answerId,
-        conversationId,
+        conversationId: run.conversationId,
         role: 'assistant',
         contentParts: [{ type: 'text', text: run.text }],
         createdAt: timestamp(),
@@ -547,15 +552,23 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
 
   const begin = (start: Start, input: StartRunInput, request: TaskRequest): Promise<Job> =>
     enqueue(async () => {
+      let conversationId = newId();
       await commit(start.epoch, (state) => {
         // An earlier attempt was stored, but its caller was told that it failed.
-        const isStored = state.messages.some(({ id }) => id === start.questionId);
-        if (isStored && !request.questionId) return state;
+        const stored = state.messages.find(({ id }) => id === start.questionId);
+        if (stored && !request.questionId) {
+          conversationId = stored.conversationId;
+          return state;
+        }
         requireEstimate(input.estimateId, start);
         requireContext(request, state);
         requireCredits(request, state);
+        // A conversation that is gone gets no successor with its ID. Deleting the old one again,
+        // maybe late from another tab, would delete the new one as well.
+        const known = state.conversations.find(({ id }) => id === request.conversationId);
+        if (known) conversationId = known.id;
         if (request.questionId) return state;
-        return withQuestion(state, start, request, input.draftEditId);
+        return withQuestion(state, start.questionId, conversationId, request, input.draftEditId);
       });
 
       const at = timestamp();
@@ -571,11 +584,13 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
           finishedAt: null,
           estimateId: input.estimateId,
           epoch: start.epoch,
+          conversationId,
           resultRefs: [],
           cancelRequested: false,
         },
         text: '',
         start,
+        conversationId,
         request,
         events: [],
         abort: new AbortController(),
@@ -643,7 +658,6 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
         runId: newId(),
         questionId: request.questionId ?? newId(),
         answerId: newId(),
-        conversationId: request.conversationId ?? newId(),
         pending: undefined,
       };
       if (start.payload !== payload) {

@@ -56,6 +56,8 @@ export const JobSchema = z
     estimateId: UuidSchema,
     /** The state this job belongs to. It never changes, not even after a reset. */
     epoch: UuidSchema,
+    /** Where the question and its answers are. New if the request named no stored one. */
+    conversationId: UuidSchema.optional(),
     reservationId: UuidSchema.optional(),
     resultRefs: z.array(
       z.discriminatedUnion('type', [

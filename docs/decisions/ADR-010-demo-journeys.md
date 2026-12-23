@@ -29,6 +29,8 @@ Contract version 2.1.0 adds what the P1 journeys need. Nothing existing is remov
 
 "Built in P1-00" means that the mock client already does it, with tests. For the rest, the mock client still refuses the task with `CAPABILITY_UNAVAILABLE`.
 
+The frozen file now has two parts. `schemas` describes values after parsing, with every default filled in. `acceptedInput` describes what parsing accepts, where that differs. Data stored by 2.0.0 matches `acceptedInput.LocalState`, but not `schemas.LocalState`.
+
 ### Rules
 
 1. **All writes follow ADR-009.** Each new call names the epoch of the screen, is one transaction, and fails with `STATE_RESET` after a reset. The interface chooses the ID of a new project or note, so repeating a call changes nothing.
@@ -37,15 +39,16 @@ Contract version 2.1.0 adds what the P1 journeys need. Nothing existing is remov
 4. **Several answers, one charge.** A run with several answers is still one estimate, one charge and one transaction. If one answer fails, the others stay and the failed one is stored with `ending: 'failed'`. `answer.completed` gives the share of each answer. A failed answer costs nothing. The run fails only if no useful result is left.
 5. **No approval, no action.** A task that waits has the status `waiting_approval`. Denying, or letting the time run out, means that the action does not happen, and the run continues to an answer that says so. Repeating the same decision changes nothing. A different or late one is refused.
 6. **Notes need consent.** A note is stored only with an active `project_memory` consent. Withdrawing it deletes every note in the same write, so the interface says this first. A task that uses notes (`memoryScope: 'project'`) needs a project and that consent. Both are checked for the estimate and again at the start. A run that has already started is not stopped. Every decision is kept with its version, language and time until a reset.
-7. **Deleting ends the work.** Deleting a conversation or its project ends its unfinished runs with reason `deleted`, without an answer or a charge, also in other tabs. A question asked afterwards from a tab that still shows the old conversation starts a new conversation. Deleted messages never return.
-8. **Demo codes are shared.** `DEMO_STAGES` and `DEMO_ACTIONS` list every code that P1-01 may send. `DEMO_SAMPLES` lists the prepared tasks: P1-02 has their prompts, and P1-01 has their results. `demoSample` in the request names the one the person runs. It is left out once they change the prompt, and the answer then says only that it is a prepared sample. P1-02 has a text for every code in both languages. Adding a code needs a contract change.
-9. **Attachments are sample files.** In the demo, `attachmentIds` accepts only IDs from `listSampleArtifacts`.
+7. **Deleting ends the work.** Deleting a conversation or its project ends its unfinished runs with reason `deleted`, without an answer or a charge, also in other tabs. A question asked afterwards from a tab that still shows the old conversation starts a new conversation with a new ID, so a late or repeated deletion of the old one cannot touch it. `Job.conversationId` tells the interface which conversation was used. Deleted messages never return.
+8. **The project of a conversation is fixed.** `projectId` chooses the project of a new conversation. For a stored one it must be exactly its own project, or absent if it has none. The service refuses anything else with `INVALID_INPUT` and never fills it in. This holds for new questions and repeated answers, and is checked for the estimate and again at the start.
+9. **Demo codes are shared.** `DEMO_STAGES` and `DEMO_ACTIONS` list every code that P1-01 may send. `DEMO_SAMPLES` lists the prepared tasks: P1-02 has their prompts, and P1-01 has their results. `demoSample` in the request names the one the person runs. It is left out once they change the prompt, and the answer then says only that it is a prepared sample. P1-02 has a text for every code in both languages. Adding a code needs a contract change.
+10. **Attachments are sample files.** In the demo, `attachmentIds` accepts only IDs from `listSampleArtifacts`.
 
 ### Stored data
 
 The stored lists `notes`, `citations` and `consents` are new. Data stored by 2.0.0 has none of them and is read as if they were empty. The database version stays 2 and no conversion is needed.
 
-The reverse does not work. A tab with 2.0.0 code cannot read data that 2.1.0 has written. It reports unreadable data and writes nothing. Only a reset confirmed by the person would replace it. This was checked with the 2.0.0 client from commit `c686266`: loading and saving a draft both failed, and the stored data stayed identical.
+The reverse does not work. A tab with 2.0.0 code cannot read data that 2.1.0 has written. It reports unreadable data and writes nothing. Only a reset confirmed by the person would replace it. `packages/mock-client/test/older-client.test.ts` checks both directions with the real 2.0.0 client, built from commit `c686266`: loading, saving a draft and starting a task are refused, and the stored data stays identical. It uses a simulated IndexedDB, not a browser.
 
 This is accepted because no build has been distributed. **From the first distribution on, every change to the stored data raises the database version**, so that an older tab shows the clear `APP_OUTDATED` message. An open finding about an old tab that is frozen while saving must be examined before that version is raised.
 

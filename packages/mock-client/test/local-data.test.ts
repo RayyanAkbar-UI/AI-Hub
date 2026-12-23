@@ -240,6 +240,83 @@ describe('projects and notes', () => {
   });
 });
 
+describe('the project of a conversation', () => {
+  /** Two projects, a conversation in the first one and a conversation without a project. */
+  const setupProjects = async () => {
+    const { openTab, stored } = setup();
+    const { client } = openTab();
+    const epoch = await epochOf(client);
+    const [first, second] = [uuid(), uuid()];
+    await client.createProject({ id: first, title: 'Satu', epoch });
+    await client.createProject({ id: second, title: 'Dua', epoch });
+    await runToEnd(client, { projectId: first });
+    await runToEnd(client);
+    const { conversations, messages } = await stored();
+    const [inFirst, inNone] = conversations.map(({ id: conversationId }) => ({
+      conversationId,
+      questionId: messages.find((m) => m.conversationId === conversationId)?.id ?? '',
+    }));
+    if (!inFirst || !inNone) throw new Error('No conversations');
+    return { openTab, stored, client, epoch, first, second, inFirst, inNone };
+  };
+
+  it('must be named exactly, for a new question and for a repeated answer', async () => {
+    const { client, stored, first, second, inFirst, inNone } = await setupProjects();
+    const before = await stored();
+    for (const { conversationId, questionId } of [inFirst, inNone]) {
+      const own = conversationId === inFirst.conversationId ? first : undefined;
+      for (const projectId of [first, second, undefined]) {
+        if (projectId === own) continue;
+        const project = projectId ? { projectId } : {};
+        for (const context of [{ conversationId }, { conversationId, questionId }]) {
+          const request = makeRequest({ ...context, ...project });
+          const refused = client.estimate({ request, epoch: before.epoch });
+          expect(await codeOf(refused)).toBe('INVALID_INPUT');
+        }
+      }
+    }
+    expect(await stored()).toEqual(before);
+
+    for (const context of [{ ...inFirst, projectId: first }, inNone]) {
+      expect((await runToEnd(client, context)).at(-1)?.kind).toBe('run.completed');
+      const { questionId: _again, ...question } = context;
+      expect((await runToEnd(client, question)).at(-1)?.kind).toBe('run.completed');
+    }
+    expect((await stored()).conversations.map(({ projectId }) => projectId)).toEqual([first, null]);
+  });
+
+  it('is checked again at the start, after a deletion in another tab', async () => {
+    for (const deleted of ['project', 'conversation'] as const) {
+      const { openTab, stored, client, epoch, first, inFirst } = await setupProjects();
+      const { questionId, conversationId } = inFirst;
+      const prepare = async (changes: Partial<TaskRequest>) => {
+        const request = makeRequest({ projectId: first, ...changes });
+        const { estimateId } = await client.estimate({ request, epoch });
+        return { request, estimateId, epoch, draftEditId: uuid() };
+      };
+      const question = await prepare({ conversationId });
+      const again = await prepare({ conversationId, questionId });
+      const other = openTab().client;
+      if (deleted === 'project') await other.deleteProject({ id: first, epoch });
+      else await other.deleteConversation({ id: conversationId, epoch });
+      const before = await stored();
+
+      expect(await codeOf(client.startRun(again))).toBe('INVALID_INPUT');
+      expect(await stored()).toEqual(before);
+      if (deleted === 'project') {
+        expect(await codeOf(client.startRun(question))).toBe('INVALID_INPUT');
+        expect(await stored()).toEqual(before);
+      } else {
+        // The project still exists, so the question starts a new conversation in it.
+        const job = await client.startRun(question);
+        expect(job.conversationId).not.toBe(conversationId);
+        const created = (await stored()).conversations.find(({ id }) => id === job.conversationId);
+        expect(created?.projectId).toBe(first);
+      }
+    }
+  });
+});
+
 describe('consent', () => {
   it('is needed to store a note, and withdrawing it deletes every note', async () => {
     const { openTab, stored } = setup();
@@ -354,12 +431,58 @@ describe('deleting a conversation', () => {
     await runToEnd(client, { prompt: 'Lama' });
     const { epoch, conversations } = await stored();
     const conversationId = only(conversations).id;
-    await openTab().client.deleteConversation({ id: conversationId, epoch });
-    await runToEnd(client, { conversationId, prompt: 'Baru' });
+    const other = openTab().client;
+    await other.deleteConversation({ id: conversationId, epoch });
+
+    const slow = openTab({ holdRuns: true });
+    const job = await begin(slow.client, { conversationId, prompt: 'Baru' });
+    await firstText(slow.client, job.id);
+    const successor = only((await stored()).conversations);
+    expect(successor.title).toBe('Baru');
+    expect(successor.id).not.toBe(conversationId);
+    expect(job.conversationId).toBe(successor.id);
+
+    // The same deletion arrives again, late.
+    await other.deleteConversation({ id: conversationId, epoch });
+    slow.release();
+    expect((await collect(slow.client, job.id)).at(-1)?.kind).toBe('run.completed');
     const state = await stored();
-    expect(only(state.conversations).title).toBe('Baru');
-    expect(state.messages).toHaveLength(2);
+    expect(state.messages.map((message) => message.conversationId)).toEqual([
+      successor.id,
+      successor.id,
+    ]);
     expect(state.messages[0]?.parentId).toBeNull();
+  });
+
+  it('gives a repeated start the conversation that its first attempt stored', async () => {
+    const shared = createMemoryStateStore();
+    let loseNext = false;
+    const client = createMockClient({
+      pause: async () => undefined,
+      store: {
+        read: () => shared.read(),
+        update: async (change) => {
+          await shared.update(change);
+          if (!loseNext) return;
+          loseNext = false;
+          throw new Error('connection lost');
+        },
+      },
+    });
+    const epoch = await epochOf(client);
+    const request = makeRequest({ conversationId: uuid() });
+    const { estimateId } = await client.estimate({ request, epoch });
+    const input = { request, estimateId, epoch, draftEditId: uuid() };
+    loseNext = true;
+    expect(await codeOf(client.startRun(input))).toContain('connection lost');
+    const job = await client.startRun(input);
+    await collect(client, job.id);
+    const state = LocalStateSchema.parse(await shared.read());
+    expect(job.conversationId).toBe(only(state.conversations).id);
+    expect(state.messages.map(({ conversationId }) => conversationId)).toEqual([
+      job.conversationId,
+      job.conversationId,
+    ]);
   });
 
   it('leaves other conversations and their runs alone', async () => {

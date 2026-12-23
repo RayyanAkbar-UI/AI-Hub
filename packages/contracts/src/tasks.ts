@@ -63,7 +63,12 @@ export const TaskRequestSchema = z
   .strictObject({
     /** Idempotency key chosen by the client. */
     clientRequestId: UuidSchema,
+    /**
+     * The project of a new conversation. For a stored conversation it must be that
+     * conversation's own project, and absent if it has none. It is never filled in.
+     */
     projectId: UuidSchema.optional(),
+    /** A stored conversation. If it is absent or no longer stored, a new one gets a new ID. */
     conversationId: UuidSchema.optional(),
     /**
      * Answers this stored question again. No new question is added and the earlier answers

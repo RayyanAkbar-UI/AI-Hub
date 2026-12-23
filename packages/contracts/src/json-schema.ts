@@ -64,11 +64,24 @@ const crossFieldRules = {
   Job: ['finishedAt is set exactly when status is completed, failed or cancelled'],
 } satisfies Partial<Record<keyof typeof schemas, readonly string[]>>;
 
-/** Frozen form of the contracts, committed under schema/. */
-export const contractJsonSchema = (): Record<string, unknown> => ({
-  contractVersion: CONTRACT_VERSION,
-  crossFieldRules,
-  schemas: Object.fromEntries(
-    Object.entries(schemas).map(([name, schema]) => [name, z.toJSONSchema(schema)]),
-  ),
-});
+const toJson = (io: 'input' | 'output'): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(schemas).map(([name, schema]) => [name, z.toJSONSchema(schema, { io })]),
+  );
+
+/**
+ * Frozen form of the contracts, committed under schema/. `schemas` describes values after
+ * parsing, with every default filled in. `acceptedInput` describes what parsing accepts, for
+ * the contracts where that differs, such as data stored by an earlier minor version.
+ */
+export const contractJsonSchema = (): Record<string, unknown> => {
+  const output = toJson('output');
+  const differs = ([name, input]: [string, unknown]): boolean =>
+    JSON.stringify(input) !== JSON.stringify(output[name]);
+  return {
+    contractVersion: CONTRACT_VERSION,
+    crossFieldRules,
+    schemas: output,
+    acceptedInput: Object.fromEntries(Object.entries(toJson('input')).filter(differs)),
+  };
+};
