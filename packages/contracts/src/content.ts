@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { LocaleSchema } from './locale.ts';
 import {
+  CouncilStageSchema,
   ModelIdSchema,
   RunModeSchema,
   Sha256Schema,
@@ -11,6 +12,8 @@ import {
 export const ContentPartSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('text'), text: z.string() }),
   z.strictObject({ type: z.literal('attachment_ref'), fileId: UuidSchema }),
+  /** A file the task produced. */
+  z.strictObject({ type: z.literal('artifact_ref'), artifactId: UuidSchema }),
   z.strictObject({ type: z.literal('citation_ref'), citationId: UuidSchema }),
   z.strictObject({
     type: z.literal('tool_call_result'),
@@ -29,10 +32,18 @@ export const MessageSchema = z.strictObject({
   role: MessageRoleSchema,
   contentParts: z.array(ContentPartSchema),
   createdAt: TimestampSchema,
-  /** Previous message on this branch. */
+  /**
+   * Previous message on this branch. The parent of an answer is its question, so several
+   * answers to one question share a parent.
+   */
   parentId: UuidSchema.nullable(),
   modelId: ModelIdSchema.nullable(),
   mode: RunModeSchema,
+  /** The run that wrote this answer. Tells a comparison apart from a repeated answer. */
+  runId: UuidSchema.optional(),
+  stage: CouncilStageSchema.optional(),
+  /** Set if the answer is not complete. Absent for every other message. */
+  ending: z.enum(['stopped', 'failed']).optional(),
 });
 export type Message = z.infer<typeof MessageSchema>;
 
@@ -55,6 +66,18 @@ export const ProjectSchema = z.strictObject({
 });
 export type Project = z.infer<typeof ProjectSchema>;
 
+export const MAX_NOTE_CHARS = 4_000;
+
+/** Written by the person. Stored and used only while they consent. */
+export const NoteSchema = z.strictObject({
+  id: UuidSchema,
+  projectId: UuidSchema,
+  text: z.string().trim().min(1).max(MAX_NOTE_CHARS),
+  createdAt: TimestampSchema,
+  updatedAt: TimestampSchema,
+});
+export type Note = z.infer<typeof NoteSchema>;
+
 export const ArtifactSchema = z.strictObject({
   id: UuidSchema,
   ownerId: UuidSchema.nullable(),
@@ -72,6 +95,8 @@ export const ArtifactSchema = z.strictObject({
   storageKey: z.string().min(1).max(300),
   sourceMode: RunModeSchema,
   createdAt: TimestampSchema,
+  /** An image that shows what this file looks like. */
+  previewArtifactId: UuidSchema.optional(),
 });
 export type Artifact = z.infer<typeof ArtifactSchema>;
 
@@ -95,3 +120,13 @@ export const ConsentRecordSchema = z.strictObject({
   revokedAt: TimestampSchema.nullable(),
 });
 export type ConsentRecord = z.infer<typeof ConsentRecordSchema>;
+
+/** `project_memory` lets notes be stored and used by tasks. `feedback` lets the questionnaire open. */
+export const ConsentPurposeSchema = z.enum(['project_memory', 'feedback']);
+export type ConsentPurpose = z.infer<typeof ConsentPurposeSchema>;
+
+export const StoredConsentSchema = z.strictObject({
+  purpose: ConsentPurposeSchema,
+  ...ConsentRecordSchema.shape,
+});
+export type StoredConsent = z.infer<typeof StoredConsentSchema>;

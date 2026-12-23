@@ -79,6 +79,9 @@ describe('upgrade from version 1', () => {
       schemaVersion: 2,
       epoch: state.epoch,
       origin: 'upgraded',
+      notes: [],
+      citations: [],
+      consents: [],
       draft: { ...versionOne.draft, editId: state.draft.editId },
     });
   });

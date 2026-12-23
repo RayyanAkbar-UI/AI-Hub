@@ -5,7 +5,9 @@ import {
   ConsentRecordSchema,
   ConversationSchema,
   MessageSchema,
+  NoteSchema,
   ProjectSchema,
+  StoredConsentSchema,
 } from './content.ts';
 import { ErrorSchema } from './errors.ts';
 import { JobSchema, RunEventSchema } from './jobs.ts';
@@ -27,9 +29,11 @@ const schemas = {
   Message: MessageSchema,
   Conversation: ConversationSchema,
   Project: ProjectSchema,
+  Note: NoteSchema,
   Artifact: ArtifactSchema,
   Citation: CitationSchema,
   ConsentRecord: ConsentRecordSchema,
+  StoredConsent: StoredConsentSchema,
   Job: JobSchema,
   RunEvent: RunEventSchema,
   Error: ErrorSchema,
@@ -45,7 +49,13 @@ const crossFieldRules = {
     'unavailableReason is null exactly when enabled is true',
     'an enabled live model has a priceVersion',
   ],
-  TaskRequest: ['maxCharge is simulated exactly when mode is mock'],
+  TaskRequest: [
+    'maxCharge is simulated exactly when mode is mock',
+    'demoSample is only for mock mode',
+    'questionId needs a conversationId',
+    'additionalModelIds is only for compare, with different models, and for council',
+    'outputFormat is only for create (docx, xlsx, pptx, pdf) and studio (image, video)',
+  ],
   Estimate: [
     'worstCaseCharge is simulated exactly when mode is mock',
     'every breakdown charge has the same kind as worstCaseCharge',

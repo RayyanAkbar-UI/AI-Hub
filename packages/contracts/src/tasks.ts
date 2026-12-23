@@ -1,8 +1,10 @@
 import { z } from 'zod';
+import { DEMO_SAMPLES } from './demo-codes.ts';
 import { LanguagePreferenceSchema } from './locale.ts';
 import { ChargeSchema, type Charge } from './money.ts';
 import {
   CapabilitySchema,
+  CouncilStageSchema,
   CountSchema,
   ModelIdSchema,
   RunModeSchema,
@@ -28,6 +30,21 @@ export const TaskTypeSchema = z.enum([
 ]);
 export type TaskType = z.infer<typeof TaskTypeSchema>;
 
+/** Files of the task types `create` and `studio`. */
+export const OUTPUT_FORMATS = {
+  create: ['docx', 'xlsx', 'pptx', 'pdf'],
+  studio: ['image', 'video'],
+} as const;
+export const OutputFormatSchema = z.enum([...OUTPUT_FORMATS.create, ...OUTPUT_FORMATS.studio]);
+export type OutputFormat = z.infer<typeof OutputFormatSchema>;
+
+/** With the model of the request, that makes three at most. */
+export const MAX_ADDITIONAL_MODELS = 2;
+
+const acceptsFormat = (taskType: TaskType, format: OutputFormat): boolean =>
+  (taskType === 'create' || taskType === 'studio') &&
+  (OUTPUT_FORMATS[taskType] as readonly OutputFormat[]).includes(format);
+
 export const MemoryScopeSchema = z.enum(['none', 'conversation', 'project']);
 export type MemoryScope = z.infer<typeof MemoryScopeSchema>;
 
@@ -48,11 +65,24 @@ export const TaskRequestSchema = z
     clientRequestId: UuidSchema,
     projectId: UuidSchema.optional(),
     conversationId: UuidSchema.optional(),
+    /**
+     * Answers this stored question again. No new question is added and the earlier answers
+     * stay. The prompt must be the text of the question.
+     */
+    questionId: UuidSchema.optional(),
     modelId: ModelIdSchema,
+    /**
+     * compare: the other models that answer the same prompt.
+     * council: the models of the critique and the synthesis. A missing one is `modelId`.
+     */
+    additionalModelIds: z.array(ModelIdSchema).min(1).max(MAX_ADDITIONAL_MODELS).optional(),
     mode: RunModeSchema,
     taskType: TaskTypeSchema,
     prompt: z.string().trim().min(1).max(MAX_PROMPT_CHARS),
+    /** Set if the person runs a prepared demo task without changing its prompt. */
+    demoSample: z.enum(DEMO_SAMPLES).optional(),
     attachmentIds: z.array(UuidSchema).max(MAX_ATTACHMENTS),
+    outputFormat: OutputFormatSchema.optional(),
     memoryScope: MemoryScopeSchema,
     /** A ceiling the user accepts. The server's own limits still apply. */
     maxCharge: ChargeSchema,
@@ -63,6 +93,28 @@ export const TaskRequestSchema = z
   .refine((request) => chargeMatchesMode(request.mode, request.maxCharge), {
     error: 'The charge kind does not match the run mode',
     path: ['maxCharge'],
+  })
+  .refine(({ mode, demoSample }) => !demoSample || mode === 'mock', {
+    error: 'Prepared demo tasks exist only in mock mode',
+    path: ['demoSample'],
+  })
+  .refine(({ questionId, conversationId }) => !questionId || conversationId !== undefined, {
+    error: 'A question belongs to a conversation',
+    path: ['questionId'],
+  })
+  .refine(
+    ({ taskType, modelId, additionalModelIds: others }) =>
+      others === undefined ||
+      taskType === 'council' ||
+      (taskType === 'compare' && new Set([modelId, ...others]).size === others.length + 1),
+    {
+      error: 'Only a comparison of different models or a council has additional models',
+      path: ['additionalModelIds'],
+    },
+  )
+  .refine(({ taskType, outputFormat }) => !outputFormat || acceptsFormat(taskType, outputFormat), {
+    error: 'The task type cannot produce this format',
+    path: ['outputFormat'],
   });
 export type TaskRequest = z.infer<typeof TaskRequestSchema>;
 
@@ -103,6 +155,9 @@ export const EstimateSchema = z
       z.strictObject({
         item: z.enum(['model_input', 'model_output', 'tool', 'gateway', 'tax']),
         charge: ChargeSchema,
+        /** Set if the task uses several models. */
+        modelId: ModelIdSchema.optional(),
+        stage: CouncilStageSchema.optional(),
       }),
     ),
     warnings: z.array(EstimateWarningSchema),

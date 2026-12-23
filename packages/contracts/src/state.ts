@@ -1,5 +1,12 @@
 import { z } from 'zod';
-import { ConversationSchema, MessageSchema, ProjectSchema } from './content.ts';
+import {
+  CitationSchema,
+  ConversationSchema,
+  MessageSchema,
+  NoteSchema,
+  ProjectSchema,
+  StoredConsentSchema,
+} from './content.ts';
 import { SimulatedCreditsSchema } from './money.ts';
 import { ModelIdSchema, UuidSchema } from './primitives.ts';
 import { MAX_PROMPT_CHARS, TaskTypeSchema } from './tasks.ts';
@@ -31,6 +38,11 @@ export const LocalStateSchema = z.strictObject({
   projects: z.array(ProjectSchema),
   conversations: z.array(ConversationSchema),
   messages: z.array(MessageSchema),
+  /** The three lists below came with contract 2.1.0. Data stored before it has none. */
+  notes: z.array(NoteSchema).default([]),
+  citations: z.array(CitationSchema).default([]),
+  /** Every decision is kept. At most one record of a purpose is not revoked. */
+  consents: z.array(StoredConsentSchema).default([]),
   draft: DraftSchema,
   simulatedCreditBalance: SimulatedCreditsSchema,
 });
