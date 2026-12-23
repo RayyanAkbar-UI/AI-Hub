@@ -31,3 +31,10 @@ Each place is checked by itself. A prohibited value in either one stops `dev`, `
 | `pnpm test:e2e`                                                   | Browser tests against the production build                                       |
 | `pnpm check:config`                                               | Run the real commands with live and unknown settings, and expect refusal         |
 | `pnpm check:env`                                                  | Report provider credentials by name only                                         |
+
+The QA folders in the repository root run with the same commands, and linting and type checks cover them:
+
+- `pnpm test` runs `*.test.ts` and `*.spec.ts` files in `tests/integration`, with outbound network access blocked. Run only that folder with `pnpm test tests/integration`.
+- `pnpm test:e2e` runs the same file names in `tests/e2e` against the production build. Run only that folder with `pnpm test:e2e --project=qa`.
+
+Both folders may be empty or missing. A file with any other name is not run as a test.

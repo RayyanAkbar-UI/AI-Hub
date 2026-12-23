@@ -2,7 +2,11 @@ import { defineConfig, devices } from '@playwright/test';
 
 /** Tests the production build, so the CSP and offline worker are included. */
 export default defineConfig({
-  testDir: './e2e',
+  projects: [
+    { name: 'web-demo', testDir: './e2e' },
+    // Owned by QA. The folder may be empty or missing.
+    { name: 'qa', testDir: '../../tests/e2e' },
+  ],
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
   fullyParallel: true,

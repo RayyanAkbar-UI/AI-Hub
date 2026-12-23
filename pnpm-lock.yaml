@@ -185,9 +185,30 @@ importers:
 
   .:
     devDependencies:
+      '@ai-hub/config':
+        specifier: workspace:*
+        version: link:packages/config
+      '@ai-hub/contracts':
+        specifier: workspace:*
+        version: link:packages/contracts
+      '@ai-hub/i18n':
+        specifier: workspace:*
+        version: link:packages/i18n
+      '@ai-hub/mock-client':
+        specifier: workspace:*
+        version: link:packages/mock-client
+      '@ai-hub/ui':
+        specifier: workspace:*
+        version: link:packages/ui
+      '@axe-core/playwright':
+        specifier: 4.14.1
+        version: 4.14.1(playwright-core@1.63.0)
       '@eslint/js':
         specifier: 10.0.1
         version: 10.0.1(eslint@10.17.0)
+      '@playwright/test':
+        specifier: 1.63.0
+        version: 1.63.0
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12

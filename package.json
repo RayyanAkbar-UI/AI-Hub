@@ -25,7 +25,14 @@
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm check:config && pnpm build && pnpm scan:secrets && pnpm check:licenses"
   },
   "devDependencies": {
+    "@ai-hub/config": "workspace:*",
+    "@ai-hub/contracts": "workspace:*",
+    "@ai-hub/i18n": "workspace:*",
+    "@ai-hub/mock-client": "workspace:*",
+    "@ai-hub/ui": "workspace:*",
+    "@axe-core/playwright": "4.14.1",
     "@eslint/js": "10.0.1",
+    "@playwright/test": "1.63.0",
     "@types/node": "26.6.12",
     "eslint": "10.17.0",
     "eslint-plugin-react-hooks": "7.1.1",
