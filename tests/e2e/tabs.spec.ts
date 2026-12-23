@@ -6,6 +6,7 @@ import {
   credits,
   expectDefaults,
   expectEmpty,
+  expectStoredConversations,
   openWithHeldRuns,
   prompt,
   readDatabase,
@@ -386,8 +387,12 @@ for (const language of ['Bahasa Indonesia', 'English']) {
     await other.getByRole('radio', { name: language }).check();
     await startTask(page, 'Tugas pertama');
     await startTask(other, 'Tugas kedua');
-    await expect(userMessages(page)).toHaveCount(2);
-    await expect(userMessages(other)).toHaveCount(2);
+    // Both questions are stored, maybe in two conversations, and both tabs show both.
+    await expect
+      .poll(async () => (await readDatabase(page)).state.messages.map(({ role }) => role))
+      .toEqual(['user', 'user']);
+    await expectStoredConversations(page);
+    await expectStoredConversations(other);
     await winner.finish();
     await expect(status(page)).toHaveText(COMPLETED);
     await loser.finish();

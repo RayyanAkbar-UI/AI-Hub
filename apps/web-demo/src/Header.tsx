@@ -1,53 +1,7 @@
-import type { Locale } from '@ai-hub/contracts';
-import { LOCALE_AUTONYMS } from '@ai-hub/i18n';
-import type { Theme } from '@ai-hub/ui';
-import { Coins, Moon, Sun } from 'lucide-react';
-import { useId, type ReactNode } from 'react';
+import { Coins, Menu, WifiOff } from 'lucide-react';
+import { useSyncExternalStore } from 'react';
 import { usePreferences } from './preferences.tsx';
-
-interface Option<T extends string> {
-  readonly value: T;
-  readonly label: ReactNode;
-  /** Set when the label is written in another language than the page. */
-  readonly lang?: string;
-}
-
-const SegmentedChoice = <T extends string>({
-  legend,
-  options,
-  value,
-  onChange,
-}: {
-  readonly legend: string;
-  readonly options: readonly Option<T>[];
-  readonly value: T;
-  readonly onChange: (value: T) => void;
-}) => {
-  const name = useId();
-  return (
-    <fieldset className="segmented">
-      <legend className="visually-hidden">{legend}</legend>
-      {options.map((option) => (
-        <label key={option.value} lang={option.lang}>
-          <input
-            type="radio"
-            name={name}
-            value={option.value}
-            checked={option.value === value}
-            onChange={() => onChange(option.value)}
-          />
-          <span>{option.label}</span>
-        </label>
-      ))}
-    </fieldset>
-  );
-};
-
-const LANGUAGE_OPTIONS = (Object.keys(LOCALE_AUTONYMS) as Locale[]).map((locale) => ({
-  value: locale,
-  label: LOCALE_AUTONYMS[locale],
-  lang: locale,
-}));
+import { LanguageChoice, ThemeChoice } from './Segmented.tsx';
 
 export const ModeBadge = () => {
   const { t } = usePreferences();
@@ -59,31 +13,51 @@ export const ModeBadge = () => {
   );
 };
 
-export const Header = ({ credits }: { readonly credits: number | null }) => {
-  const { t, locale, theme, setLocale, setTheme } = usePreferences();
-  const themeOptions: readonly Option<Theme>[] = [
-    {
-      value: 'dark',
-      label: (
-        <>
-          <Moon size={16} aria-hidden="true" /> {t('settings.themeDark')}
-        </>
-      ),
-    },
-    {
-      value: 'light',
-      label: (
-        <>
-          <Sun size={16} aria-hidden="true" /> {t('settings.themeLight')}
-        </>
-      ),
-    },
-  ];
+const subscribeToNetwork = (listener: () => void): (() => void) => {
+  addEventListener('online', listener);
+  addEventListener('offline', listener);
+  return () => {
+    removeEventListener('online', listener);
+    removeEventListener('offline', listener);
+  };
+};
+
+export const Header = ({
+  credits,
+  showLanguage,
+  railOpen,
+  onToggleRail,
+}: {
+  readonly credits: number | null;
+  /** False while the introduction shows the language selector itself. */
+  readonly showLanguage: boolean;
+  readonly railOpen: boolean;
+  readonly onToggleRail: () => void;
+}) => {
+  const { t } = usePreferences();
+  const online = useSyncExternalStore(subscribeToNetwork, () => navigator.onLine);
 
   return (
     <header className="app-header" aria-label={t('nav.header')}>
+      <button
+        type="button"
+        className="button button-secondary button-icon rail-toggle"
+        aria-expanded={railOpen}
+        aria-controls="rail"
+        aria-label={t('nav.menu')}
+        title={t('nav.menu')}
+        onClick={onToggleRail}
+      >
+        <Menu size={20} aria-hidden="true" />
+      </button>
       <span className="wordmark">AI Hub</span>
       <ModeBadge />
+      {!online && (
+        <span className="badge badge-neutral">
+          <WifiOff size={14} aria-hidden="true" />
+          {t('nav.offline')}
+        </span>
+      )}
       {credits !== null && (
         <span className="credits">
           <Coins size={16} aria-hidden="true" />
@@ -91,18 +65,8 @@ export const Header = ({ credits }: { readonly credits: number | null }) => {
         </span>
       )}
       <div className="header-settings">
-        <SegmentedChoice
-          legend={t('settings.language')}
-          options={LANGUAGE_OPTIONS}
-          value={locale}
-          onChange={setLocale}
-        />
-        <SegmentedChoice
-          legend={t('settings.theme')}
-          options={themeOptions}
-          value={theme}
-          onChange={setTheme}
-        />
+        {showLanguage && <LanguageChoice />}
+        <ThemeChoice />
       </div>
     </header>
   );

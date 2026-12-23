@@ -1,0 +1,141 @@
+import {
+  DEMO_SAMPLES,
+  OUTPUT_FORMATS,
+  type Capability,
+  type Charge,
+  type DemoSample,
+  type LocalState,
+  type Locale,
+  type ModelDescriptor,
+  type OutputFormat,
+  type RunMode,
+  type TaskRequest,
+  type TaskType,
+  type Uuid,
+} from '@ai-hub/contracts';
+import { createTranslator } from '@ai-hub/i18n';
+import type { TaskView } from './route.ts';
+
+const MAX_OUTPUT_TOKENS = 512;
+
+export const VIEW_TASK: Readonly<Record<TaskView, TaskType>> = {
+  chat: 'ask',
+  research: 'research',
+  documents: 'create',
+  studio: 'studio',
+  developer: 'code',
+  agent: 'agent',
+  voice: 'voice',
+  automation: 'automation',
+};
+
+/** The chat view also has the two ways to ask several models. */
+export const viewOfTask = (taskType: TaskType): TaskView =>
+  (Object.keys(VIEW_TASK) as TaskView[]).find((view) => VIEW_TASK[view] === taskType) ?? 'chat';
+
+export const SAMPLE_TASK: Readonly<Record<DemoSample, TaskType>> = {
+  study_plan: 'ask',
+  sales_report: 'create',
+  cost_comparison: 'compare',
+  earlier_opening: 'council',
+  coffee_habits: 'research',
+  tasting_poster: 'studio',
+  event_form: 'agent',
+  monday_summary: 'automation',
+  insufficient_credits: 'ask',
+};
+
+/** The tools that a task may use. Everything that is not named here is refused. */
+const capabilitiesOf = (taskType: TaskType, format: OutputFormat | null): Capability[] => {
+  switch (taskType) {
+    case 'create':
+    case 'automation':
+      return ['tools'];
+    case 'research':
+      return ['search'];
+    case 'studio':
+      return [format === 'video' ? 'video_output' : 'image_output'];
+    case 'agent':
+      return ['computer'];
+    case 'code':
+      return ['code'];
+    case 'voice':
+      return ['audio_in', 'audio_out'];
+    case 'ask':
+    case 'compare':
+    case 'council':
+      return [];
+  }
+};
+
+export const formatsOf = (taskType: TaskType): readonly OutputFormat[] =>
+  taskType === 'create' || taskType === 'studio' ? OUTPUT_FORMATS[taskType] : [];
+
+export const samplePrompts = (sample: DemoSample): readonly string[] =>
+  (['id', 'en'] as const).map((locale) => createTranslator(locale)(`sample.${sample}`));
+
+/** The prepared task with exactly this prompt, in either language. A changed prompt has none. */
+export const findSample = (prompt: string, taskType: TaskType): DemoSample | undefined =>
+  DEMO_SAMPLES.find(
+    (sample) => SAMPLE_TASK[sample] === taskType && samplePrompts(sample).includes(prompt.trim()),
+  );
+
+/** Choices on the screen that are not part of the stored draft. */
+export interface TaskOptions {
+  readonly taskType: TaskType;
+  readonly conversationId: Uuid | null;
+  readonly projectId: Uuid | null;
+  /** compare: the second model. council: the models of the critique and the synthesis. */
+  readonly additionalModelIds: readonly string[];
+  readonly outputFormat: OutputFormat | null;
+  readonly attachmentId: Uuid | null;
+  readonly useNotes: boolean;
+}
+
+export const buildRequest = ({
+  mode,
+  prompt,
+  model,
+  options,
+  state,
+  uiLocale,
+  questionId,
+}: {
+  readonly mode: RunMode;
+  readonly prompt: string;
+  readonly model: ModelDescriptor;
+  readonly options: TaskOptions;
+  readonly state: LocalState;
+  readonly uiLocale: Locale;
+  readonly questionId?: Uuid;
+}): TaskRequest => {
+  const { taskType, conversationId, projectId, additionalModelIds, outputFormat } = options;
+  const demoSample = findSample(prompt, taskType);
+  const severalModels = taskType === 'compare' || taskType === 'council';
+  return {
+    clientRequestId: crypto.randomUUID(),
+    ...(projectId && { projectId }),
+    ...(conversationId && { conversationId }),
+    ...(questionId && { questionId }),
+    modelId: model.id,
+    ...(severalModels &&
+      additionalModelIds.length > 0 && { additionalModelIds: [...additionalModelIds] }),
+    mode,
+    taskType,
+    prompt,
+    ...(demoSample && { demoSample }),
+    attachmentIds: options.attachmentId ? [options.attachmentId] : [],
+    ...(outputFormat && { outputFormat }),
+    memoryScope: options.useNotes ? 'project' : 'none',
+    maxCharge: { kind: 'simulated', simulatedCredits: state.simulatedCreditBalance },
+    maxOutputTokens: Math.min(MAX_OUTPUT_TOKENS, model.maxOutputTokens),
+    toolPolicy: {
+      allowedCapabilities: capabilitiesOf(taskType, outputFormat),
+      requireApproval: true,
+    },
+    language: { uiLocale, responseLanguage: 'auto' },
+  };
+};
+
+export const simulatedAmount = (charge: Charge): number =>
+  charge.kind === 'simulated' ? charge.simulatedCredits : 0;

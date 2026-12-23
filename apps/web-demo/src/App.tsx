@@ -1,102 +1,192 @@
-import type { AiHubClient } from '@ai-hub/contracts';
-import { LOGO } from '@ai-hub/ui';
-import logoUrl from '@ai-hub/ui/logo.webp';
-import { CircleAlert, Download, Info } from 'lucide-react';
-import { Composer } from './Composer.tsx';
-import { Conversation } from './Conversation.tsx';
+import type { AiHubClient, Uuid } from '@ai-hub/contracts';
+import { CircleAlert } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { About } from './About.tsx';
+import { ApprovalDialog } from './ApprovalDialog.tsx';
+import { FilesContext } from './files.ts';
 import { Header } from './Header.tsx';
-import { noticeText } from './notice-text.ts';
+import { isErrorNotice, noticeText } from './notice-text.ts';
 import { usePreferences } from './preferences.tsx';
-import { ResetDialog } from './ResetDialog.tsx';
+import { ProjectsPage } from './ProjectsPage.tsx';
+import { ConversationList, newestFirst, Rail } from './Rail.tsx';
+import { navigate, onMoved, parseRoute, useHash } from './route.ts';
+import { SettingsPage } from './SettingsPage.tsx';
+import { TaskPage } from './TaskPage.tsx';
+import { viewOfTask } from './task-request.ts';
 import { useWorkspace } from './use-workspace.ts';
 
-export const App = ({
-  client,
-  estimatedCredits,
-}: {
-  readonly client: AiHubClient;
-  readonly estimatedCredits: number;
-}) => {
-  const { t, locale, adoptEpoch } = usePreferences();
-  const { state, draft, models, samples, run, notice, setDraft, start, stop, download, reset } =
-    useWorkspace(client, adoptEpoch);
-  const isError = notice?.kind === 'error' || notice?.kind === 'empty_prompt';
+const START = { view: 'chat', conversation: null, project: null } as const;
+
+export const App = ({ client }: { readonly client: AiHubClient }) => {
+  const { t, intro, adoptEpoch } = usePreferences();
+  const workspace = useWorkspace(client, adoptEpoch);
+  const { state, draft, samples, run, notice, clearNotice, download, reset } = workspace;
+  const [railOpen, setRailOpen] = useState(false);
+  const main = useRef<HTMLElement>(null);
+  const hash = useHash();
+  const route = useMemo(() => parseRoute(hash), [hash]);
+
+  // Without a conversation in its address, the chat view shows the latest one. An address of a
+  // deleted conversation shows a new, empty one, and never another conversation by surprise.
+  const latest = state ? newestFirst(state.conversations)[0]?.id : undefined;
+  const conversationId: Uuid | null =
+    !('conversation' in route) || !state
+      ? null
+      : route.conversation === null
+        ? ((route.view === 'chat' ? latest : undefined) ?? null)
+        : (state.conversations.find(({ id }) => id === route.conversation)?.id ?? null);
+
+  // Keeps this conversation on the screen when another tab starts a newer one.
+  const pinned = route.view === 'chat' && route.conversation === null ? conversationId : null;
+  useEffect(() => {
+    if (pinned) {
+      navigate({ view: 'chat', conversation: pinned, project: null }, { replace: true });
+    }
+  }, [pinned]);
+
+  const epoch = state?.epoch;
+  const shownEpoch = useRef<Uuid>(undefined);
+  useEffect(() => {
+    if (epoch === undefined || shownEpoch.current === epoch) return;
+    const isFirst = shownEpoch.current === undefined;
+    shownEpoch.current = epoch;
+    const current = parseRoute(location.hash);
+    if (!isFirst) {
+      // Nothing that an address of the old state names exists any more.
+      if ('conversation' in current) navigate({ ...START, view: current.view }, { replace: true });
+      else if (current.view === 'projects') {
+        navigate({ view: 'projects', project: null }, { replace: true });
+      }
+    } else if (location.hash === '' && draft && draft.text.trim() !== '') {
+      // Opens where the unfinished instructions were written.
+      const view = viewOfTask(draft.taskType);
+      if (view !== 'chat') navigate({ ...START, view }, { replace: true });
+    }
+  }, [epoch, draft]);
+
+  useEffect(
+    () =>
+      onMoved((byLink) => {
+        setRailOpen(false);
+        // A move made by code follows an action, and its notice tells the result.
+        if (byLink) clearNotice();
+        scrollTo(0, 0);
+        main.current?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
+      }),
+    [clearNotice],
+  );
+
+  const files = useMemo(
+    () => ({ samples, download, read: (id: Uuid) => client.downloadSampleArtifact(id) }),
+    [samples, download, client],
+  );
+
+  const onDelete = (id: Uuid): void => void workspace.deleteConversation(id);
+  const onReset = (): void => {
+    void reset().then(() => {
+      navigate(START, { replace: true });
+      scrollTo(0, 0);
+    });
+  };
 
   return (
-    <>
-      <a className="skip-link" href="#main">
+    <FilesContext value={files}>
+      <a
+        className="skip-link"
+        href="#main"
+        onClick={(event) => {
+          // The fragment of the address names the view, so it must not change.
+          event.preventDefault();
+          main.current?.focus();
+        }}
+      >
         {t('app.skipToContent')}
       </a>
-      <Header credits={state?.simulatedCreditBalance ?? null} />
-      <main id="main" tabIndex={-1}>
-        <h1>{t('home.title')}</h1>
-        <p className="intro">{t('home.intro')}</p>
-        <p className="mode-notice">
-          <Info size={20} aria-hidden="true" />
-          {t('mode.mockNotice')}
-        </p>
-
-        {draft && (
-          <Composer
-            draft={draft}
-            models={models}
-            running={run !== null}
-            estimatedCredits={estimatedCredits}
-            onDraft={setDraft}
-            onStart={() => void start(locale)}
-            onStop={stop}
-          />
-        )}
-
-        {/* Always present, so screen readers announce each change. */}
-        <div role="status" className={isError ? 'status status-error' : 'status'}>
-          {isError && <CircleAlert size={16} aria-hidden="true" />}
-          {notice ? noticeText(t, notice) : run ? t('run.running') : null}
-          {!state && !notice && t('app.loading')}
-        </div>
-
-        {state && <Conversation messages={state.messages} models={models} run={run} />}
-
-        <section className="panel" aria-labelledby="samples-title">
-          <h2 id="samples-title">{t('artifact.title')}</h2>
-          <p>{t('artifact.description')}</p>
-          {samples.map((artifact) => (
-            <div key={artifact.id} className="artifact">
-              <div>
-                <p className="artifact-name">{artifact.displayName}</p>
-                <p className="helper">
-                  {t('artifact.meta', {
-                    extension: artifact.extension.toUpperCase(),
-                    bytes: artifact.sizeBytes,
-                  })}
-                </p>
-              </div>
-              <button
-                type="button"
-                className="button button-secondary"
-                aria-label={t('artifact.downloadNamed', { name: artifact.displayName })}
-                onClick={() => void download(artifact)}
-              >
-                <Download size={16} aria-hidden="true" />
-                {t('result.download')}
-              </button>
-            </div>
-          ))}
-        </section>
-
-        <section className="panel about" aria-labelledby="about-title">
-          <img src={logoUrl} alt={t('about.logoAlt')} width={LOGO.width} height={LOGO.height} />
-          <div>
-            <h2 id="about-title">{t('about.title')}</h2>
-            <p>{t('about.storage')}</p>
-            <p>{t('billing.noRealMoney')}</p>
-            <p>
-              <a href="third-party-notices.txt">{t('about.licenses')}</a>
-            </p>
-            <ResetDialog disabled={run !== null} onConfirm={() => void reset()} />
+      <Header
+        credits={state?.simulatedCreditBalance ?? null}
+        showLanguage={!(state && route.view === 'chat' && intro === 'pending')}
+        railOpen={railOpen}
+        onToggleRail={() => setRailOpen(!railOpen)}
+      />
+      <div className="layout" data-rail={railOpen ? 'open' : 'closed'}>
+        <Rail
+          route={route}
+          conversationId={conversationId}
+          state={state}
+          open={railOpen}
+          onDelete={onDelete}
+        />
+        <main id="main" ref={main} tabIndex={-1}>
+          {/* Always present, so screen readers announce each change. */}
+          <div role="status" className={isErrorNotice(notice) ? 'status status-error' : 'status'}>
+            {isErrorNotice(notice) && <CircleAlert size={16} aria-hidden="true" />}
+            {notice ? noticeText(t, notice) : run ? t('run.running') : null}
+            {!state && !notice && t('app.loading')}
           </div>
-        </section>
-      </main>
-    </>
+
+          {!state && (
+            <>
+              <h1>{t('home.title')}</h1>
+              {notice?.kind === 'error' && notice.code === 'storage' && (
+                <section className="panel" aria-labelledby="storage-title">
+                  <h2 id="storage-title">{t('error.storageBlockedTitle')}</h2>
+                  <p>{t('error.storageBlockedBody')}</p>
+                  <div className="button-row">
+                    <button type="button" className="button" onClick={() => location.reload()}>
+                      {t('error.reload')}
+                    </button>
+                  </div>
+                </section>
+              )}
+            </>
+          )}
+
+          {state && 'conversation' in route && (
+            <TaskPage
+              key={route.view}
+              client={client}
+              view={route.view}
+              conversationId={conversationId}
+              projectId={route.project}
+              state={state}
+              workspace={workspace}
+            />
+          )}
+          {state && route.view === 'conversations' && (
+            <>
+              <h1 tabIndex={-1}>{t('nav.conversations')}</h1>
+              <p className="intro">{t('view.conversationsIntro')}</p>
+              {state.conversations.length === 0 ? (
+                <p className="helper">{t('empty.history')}</p>
+              ) : (
+                <ConversationList
+                  conversations={state.conversations}
+                  currentId={null}
+                  onDelete={onDelete}
+                />
+              )}
+            </>
+          )}
+          {state && route.view === 'projects' && (
+            <ProjectsPage projectId={route.project} state={state} workspace={workspace} />
+          )}
+          {state && route.view === 'settings' && (
+            <SettingsPage state={state} workspace={workspace} />
+          )}
+
+          {(route.view === 'chat' || route.view === 'settings') && (
+            <About running={run !== null} onReset={onReset} />
+          )}
+        </main>
+      </div>
+      {run?.approval && (
+        <ApprovalDialog
+          key={run.approval.toolCallId}
+          approval={run.approval}
+          onDecide={(decision) => void workspace.decide(decision)}
+          onStop={workspace.stop}
+        />
+      )}
+    </FilesContext>
   );
 };

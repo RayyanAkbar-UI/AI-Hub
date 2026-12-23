@@ -16,9 +16,16 @@ import {
   type ReactNode,
 } from 'react';
 
+/** Whether the person has finished or skipped the introduction. */
+export type IntroState = 'pending' | 'done';
+export const INTRO_STORAGE_KEY = 'ai-hub.introduction';
+export const parseIntro = (value: string | null): IntroState | undefined =>
+  value === 'pending' || value === 'done' ? value : undefined;
+
 export interface PreferenceStores {
   readonly locale: PreferenceStore<Locale>;
   readonly theme: PreferenceStore<Theme>;
+  readonly intro: PreferenceStore<IntroState>;
 }
 
 /**
@@ -28,6 +35,7 @@ export interface PreferenceStores {
 export const adoptPreferences = (stores: PreferenceStores, epoch: PreferenceEpoch): void => {
   stores.locale.adopt(epoch);
   stores.theme.adopt(epoch);
+  stores.intro.adopt(epoch);
   document.documentElement.lang = stores.locale.get();
   document.documentElement.dataset.theme = stores.theme.get();
 };
@@ -35,9 +43,11 @@ export const adoptPreferences = (stores: PreferenceStores, epoch: PreferenceEpoc
 interface Preferences {
   readonly locale: Locale;
   readonly theme: Theme;
+  readonly intro: IntroState;
   readonly t: Translate;
   readonly setLocale: (locale: Locale) => void;
   readonly setTheme: (theme: Theme) => void;
+  readonly setIntro: (intro: IntroState) => void;
   readonly adoptEpoch: (epoch: PreferenceEpoch) => void;
 }
 
@@ -50,8 +60,13 @@ export const PreferencesProvider = ({
   readonly stores: PreferenceStores;
   readonly children: ReactNode;
 }) => {
-  const locale = useSyncExternalStore(stores.locale.subscribe, stores.locale.get);
-  const theme = useSyncExternalStore(stores.theme.subscribe, stores.theme.get);
+  const locale = useSyncExternalStore(
+    stores.locale.subscribe,
+    stores.locale.get,
+    stores.locale.get,
+  );
+  const theme = useSyncExternalStore(stores.theme.subscribe, stores.theme.get, stores.theme.get);
+  const intro = useSyncExternalStore(stores.intro.subscribe, stores.intro.get, stores.intro.get);
 
   const adoptEpoch = useCallback(
     (epoch: PreferenceEpoch) => adoptPreferences(stores, epoch),
@@ -62,12 +77,14 @@ export const PreferencesProvider = ({
     () => ({
       locale,
       theme,
+      intro,
       t: createTranslator(locale),
       setLocale: stores.locale.set,
       setTheme: stores.theme.set,
+      setIntro: stores.intro.set,
       adoptEpoch,
     }),
-    [locale, theme, stores, adoptEpoch],
+    [locale, theme, intro, stores, adoptEpoch],
   );
 
   useLayoutEffect(() => {

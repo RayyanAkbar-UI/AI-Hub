@@ -59,3 +59,26 @@ export const runTask = async (page: Page, locale: Locale, prompt: string) => {
   await page.getByRole('button', { name: text[locale].run }).click();
   await expect(page.getByRole('status')).toHaveText(text[locale].completed);
 };
+
+/** Addresses of all views that need no stored data. */
+export const VIEWS = [
+  '#chat/new',
+  '#research',
+  '#documents',
+  '#studio',
+  '#developer',
+  '#agent',
+  '#voice',
+  '#automation',
+  '#conversations',
+  '#projects',
+  '#settings',
+] as const;
+
+/** Leaves the introduction, which a first visit shows above the workspace. */
+export const skipIntroduction = async (page: Page, locale: Locale = 'id') => {
+  const [next, skip] = locale === 'id' ? ['Lanjutkan', 'Lewati'] : ['Continue', 'Skip'];
+  await page.getByRole('button', { name: next, exact: true }).click();
+  await page.getByRole('button', { name: skip, exact: true }).click();
+  await expect(page.locator('.introduction')).toHaveCount(0);
+};

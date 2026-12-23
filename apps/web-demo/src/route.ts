@@ -1,0 +1,95 @@
+import type { Uuid } from '@ai-hub/contracts';
+import { useSyncExternalStore } from 'react';
+
+export const TASK_VIEWS = [
+  'chat',
+  'research',
+  'documents',
+  'studio',
+  'developer',
+  'agent',
+  'voice',
+  'automation',
+] as const;
+export type TaskView = (typeof TASK_VIEWS)[number];
+
+/**
+ * `conversation` is a stored one, `new`, or null if the address names none. Then the chat view
+ * shows the latest conversation and the other views start a new one.
+ */
+export type Route =
+  | {
+      readonly view: TaskView;
+      /** A UUID or `new`. */
+      readonly conversation: string | null;
+      /** The project of a new conversation. */
+      readonly project: Uuid | null;
+    }
+  | { readonly view: 'conversations' | 'settings' }
+  | { readonly view: 'projects'; readonly project: Uuid | null };
+
+const HOME: Route = { view: 'chat', conversation: null, project: null };
+
+/** Anything unknown leads to the start, like an unknown path does. */
+export const parseRoute = (hash: string): Route => {
+  const [view, first = '', second = ''] = hash.replace(/^#/, '').split('/');
+  if (view === 'conversations' || view === 'settings') return { view };
+  if (view === 'projects') return { view, project: first || null };
+  const taskView = TASK_VIEWS.find((known) => known === view);
+  if (!taskView) return HOME;
+  return { view: taskView, conversation: first || null, project: second || null };
+};
+
+export const routeHref = (route: Route): string => {
+  if (!('project' in route)) return `#${route.view}`;
+  if (!('conversation' in route)) return route.project ? `#projects/${route.project}` : '#projects';
+  const parts = [route.view, route.conversation, route.project].filter((part) => part !== null);
+  return `#${parts.join('/')}`;
+};
+
+export const newTaskHref = (project: Uuid | null = null): string =>
+  routeHref({ view: 'chat', conversation: 'new', project });
+
+/** Fired by `navigate`, because changing the history does not fire `hashchange`. */
+const NAVIGATED = 'ai-hub:navigated';
+
+/**
+ * Moves to another view from code. Links use plain `href`s instead. With `replace`, only the
+ * address of what is already on the screen changes, so the focus and the notice stay.
+ */
+export const navigate = (route: Route, { replace = false } = {}): void => {
+  const href = routeHref(route);
+  if (href === location.hash) return;
+  if (replace) history.replaceState(null, '', href);
+  else history.pushState(null, '', href);
+  dispatchEvent(new CustomEvent(NAVIGATED, { detail: { replace } }));
+};
+
+const subscribe = (listener: () => void): (() => void) => {
+  addEventListener('hashchange', listener);
+  addEventListener('popstate', listener);
+  addEventListener(NAVIGATED, listener);
+  return () => {
+    removeEventListener('hashchange', listener);
+    removeEventListener('popstate', listener);
+    removeEventListener(NAVIGATED, listener);
+  };
+};
+
+/** The address without its fragment never changes, so the offline worker is not involved. */
+export const useHash = (): string => useSyncExternalStore(subscribe, () => location.hash);
+
+/** Calls back after a move to another view, once that view is on the screen. */
+export const onMoved = (listener: (byLink: boolean) => void): (() => void) => {
+  const byLink = (): void => void setTimeout(listener, 0, true);
+  const byCode = (event: Event): void => {
+    if ((event as CustomEvent<{ replace: boolean }>).detail.replace) return;
+    setTimeout(listener, 0, false);
+  };
+  addEventListener('hashchange', byLink);
+  addEventListener(NAVIGATED, byCode);
+  return () => {
+    removeEventListener('hashchange', byLink);
+    removeEventListener(NAVIGATED, byCode);
+  };
+};

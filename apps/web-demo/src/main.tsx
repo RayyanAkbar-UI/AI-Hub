@@ -5,7 +5,6 @@ import {
   createBrowserTabSignal,
   createIndexedDbStateStore,
   createMockClient,
-  MOCK_RUN_COST,
 } from '@ai-hub/mock-client';
 import { DEFAULT_THEME, parseTheme, THEME_STORAGE_KEY } from '@ai-hub/ui';
 import '@ai-hub/ui/tokens.css';
@@ -15,7 +14,12 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
 import './app.css';
-import { adoptPreferences, PreferencesProvider } from './preferences.tsx';
+import {
+  adoptPreferences,
+  INTRO_STORAGE_KEY,
+  parseIntro,
+  PreferencesProvider,
+} from './preferences.tsx';
 
 /** The first screen waits this long for the stored state, so that no old language flashes. */
 const FIRST_SCREEN_LIMIT_MS = 1_000;
@@ -28,7 +32,18 @@ const stores = {
     parse: parseTheme,
     fallback: DEFAULT_THEME,
   }),
+  intro: createPreferenceStore({
+    storage: () => localStorage,
+    key: INTRO_STORAGE_KEY,
+    parse: parseIntro,
+    fallback: 'pending',
+  }),
 };
+
+/** Reads the global late, so blocked storage is reported on the screen and not as a failed start. */
+const storage = {
+  open: (name: string, version?: number) => indexedDB.open(name, version),
+} as IDBFactory;
 
 const container = document.getElementById('root');
 if (!container) throw new Error('Missing #root element');
@@ -48,10 +63,11 @@ const start = async (root: HTMLElement): Promise<void> => {
   installBrowserNetworkGuard(globalThis);
 
   const client = createMockClient({
-    store: createIndexedDbStateStore(indexedDB, {
+    store: createIndexedDbStateStore(storage, {
       onUpgrade: (state) => {
         stores.locale.migrate(state);
         stores.theme.migrate(state);
+        stores.intro.migrate(state);
       },
     }),
     signal: createBrowserTabSignal(window),
@@ -60,7 +76,7 @@ const start = async (root: HTMLElement): Promise<void> => {
   createRoot(root).render(
     <StrictMode>
       <PreferencesProvider stores={stores}>
-        <App client={client} estimatedCredits={MOCK_RUN_COST} />
+        <App client={client} />
       </PreferencesProvider>
     </StrictMode>,
   );

@@ -13,6 +13,8 @@ export const CONTENT_SECURITY_POLICY = [
   "style-src 'self'",
   "font-src 'self'",
   "img-src 'self' data:",
+  // Previews of sample media. A data: address opens no connection. See ADR-010.
+  'media-src data:',
   "manifest-src 'self'",
   "worker-src 'self'",
   "connect-src 'none'",
