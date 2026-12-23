@@ -107,7 +107,9 @@ for (const { language, link, title, theme } of [
       await page.getByRole('textbox').fill('Draf berikutnya');
       await context.setOffline(offline);
 
+      const answer = page.waitForResponse(/\/third-party-notices\.txt$/);
       await page.getByRole('link', { name: link }).click();
+      expect((await answer).fromServiceWorker()).toBe(true);
       await expectLicenses(page);
 
       await page.goBack();
