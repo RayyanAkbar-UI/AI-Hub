@@ -2,8 +2,17 @@
 //! page can do nothing that it could not do in a browser. See ADR-011.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
 use tauri::{
-    AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
     webview::NewWindowResponse,
 };
 
@@ -36,8 +45,58 @@ fn show_notices(app: &AppHandle) {
     }
 }
 
+/// Set while the main window waits to close.
+#[derive(Default)]
+struct IsClosing(AtomicBool);
+
+#[derive(Clone, Copy, PartialEq)]
+enum Page {
+    Saved,
+    Unsaved,
+    /// Unsaved, and the person has seen the warning.
+    Warned,
+}
+
+/// Reads the mark that the page sets while something is not stored yet. See unsaved.ts. The
+/// page gets no command for this. `None` means that it does not answer.
+fn ask_page(window: &WebviewWindow) -> Option<Page> {
+    let (sender, receiver) = mpsc::channel();
+    window
+        .eval_with_callback(
+            "document.documentElement.getAttribute('data-unsaved')",
+            move |answer| {
+                let _ = sender.send(match answer.as_str() {
+                    "null" => Page::Saved,
+                    "\"warned\"" => Page::Warned,
+                    _ => Page::Unsaved,
+                });
+            },
+        )
+        .ok()?;
+    receiver.recv_timeout(Duration::from_millis(500)).ok()
+}
+
+/// Closes the window once the page has stored everything. If that takes too long, the window
+/// stays open with a warning, unless the person was warned before or the page hangs.
+fn close_when_saved(window: &WebviewWindow) {
+    let start = Instant::now();
+    let mut page = None;
+    while page != Some(Page::Saved) && start.elapsed() < Duration::from_secs(3) {
+        // The last key can still be on its way to the page.
+        thread::sleep(Duration::from_millis(100));
+        page = ask_page(window);
+    }
+    if page == Some(Page::Unsaved) {
+        let _ = window.eval("dispatchEvent(new Event('ai-hub:close-refused'))");
+        window.state::<IsClosing>().0.store(false, Ordering::SeqCst);
+    } else {
+        let _ = window.destroy();
+    }
+}
+
 fn main() {
     tauri::Builder::default()
+        .manage(IsClosing::default())
         .setup(|app| {
             let handle = app.handle().clone();
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
@@ -61,13 +120,28 @@ fn main() {
                 .build()?;
             Ok(())
         })
-        // The license window alone would keep the app running without its main window.
         .on_window_event(|window, event| {
-            if window.label() == "main"
-                && matches!(event, WindowEvent::Destroyed)
-                && let Some(notices) = window.app_handle().get_webview_window("notices")
-            {
-                let _ = notices.close();
+            if window.label() != "main" {
+                return;
+            }
+            let app = window.app_handle();
+            match event {
+                WindowEvent::CloseRequested { api, .. } => {
+                    let Some(main) = app.get_webview_window("main") else {
+                        return;
+                    };
+                    api.prevent_close();
+                    if !window.state::<IsClosing>().0.swap(true, Ordering::SeqCst) {
+                        thread::spawn(move || close_when_saved(&main));
+                    }
+                }
+                // The license window alone would keep the app running.
+                WindowEvent::Destroyed => {
+                    if let Some(notices) = app.get_webview_window("notices") {
+                        let _ = notices.close();
+                    }
+                }
+                _ => {}
             }
         })
         .run(tauri::generate_context!())

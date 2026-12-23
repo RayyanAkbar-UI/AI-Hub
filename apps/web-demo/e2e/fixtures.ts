@@ -1,25 +1,36 @@
-import { test as base, expect, type Page } from '@playwright/test';
+import { test as base, expect, type BrowserContext, type Page } from '@playwright/test';
+
+/**
+ * Watches every page of a browser. The returned check fails if one tried to reach any other
+ * host or logged an error.
+ */
+export const guardContext = async (context: BrowserContext): Promise<() => void> => {
+  const outbound: string[] = [];
+  const errors: string[] = [];
+  await context.route(
+    (url) => /^(https?|wss?):$/.test(url.protocol) && url.hostname !== '127.0.0.1',
+    async (route) => {
+      outbound.push(new URL(route.request().url()).hostname);
+      await route.abort();
+    },
+  );
+  context.on('weberror', (error) => errors.push(error.error().message));
+  context.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  return () => {
+    expect(outbound, 'outbound requests').toEqual([]);
+    expect(errors, 'page errors').toEqual([]);
+  };
+};
 
 /** Every test fails if the page tries to reach any other host or logs an error. */
 export const test = base.extend<{ guardedPage: Page }>({
   guardedPage: [
     async ({ page, context }, use) => {
-      const outbound: string[] = [];
-      const errors: string[] = [];
-      await context.route(
-        (url) => /^(https?|wss?):$/.test(url.protocol) && url.hostname !== '127.0.0.1',
-        async (route) => {
-          outbound.push(new URL(route.request().url()).hostname);
-          await route.abort();
-        },
-      );
-      page.on('pageerror', (error) => errors.push(error.message));
-      page.on('console', (message) => {
-        if (message.type() === 'error') errors.push(message.text());
-      });
+      const check = await guardContext(context);
       await use(page);
-      expect(outbound, 'outbound requests').toEqual([]);
-      expect(errors, 'page errors').toEqual([]);
+      check();
     },
     { auto: true },
   ],

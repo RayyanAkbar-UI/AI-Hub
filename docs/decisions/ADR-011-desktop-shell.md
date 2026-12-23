@@ -22,6 +22,7 @@ The demo must also run as a downloadable Windows app, without a second interface
 | Control | Behavior |
 | --- | --- |
 | Commands | The app defines none. No capability is granted, and the build removes every built-in Tauri command from the program. |
+| Questions to the page | On close, the program reads one mark of the page, `data-unsaved`, and can tell the page to show the warning. The page cannot call the program. |
 | Plugins | None. There is no shell, file system, network or updater access. |
 | Page policy | The policy of the web build stays, with `connect-src 'none'`. |
 | Navigation | The windows show only the app's own files. A new window opens only for the license texts. It closes with the main window. Every other address is refused. |
@@ -31,6 +32,7 @@ The demo must also run as a downloadable Windows app, without a second interface
 
 | Action | Data |
 | --- | --- |
+| Close the window | Waits until the last edit is stored. If that takes longer than 3 seconds, the window stays open with a warning, and a second close ends the app. |
 | Install over an existing version | Kept |
 | Uninstall | Kept, unless the person selects "Delete the application data" (silent: `/DELETEAPPDATA`) |
 | Install again | The kept data appears again |

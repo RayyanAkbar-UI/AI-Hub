@@ -1,7 +1,7 @@
 import { chromium } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { chooseLanguage, expect, test } from './fixtures.ts';
+import { chooseLanguage, expect, guardContext, test } from './fixtures.ts';
 import { expectEveryViewToFit } from './layout-checks.ts';
 
 /** Chromium stores zoom as a power of 1.2. */
@@ -30,6 +30,8 @@ for (const locale of ['id', 'en'] as const) {
       locale: 'en-US',
       args: ['--window-size=1440,900'],
     });
+    // The ordinary guard watches the browser of the fixture, which this test does not use.
+    const check = await guardContext(context);
     try {
       const page = context.pages()[0] ?? (await context.newPage());
       await page.goto('/');
@@ -43,6 +45,7 @@ for (const locale of ['id', 'en'] as const) {
       await expectEveryViewToFit(page, locale);
       await page.goto('/#chat/new');
       await page.screenshot({ path: testInfo.outputPath(`zoom-200-${locale}.png`) });
+      check();
     } finally {
       await context.close();
     }

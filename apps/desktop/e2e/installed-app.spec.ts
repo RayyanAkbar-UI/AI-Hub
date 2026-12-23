@@ -4,6 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import {
   allowInspection,
   appData,
@@ -55,6 +56,29 @@ const runTask = async (page: Page, t: Translate, prompt: string) => {
   await page.getByRole('button', { name: t('run.start') }).click();
   await expect(status(page)).toHaveText(/^(?:Simulasi selesai|Simulation complete)\./);
 };
+
+/** Keeps the database busy, so that every write waits until it is released. */
+const holdStorage = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const open = indexedDB.open('ai-hub-demo');
+        open.onsuccess = () => {
+          const store = open.result.transaction('state', 'readwrite').objectStore('state');
+          Object.assign(globalThis, { isHeld: true });
+          const next = () => {
+            if (Reflect.get(globalThis, 'isHeld')) store.get('current').onsuccess = next;
+            else open.result.close();
+          };
+          store.get('current').onsuccess = () => {
+            resolve();
+            next();
+          };
+        };
+      }),
+  );
+const releaseStorage = (page: Page) =>
+  page.evaluate(() => void Object.assign(globalThis, { isHeld: false }));
 
 const expectFirstLaunch = async (page: Page) => {
   await expect(page.locator('html')).toHaveAttribute('lang', 'id');
@@ -150,48 +174,96 @@ test('keeps language, theme and conversation after a restart', async () => {
   await close(app);
 });
 
-test('keeps text that was typed just before the window closes', async () => {
-  test.setTimeout(180_000);
-  // Text can be lost in the moment before it is stored. The log shows how long that is here.
-  for (const waitMs of [0, 50, 100, 250, 1_000]) {
+test('keeps the last typed text when the window closes, in both languages', async () => {
+  test.setTimeout(240_000);
+  for (const [language, t] of [
+    ['Bahasa Indonesia', id],
+    ['English', en],
+  ] as const) {
+    const field = (page: Page) => page.getByRole('textbox', { name: t('composer.promptLabel') });
+    // 0 means that the close message follows the last key at once.
+    for (const [round, waitMs, isLate] of [
+      [1, 0, false],
+      [2, 0, false],
+      [3, 0, false],
+      [4, 50, false],
+      [5, 0, true],
+    ] as const) {
+      let app = await start();
+      await app.page.getByRole('radio', { name: language }).check();
+      await expect.poll(windowTitle).toBe(t('app.documentTitle'));
+      await field(app.page).fill('');
+      await expect(app.page.locator('html[data-unsaved]')).toHaveCount(0);
+      await field(app.page).focus();
+      if (isLate) await holdStorage(app.page);
+      const text = `draft${round}`;
+      closeMainWindow(t('app.documentTitle'), { keys: text, waitMs });
+      if (isLate) {
+        await sleep(1_000);
+        expect(runningCount(), 'the window waits').toBe(1);
+        await releaseStorage(app.page);
+      }
+      await until('the app has ended', () => runningCount() === 0);
+      await close(app);
+
+      app = await start();
+      await expect(app.page.locator('.credits')).toBeVisible();
+      const kept = await field(app.page).inputValue();
+      console.log(
+        `${language}: closed ${waitMs} ms after the last key${isLate ? ', storage 1 s late' : ''}: "${kept}" of "${text}"`,
+      );
+      expect(kept).toBe(text);
+      await close(app);
+    }
+  }
+});
+
+test('stays open with a warning while the text cannot be stored', async () => {
+  test.setTimeout(120_000);
+  for (const [language, t] of [
+    ['Bahasa Indonesia', id],
+    ['English', en],
+  ] as const) {
     let app = await start();
     const { page } = app;
-    const field = (at: Page) => at.getByRole('textbox', { name: en('composer.promptLabel') });
-    await page.evaluate(() => {
-      const put = Reflect.get(IDBObjectStore.prototype, 'put') as (
-        ...args: unknown[]
-      ) => IDBRequest<IDBValidKey>;
-      let typed = 0;
-      document.addEventListener('input', () => (typed = performance.now()), { capture: true });
-      Reflect.set(IDBObjectStore.prototype, 'put', function (this: IDBObjectStore, ...args: []) {
-        this.transaction.addEventListener('complete', () => {
-          Object.assign(globalThis, { storedAfter: performance.now() - typed });
-        });
-        return put.apply(this, args);
-      });
-    });
-    await field(page).press('x');
-    const measure = () =>
-      page.evaluate(() => (globalThis as { storedAfter?: number }).storedAfter ?? -1);
-    await expect.poll(measure).toBeGreaterThan(0);
-    const storedAfter = await measure();
-    await field(page).fill('');
-    await field(page).focus();
-    const text = `draft${waitMs}`;
-    closeMainWindow(en('app.documentTitle'), { keys: text, waitMs });
+    const title = t('app.documentTitle');
+    await page.getByRole('radio', { name: language }).check();
+    await expect.poll(windowTitle).toBe(title);
+    const field = page.getByRole('textbox', { name: t('composer.promptLabel') });
+    await field.fill('');
+    await expect(page.locator('html[data-unsaved]')).toHaveCount(0);
+    await field.focus();
+    await holdStorage(page);
+    closeMainWindow(title, { keys: 'waiting' });
+    await expect(status(page)).toHaveText(t('error.storage'), { timeout: 10_000 });
+    expect(runningCount()).toBe(1);
+    await expect(field).toHaveValue('waiting');
+
+    // Once the text is stored, the warning goes and the window closes normally.
+    await releaseStorage(page);
+    await expect(page.locator('html[data-unsaved]')).toHaveCount(0);
+    await expect(status(page)).not.toHaveText(t('error.storage'));
+    closeMainWindow(title);
     await until('the app has ended', () => runningCount() === 0);
     await close(app);
-
     app = await start();
-    await expect(app.page.locator('.credits')).toBeVisible();
-    const kept = await field(app.page).inputValue();
-    console.log(
-      `Stored ${storedAfter.toFixed(1)} ms after typing. Closed ${waitMs} ms after the last key: "${kept}" of "${text}"`,
+    await expect(app.page.getByRole('textbox', { name: t('composer.promptLabel') })).toHaveValue(
+      'waiting',
     );
-    if (waitMs >= 250) expect(kept).toBe(text);
-    await field(app.page).fill('');
+
+    // After the warning, a second close ends the app in any case.
+    await holdStorage(app.page);
+    await app.page.getByRole('textbox', { name: t('composer.promptLabel') }).fill('given up');
+    closeMainWindow(title);
+    await expect(status(app.page)).toHaveText(t('error.storage'), { timeout: 10_000 });
+    closeMainWindow(title);
+    await until('the app has ended', () => runningCount() === 0);
     await close(app);
   }
+  const app = await start();
+  await app.page.getByRole('textbox', { name: en('composer.promptLabel') }).fill('');
+  await expect(app.page.locator('html[data-unsaved]')).toHaveCount(0);
+  await close(app);
 });
 
 test('saves every sample file unchanged to the Downloads folder', async () => {
