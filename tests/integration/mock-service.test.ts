@@ -113,18 +113,38 @@ describe('credit limits', () => {
 });
 
 describe('run events', () => {
-  it('are valid, numbered without gaps and end exactly once', async () => {
+  it('stream text between one start and one end, and report the simulated charge', async () => {
     const client = createClient();
     const job = await start(client);
     const events = await collect(client, job);
 
     for (const event of events) expect(RunEventSchema.parse(event)).toEqual(event);
+    expect(new Set(events.map(({ runId }) => runId))).toEqual(new Set([job.id]));
     expect(events.map(({ seq }) => seq)).toEqual(events.map((_event, index) => index + 1));
-    expect(events.map(({ kind }) => kind).filter((kind) => kind !== 'text.delta')).toEqual([
+
+    const deltas = events.filter((event) => event.kind === 'text.delta');
+    expect(deltas.length).toBeGreaterThan(1);
+    expect(events.map(({ kind }) => kind)).toEqual([
       'run.started',
+      ...deltas.map(({ kind }) => kind),
       'usage.reported',
       'run.completed',
     ]);
+    expect(events[0]).toMatchObject({ payload: { modelId: 'mock-model-a', mode: 'mock' } });
+    expect(events.at(-2)).toMatchObject({
+      payload: {
+        usage: {
+          providerRequestId: null,
+          status: 'confirmed',
+          totalCharge: { kind: 'simulated', simulatedCredits: MOCK_RUN_COST },
+        },
+      },
+    });
+
+    // The finished message is the one that was streamed.
+    const messageIds = new Set(deltas.map(({ payload }) => payload.messageId));
+    expect(messageIds.size).toBe(1);
+    expect(events.at(-1)).toMatchObject({ payload: { messageId: [...messageIds][0] } });
   });
 });
 

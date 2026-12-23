@@ -60,41 +60,51 @@ for (const [name, width, height, deviceScaleFactor] of [
 }
 
 /*
- * Known defects. Only the line after `test.fail` is expected to fail, so an earlier
- * problem still fails the suite, and so does fixing the defect. Then remove the marker.
+ * Known defects, described as they behave today. Fixing one turns its last check red. Then
+ * replace that check with the correct behavior named in the comment above it.
  */
-test('opens the third-party licenses after the offline worker is installed', async ({ page }) => {
+test('known defect QA-01: the license link opens the app once the offline worker is ready', async ({
+  page,
+}) => {
   await openApp(page);
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
   await page.getByRole('link', { name: 'Lisensi pihak ketiga' }).click();
   await expect(page).toHaveURL(/third-party-notices\.txt$/);
-  test.fail(true, 'QA-01: the offline worker answers every page address with the app');
-  await expect(page.locator('body')).toContainText('Third-party software and fonts', {
-    timeout: 2_000,
-  });
+  // Correct: the page shows "Third-party software and fonts included in AI Hub".
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Apa yang ingin Anda kerjakan?');
 });
 
-test('deleted messages stay deleted when another tab is open', async ({ page, context }) => {
+test('known defect QA-02: another open tab brings deleted messages back', async ({
+  page,
+  context,
+}) => {
   await openApp(page);
   await runTask(page, 'Pesan yang akan dihapus');
   const other = await context.newPage();
   await openApp(other);
   await deleteData(page);
+  await page.reload();
+  await expect(page.getByText('Belum ada percakapan.')).toBeVisible();
   await runTask(other, 'Pesan dari tab lain');
   await page.reload();
-  await expect(page.locator('.message-user').first()).toBeVisible();
-  test.fail(true, 'QA-02: a reset does not reach other tabs (ADR-007)');
-  await expect(page.getByText('Pesan yang akan dihapus')).toHaveCount(0, { timeout: 2_000 });
+  // Correct: only "Pesan dari tab lain" is listed.
+  await expect(page.locator('.message-user .message-text')).toHaveText([
+    'Pesan yang akan dihapus',
+    'Pesan dari tab lain',
+  ]);
 });
 
-test('keeps the messages of both tabs', async ({ page, context }) => {
+test('known defect QA-02: the last tab to save removes the messages of the first', async ({
+  page,
+  context,
+}) => {
   await openApp(page);
   const other = await context.newPage();
   await openApp(other);
   await runTask(page, 'Pesan dari tab pertama');
   await runTask(other, 'Pesan dari tab kedua');
   await page.reload();
-  await expect(page.getByText('Pesan dari tab kedua')).toBeVisible();
-  test.fail(true, 'QA-02: the last tab to save wins (ADR-007)');
-  await expect(page.getByText('Pesan dari tab pertama')).toBeVisible({ timeout: 2_000 });
+  // Correct: both messages are listed. Both tasks were charged.
+  await expect(page.locator('.message-user .message-text')).toHaveText(['Pesan dari tab kedua']);
+  await expect(page.getByText('990 kredit demo', { exact: true })).toBeVisible();
 });

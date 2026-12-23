@@ -75,3 +75,26 @@ test('shows markup in a prompt as plain text, also after a reload', async ({ pag
     await expect(page).toHaveTitle('AI Hub · Demo simulasi');
   }
 });
+
+test('the outbound guard of these tests refuses and records requests and sockets', async ({
+  page,
+  outbound,
+}) => {
+  // A blank page has neither the app's policy nor its script guard.
+  await page.goto('about:blank');
+  const results = await page.evaluate(async () => {
+    const request = await fetch('https://provider.invalid/v1', { mode: 'no-cors' }).then(
+      () => 'allowed',
+      () => 'refused',
+    );
+    const socket = await new Promise((resolve) => {
+      const connection = new WebSocket('wss://socket.invalid/v1');
+      connection.addEventListener('message', () => resolve('allowed'));
+      connection.addEventListener('close', () => resolve('refused'));
+    });
+    return { request, socket };
+  });
+  expect(results).toEqual({ request: 'refused', socket: 'refused' });
+  // Emptied here, because anything left would rightly fail this test too.
+  expect(outbound.splice(0)).toEqual(['provider.invalid', 'socket.invalid']);
+});
