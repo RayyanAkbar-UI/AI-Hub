@@ -1,0 +1,13 @@
+pnpm-lock.yaml
+dist/
+playwright-report/
+test-results/
+packages/contracts/schema/
+packages/ui/tokens/
+apps/web-demo/public/third-party-notices.txt
+
+# Approved baseline documents keep their original formatting.
+/*.md
+/docs/
+/project/
+/templates/

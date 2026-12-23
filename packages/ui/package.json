@@ -1,0 +1,21 @@
+{
+  "name": "@ai-hub/ui",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./tokens.css": "./tokens/tokens.css",
+    "./fonts.css": "./src/fonts.css",
+    "./logo.webp": "./assets/aihub-logo-original.webp"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "5.3.2",
+    "@fontsource-variable/jetbrains-mono": "5.3.1",
+    "@fontsource-variable/space-grotesk": "5.3.1"
+  }
+}
