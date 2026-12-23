@@ -41,8 +41,16 @@ Since the baseline, 196 files changed. The pull requests describe the implementa
 | Sample files open | All 13 downloaded and compared with the catalog. DOCX, XLSX, PPTX and PDF opened and drawn with LibreOffice and Poppler, formulas recalculated, videos decoded. | PASS |
 | Sample files in Microsoft Office | Part of the laptop test, if Office is installed there | NOT RUN |
 | No provider key or outside request | 0 outside requests in both walks. No key in the build, in the 45 files unpacked from the installer or in the history (gitleaks 8.30.1, 36 commits). | PASS |
-| Installer hash and support note | SHA-256 `c7953393cbfeee21d82f9eb06e1946ba10e22ad3c8334a4653a2d150570b7280`, unsigned, see [INSTALL.md](../../apps/desktop/INSTALL.md) | PASS |
+| Installer hash and support note | Hashes below, unsigned, see [INSTALL.md](../../apps/desktop/INSTALL.md) | PASS |
 | Firefox, Safari, screen readers, independent Indonesian proofread | None available | NOT RUN |
+
+The installer cannot be reproduced byte for byte, so each build has its own hash. All three are unsigned and contain the same product code:
+
+| Built from | Size in bytes | SHA-256 | Used for |
+| --- | --- | --- | --- |
+| `1f0c0a6`, the head of PR 14, with the same files as `74b6622` | 2,627,077 | `c7953393cbfeee21d82f9eb06e1946ba10e22ad3c8334a4653a2d150570b7280` | Unpacked and searched here, and meant for the laptop |
+| `74b6622`, the checked commit | 2,627,079 | `feba1540512cdcc4b6649c1d665348d643681b69a767754f0e244ed0c9ad3035` | 13 steps on Windows Server only |
+| `f41c68a`, the first version of this pull request | 2,627,082 | `db863ff42b7b46dee1d43cfe679017f17907ee76255930b42c2fd5da45775eb4` | 13 steps on Windows Server only |
 
 Screenshots of both walks: [Bahasa Indonesia](g1/g1-journeys-id.webp) and [English](g1/g1-journeys-en.webp). They show the full page, so the status line that stays on the screen while scrolling can cover some text in the picture.
 
@@ -53,40 +61,42 @@ Clean clone of the checked commit, Linux, Node 26.15.1, pnpm 12.30.1.
 | Command | Result |
 | --- | --- |
 | `pnpm check:env`, `lint`, `typecheck`, `build`, `check:licenses`, `scan:secrets` | exit 0 |
-| `pnpm test` | 1,122 passed in 27 files |
+| `pnpm test` | 1,122 passed in 27 files. With this pull request 1,124. |
 | `pnpm check:config` | exit 0 |
 | `pnpm audit --audit-level high` | no known vulnerabilities |
 | `pnpm test:e2e` at `74b6622`, while other checks used the same computer | 176 passed, **1 failed**, see QA-12 |
-| `pnpm test:e2e` with the change of this pull request, nothing else running | 177 of 177 passed |
+| `pnpm test:e2e` with the change of this pull request, nothing else running | 182 of 182 passed |
 | GitHub [CI](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/51387294209) and [Windows app](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/51387294701) at `74b6622` | passed, 13 of 13 steps with the installed app |
 
-One line in the kept output of the English walk says FAIL ("developer is marked as a concept"). The script counted before the page had loaded. The screenshot shows the mark, and the Indonesian walk passed.
+The first English walk recorded one failed check out of 28, "developer is marked as a concept": the script counted before the page had loaded. With a wait for the page, the whole English walk was repeated and all 28 checks passed, like all 28 in Indonesian.
 
 ## Windows 11 laptop
 
 Rayyan approved this test for this laptop only, on 2026-12-23. The preparation passed: Windows 11 Home Single Language 10.0.26300 (64-bit), an ordinary user without administrator rights, WebView2 159.0.4402.78 present, the installer has the recorded hash, and no earlier copy or data was found.
 
-The test itself is **NOT RUN** yet: installing by hand, what SmartScreen shows, first start, restart, closing, offline use, sample files, removing and installing again.
+The test itself is **NOT RUN**: the app was not installed within the 45 minutes that the script waits. It still needs installing by hand, what SmartScreen shows, first start, restart, closing, offline use, sample files, removing and installing again.
 
 ## Verification of earlier findings
 
-Recommendations only. Rayyan closes a finding.
+Recommendations only. Rayyan closes a finding. "In CI" can be repeated by anyone. "Private" is a script of this check whose output is stored outside the repository.
 
-| Finding | Independent check | Recommendation |
-| --- | --- | --- |
-| QA-07 A stopped answer is marked | Single answer, comparison and joint answer, both languages, after a reload, no charge | Close |
-| QA-08 Message when storage is blocked | Storage that throws, fails or never answers, and storage that breaks while the demo is open: clear message in both languages, text kept, no charge | Close |
-| QA-09 Output limit | For both models the limit itself is accepted. One more, 1,000,000 more, and a limit raised between estimate and start are refused with `INVALID_INPUT`. | Close |
+| Finding | In CI | Private | Recommendation |
+| --- | --- | --- | --- |
+| QA-07 A stopped answer is marked | Single answer: `workspace.spec.ts`. Comparison and joint answer, both languages, after a reload, no charge: new in `tests/e2e/verification.spec.ts`. | The same in both walks | Close |
+| QA-08 Message when storage is blocked | The blocked-storage tests of the web demo | Storage that throws, fails, never answers, or breaks while the demo is open. Message in both languages, text kept, no charge. | Close |
+| QA-09 Output limit | For both models: the limit itself is accepted. One more, 1,000,000 more, and a limit raised between estimate and start are refused. New in `tests/integration/mock-service.test.ts`. | none | Close |
 
 ## The random three-tab test
 
 The test sometimes failed because it read the stored data while a tab was still working. It waited for a button that is always there. The question was whether that hid a fault in the demo.
 
-- **No product fault found.** In 18 runs on a CPU slowed 6 times, the old wait read too early once, and at that moment a tab showed "Simulasi sedang berjalan…". After every tab showed that it had finished, nothing more was written in 18 of 18 runs.
+- **No product fault found.** In 18 runs on a CPU slowed 6 times, the old wait read too early once, and at that moment a tab showed "Simulasi sedang berjalan…". After every tab showed that it had finished, no further write was seen in 18 of 18 runs.
 - **Second fault in the test:** its "stop" steps never pressed the stop button. Tasks were still stopped, because a "start" step presses the same button while a task runs. The "stop" steps now work as well.
-- **Change:** the test waits until every tab is quiet at the same moment, then checks for half a second that nothing more is written. No other check was changed or removed.
-- **Repeated on a CPU slowed 6 times:** old version 55 of 60 passed, corrected version **60 of 60**. All 5 failures of the old version showed an answer that arrived after the test had read the stored data.
-- **The new check can fail:** when a tab started another task right after it had looked finished, the check failed in 5 of 6 runs. The sixth run passed. Its cause was not examined.
+- **Change:** the test waits until every tab shows its start button and has stored every edit, all at the same moment. It then counts the writes that each tab commits in the next half second, and expects none. No other check was changed or removed.
+- **What the stricter check found:** its first version failed in 4 of 60 slowed runs, always after a deletion as the last step. The late write was the deletion itself in every one of 12 runs examined. The demo shows nothing while a deletion waits for storage, which is QA-11 again. No message or credit was wrong. The test now remembers its own deletions until they are stored.
+- **Late-write control, now a test of its own:** it shows that a running task, a missing button and a late write are noticed. The late write is undone at once, so a comparison of the stored text could miss it. On a CPU slowed 6 times: 30 of 30 noticed.
+- **Repeated on a CPU slowed 6 times:** old version 55 of 60 passed, this version **60 of 60**. All 5 failures of the old version showed an answer that arrived after the test had read the stored data.
+- **What this does not prove:** the check sees only the half second that it watches. A later write by a tab that shows no task would be missed. The runs are evidence and not a proof.
 
 ## Closing the demo
 
@@ -104,8 +114,8 @@ The test sometimes failed because it read the stored data while a tab was still 
 
 | ID | Severity | Finding | Proposed deadline |
 | --- | --- | --- | --- |
-| QA-11, new | Low | Deleting the demo data is not marked as unsaved. If storage is slow and the page is closed right after confirming, the deletion is lost without a question. | Before anyone receives the demo |
-| QA-12, new | Low | Test only. `workspace.spec.ts:163` presses Enter before the first cost is on the screen. The demo then asks for a second press, as designed, and the test times out on a slow computer. | Next change of that file |
+| QA-11, new | Low | Deleting the demo data is not marked as unsaved. If storage is slow and the page is closed right after confirming, the deletion is lost without a question, and the data stays. This concerns privacy. Checked here in both languages: normal storage deletes, even if closed at once. Slow storage keeps the data and shows nothing. Failing storage keeps the data and shows the storage message. The close question never appears. | **Blocks any distribution** until it is fixed and checked in both languages, with slow and failing storage |
+| QA-12, new | Low | Test only. `workspace.spec.ts:163` presses Enter before the first cost is on the screen. The demo then asks for a second press, as designed, and the test times out on a slow computer. It passed in the last runs, which does not show that it is fixed. | Next change of that file |
 | QA-04, QA-05 | Low | Gaps in two development guards | Before P2-01 |
 | QA-06 | Low | One browser feature is not covered by the page policy | Before any hosting |
 | P1-R3-A | Low | An old version in a frozen tab can hold up a data upgrade | Before the next database version |
@@ -144,12 +154,13 @@ For QA-12, these places also start a task right after opening a page without wai
 - **Cost:** Rp0. No provider was called and no paid service used. GitHub's machines are free for a public repository. Claude plan usage is not measured here.
 - **Decision records:** ADR-009, ADR-010 and ADR-011 are accepted.
 - **Private evidence:** complete output, all single screenshots and the downloaded files are in the project's private folder.
-- **Independent review:** ChatGPT reviewed each Phase 1 pull request. Its review of this packet is pending.
+- **Independent review:** ChatGPT reviewed each Phase 1 pull request. On the first version of this packet (`f41c68a`) it gave two verdicts, "pending evidence" and "conditional pass". This version answers both. Its review of this version is pending.
 
 ## Recommended next steps
 
 1. Rayyan decides on G1, on closing QA-07, QA-08 and QA-09, and separately on whether anyone may receive the demo.
-2. Fix QA-11 before anyone receives it.
-3. If Rayyan approves Phase 2: first QA-04, QA-05, the new error codes (contract 2.2.0) and P1-R3-A, then P2-01. At most two implementation threads.
+2. Fix QA-11 and QA-12, and check QA-11 independently across closing and starting again. Nobody receives the demo before that.
+3. Run the Windows 11 test before anyone receives the installer.
+4. If Rayyan approves Phase 2: first QA-04, QA-05, the new error codes (contract 2.2.0) and P1-R3-A, then P2-01. At most two implementation threads.
 
 Phase 2 does not start without Rayyan's explicit approval.

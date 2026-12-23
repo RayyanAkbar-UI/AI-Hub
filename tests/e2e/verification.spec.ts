@@ -186,18 +186,56 @@ interface Written {
   readonly messages: readonly { readonly id: string; readonly text: string }[];
 }
 
-/** What a tab shows while a task runs, as the composer has one button for both actions. */
+/** The composer has one button for both actions. Its text says whether this tab runs a task. */
+const START = 'Jalankan tugas';
 const STOP = 'Hentikan';
 
-/** No task runs, no click of this test is on its way, and every edit is stored. */
+/** What the test keeps in each page about its own actions. */
+interface OwnActions {
+  written: Written[];
+  clicksOnTheirWay?: number;
+  deletionOnItsWay?: boolean;
+}
+
+/**
+ * The start button is there, no click of this test is on its way, and every edit is stored. A
+ * deletion that still waits for storage shows nothing on the screen (QA-11), so the test itself
+ * remembers it.
+ */
 const isQuiet = (tab: Page): Promise<boolean> =>
-  tab.evaluate(
-    (stop) =>
-      document.querySelector('form button[type=submit]')?.textContent !== stop &&
+  tab.evaluate((start) => {
+    const page = globalThis as unknown as OwnActions;
+    return (
+      document.querySelector('form button[type=submit]')?.textContent === start &&
       !document.documentElement.hasAttribute('data-unsaved') &&
-      !(globalThis as unknown as { clicksOnTheirWay?: number }).clicksOnTheirWay,
-    STOP,
+      !page.clicksOnTheirWay &&
+      !page.deletionOnItsWay
+    );
+  }, START);
+
+/** All tabs at the same moment, because a task in one of them still writes. */
+const expectAllQuiet = (tabs: readonly Page[]): Promise<void> =>
+  expect
+    .poll(async () => (await Promise.all(tabs.map(isQuiet))).every(Boolean), {
+      message: 'every tab has finished',
+      timeout: 20_000,
+    })
+    .toBe(true);
+
+const countCommits = (tabs: readonly Page[]): Promise<number[]> =>
+  Promise.all(
+    tabs.map((tab) => tab.evaluate(() => (globalThis as unknown as OwnActions).written.length)),
   );
+
+/**
+ * How many writes each tab commits while this waits. It counts them where they happen, so it also
+ * sees a write that another one undoes. It says nothing about a write after the wait.
+ */
+const commitsDuring = async (tabs: readonly Page[], milliseconds: number): Promise<number[]> => {
+  const before = await countCommits(tabs);
+  await (tabs[0] as Page).waitForTimeout(milliseconds);
+  return (await countCommits(tabs)).map((count, index) => count - (before[index] ?? 0));
+};
 
 /** Keeps a copy of every state that this tab has committed. */
 const recordCommits = async (context: BrowserContext): Promise<void> => {
@@ -211,9 +249,14 @@ const recordCommits = async (context: BrowserContext): Promise<void> => {
       const state = value as {
         epoch: string;
         simulatedCreditBalance: number;
+        draft: { text: string };
         messages: { id: string; contentParts: { text: string }[] }[];
       };
       this.transaction.addEventListener('complete', () => {
+        // Only a deletion stores neither a message nor a draft here.
+        if (state.messages.length === 0 && state.draft.text === '') {
+          (globalThis as unknown as OwnActions).deletionOnItsWay = false;
+        }
         written.push({
           epoch: state.epoch,
           balance: state.simulatedCreditBalance,
@@ -228,6 +271,51 @@ const recordCommits = async (context: BrowserContext): Promise<void> => {
     Reflect.set(IDBObjectStore.prototype, 'put', recordingPut);
   });
 };
+
+test('the end of the random test notices a running task, a missing button and a late write', async ({
+  page,
+  context,
+}) => {
+  await recordCommits(context);
+  const held = await openWithHeldRuns(page);
+  const [other] = (await openTabs(context, 1)) as [Page];
+  const tabs = [page, other];
+  await expectAllQuiet(tabs);
+
+  await page.getByRole('textbox').fill('Tugas yang berjalan');
+  await expect(page.locator('.estimate')).toContainText('5 kredit demo');
+  await page.getByRole('textbox').press('Enter');
+  await held.stream(1);
+  await expect(page.getByRole('button', { name: STOP, exact: true })).toBeVisible();
+  expect(await isQuiet(page), 'a task runs').toBe(false);
+  await held.finish();
+  await expectAllQuiet(tabs);
+
+  await other.goto('/#settings');
+  await expect(other.locator('form button[type=submit]')).toHaveCount(0);
+  expect(await isQuiet(other), 'the button is missing').toBe(false);
+  await other.goto('/#chat/new');
+  await expectAllQuiet(tabs);
+
+  // Undone at once, so that the stored text is the same before and after.
+  await other.evaluate(() => {
+    const field = document.querySelector('textarea') as HTMLTextAreaElement;
+    const value = Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      'value',
+    ) as PropertyDescriptor;
+    const write = (text: string) => {
+      value.set?.call(field, text);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    const before = field.value;
+    setTimeout(() => write('Terlambat'), 100);
+    setTimeout(() => write(before), 250);
+  });
+  const [none, late] = await commitsDuring(tabs, 500);
+  expect(none).toBe(0);
+  expect(late, 'late writes').toBeGreaterThan(0);
+});
 
 for (const signal of ['on', 'off'] as const) {
   for (const seed of [1, 2, 3]) {
@@ -255,7 +343,7 @@ for (const signal of ['on', 'off'] as const) {
         // In the page, so that a click hits whatever the screen shows at that moment.
         await tab.evaluate(
           ([kind, text, stop]) => {
-            const page = globalThis as unknown as { clicksOnTheirWay?: number };
+            const page = globalThis as unknown as OwnActions;
             const field = document.querySelector('textarea');
             const button = document.querySelector<HTMLButtonElement>('form button:last-of-type');
             if (!field) return;
@@ -268,7 +356,10 @@ for (const signal of ['on', 'off'] as const) {
               field.dispatchEvent(new Event('input', { bubbles: true }));
             };
             if (kind === 'reset') {
-              document.querySelector<HTMLButtonElement>('.about button')?.click();
+              const open = document.querySelector<HTMLButtonElement>('.about button');
+              if (!open || open.disabled) return;
+              page.deletionOnItsWay = true;
+              open.click();
               document.querySelector<HTMLButtonElement>('dialog button:last-of-type')?.click();
             } else if (kind === 'stop') {
               if (button?.textContent === stop) button.click();
@@ -293,28 +384,18 @@ for (const signal of ['on', 'off'] as const) {
         await tab.waitForTimeout(below(160));
       }
 
-      // All tabs at the same moment, because a task in one of them still writes.
-      await expect
-        .poll(async () => (await Promise.all(tabs.map(isQuiet))).every(Boolean), {
-          message: 'every tab has finished',
-          timeout: 20_000,
-        })
-        .toBe(true);
-      const { state: finished } = await readDatabase(tabs[0] as Page);
-      // Longer than the pause between two parts of an answer, so a task that goes on is noticed.
-      await (tabs[0] as Page).waitForTimeout(500);
-      const { state: later } = await readDatabase(tabs[0] as Page);
-      expect(later, 'a tab that shows no task writes nothing').toEqual(finished);
-      const stored = later as unknown as {
+      await expectAllQuiet(tabs);
+      expect(await commitsDuring(tabs, 500), 'a tab that shows no task writes nothing').toEqual([
+        0, 0, 0,
+      ]);
+      const stored = (await readDatabase(tabs[0] as Page)).state as unknown as {
         epoch: string;
         simulatedCreditBalance: number;
         messages: { id: string; role: string; contentParts: { text: string }[] }[];
       };
       const commits = (
         await Promise.all(
-          tabs.map((tab) =>
-            tab.evaluate(() => (globalThis as unknown as { written: Written[] }).written),
-          ),
+          tabs.map((tab) => tab.evaluate(() => (globalThis as unknown as OwnActions).written)),
         )
       ).flat();
       expect(
@@ -346,6 +427,47 @@ for (const signal of ['on', 'off'] as const) {
         await expect(prompt(tab)).toBeVisible();
         await expectStoredConversations(tab);
       }
+    });
+  }
+}
+
+/* QA-07 for answers with several parts. A single answer is covered in the web demo's own tests. */
+const STOPPED = {
+  id: {
+    language: 'Bahasa Indonesia',
+    compare: 'Berdampingan (AI Arena)',
+    council: 'Jawaban bersama (AI Council)',
+    stop: 'Hentikan',
+    mark: 'Dihentikan, belum lengkap',
+    credits: '1.000 kredit demo',
+  },
+  en: {
+    language: 'English',
+    compare: 'Side by side (AI Arena)',
+    council: 'Joint answer (AI Council)',
+    stop: 'Stop',
+    mark: 'Stopped, not complete',
+    credits: '1,000 demo credits',
+  },
+} as const;
+for (const locale of ['id', 'en'] as const) {
+  for (const kind of ['compare', 'council'] as const) {
+    test(`a stopped ${kind} is marked and free, also after a reload, in ${locale}`, async ({
+      page,
+    }) => {
+      const words = STOPPED[locale];
+      const held = await openWithHeldRuns(page);
+      await page.getByRole('radio', { name: words.language }).first().check();
+      await page.getByRole('radio', { name: words[kind] }).check();
+      await page.getByRole('textbox').fill('Halo');
+      await expect(page.locator('.estimate')).toContainText(/\d/);
+      await page.getByRole('textbox').press('Enter');
+      await held.stream(2);
+      await page.getByRole('button', { name: words.stop, exact: true }).click();
+      await expect(page.locator('.message-assistant').first()).toContainText(words.mark);
+      await page.reload();
+      await expect(page.locator('.message-assistant').first()).toContainText(words.mark);
+      await expect(credits(page)).toHaveText(words.credits);
     });
   }
 }
