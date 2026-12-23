@@ -242,7 +242,7 @@ test('stays open with a warning while the text cannot be stored', async () => {
     // Once the text is stored, the warning goes and the window closes normally.
     await releaseStorage(page);
     await expect(page.locator('html[data-unsaved]')).toHaveCount(0);
-    await expect(status(page)).not.toHaveText(t('error.storage'));
+    await expect(page.getByText(t('error.storage'))).toHaveCount(0);
     closeMainWindow(title);
     await until('the app has ended', () => runningCount() === 0);
     await close(app);
