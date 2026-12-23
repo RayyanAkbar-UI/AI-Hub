@@ -112,8 +112,9 @@ for (const locale of ['id', 'en'] as const) {
 
 test('shows no text of the other language in any view', async ({ page }) => {
   await page.goto('/');
-  // The same words are correct in both languages, or they are names.
-  const shared = /^(?:Studio|Model|Mock Model [AB]|AI Hub|Bahasa Indonesia|English|[\W\d]*)$/;
+  // The same words are correct in both languages, or they are names, also of sample files.
+  const shared =
+    /^(?:[\w-]+\.(?:md|docx|xlsx|pptx|pdf|png|webm)|Studio|Model|Mock Model [AB]|AI Hub|Bahasa Indonesia|English|[\W\d]*)$/;
   const read = async (): Promise<string[]> => {
     const found: string[] = [];
     for (const view of VIEWS) {
@@ -145,7 +146,7 @@ test('shows no text of the other language in any view', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(text.en.title);
   const english = new Set(await read());
   expect(indonesian.length).toBeGreaterThan(100);
-  expect(indonesian.filter((item) => english.has(item) && !item.endsWith('.md'))).toEqual([]);
+  expect(indonesian.filter((item) => english.has(item))).toEqual([]);
   // A raw key would look like "nav.settings".
   expect([...indonesian, ...english].filter((item) => /^[a-z]+\.\w+$/i.test(item))).toEqual([]);
 });
