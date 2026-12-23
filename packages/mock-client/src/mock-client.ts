@@ -1,11 +1,11 @@
 import {
   AiHubError,
   ArtifactSchema,
+  DraftSchema,
   idempotencyPayload,
   isTerminalEvent,
   isTerminalJobStatus,
   LOCAL_STATE_VERSION,
-  LocalStatePatchSchema,
   LocalStateSchema,
   subtractSimulatedCredits,
   TaskRequestSchema,
@@ -18,7 +18,8 @@ import {
   type JobStatus,
   type LocalState,
   type RunEvent,
-  type SimulatedCredits,
+  type StartRunInput,
+  type StateListener,
   type TaskRequest,
   type Uuid,
 } from '@ai-hub/contracts';
@@ -31,12 +32,15 @@ import {
   mockModels,
   SAMPLE_ARTIFACT,
 } from './fixtures.ts';
-import type { StateStore } from './state-store.ts';
+import { NewerDatabaseError, type StateStore } from './state-store.ts';
+import type { TabSignal } from './tab-signal.ts';
 
 const ESTIMATE_TTL_MS = 5 * 60_000;
 
 export interface MockClientOptions {
   readonly store: StateStore;
+  /** Connects clients that share a store. Without it, nothing goes wrong, only later. */
+  readonly signal?: TabSignal;
   readonly now?: () => Date;
   readonly newId?: () => Uuid;
   /** Pause before each text chunk. Tests pass a function they control. */
@@ -47,10 +51,24 @@ type EventBody = {
   [K in RunEvent['kind']]: Pick<Extract<RunEvent, { kind: K }>, 'kind' | 'payload'>;
 }[RunEvent['kind']];
 
+/** Created on the first use of a clientRequestId and kept for every retry. */
+interface Start {
+  readonly epoch: Uuid;
+  readonly payload: string;
+  readonly runId: Uuid;
+  readonly userMessageId: Uuid;
+  readonly answerId: Uuid;
+  readonly conversationId: Uuid;
+  /** Shared by calls that arrive while the first one is still being stored. */
+  pending: Promise<Job> | undefined;
+}
+
 interface Run {
   job: Job;
+  /** What has been streamed so far. */
+  text: string;
+  readonly start: Start;
   readonly request: TaskRequest;
-  readonly payload: string;
   readonly events: RunEvent[];
   readonly abort: AbortController;
   /** Resolved and replaced whenever an event is added. */
@@ -70,63 +88,174 @@ const defaultPause = (signal: AbortSignal): Promise<void> =>
     );
   });
 
-const initialState = (): LocalState => ({
-  schemaVersion: LOCAL_STATE_VERSION,
-  projects: [],
-  conversations: [],
-  messages: [],
-  draft: { text: '', taskType: 'ask', modelId: null },
-  simulatedCreditBalance: INITIAL_SIMULATED_CREDITS,
-});
-
 /**
  * In-process demo service. It returns fixed text, opens no connections and has no
  * code path to a provider.
+ *
+ * Several tabs may each have a client on the same store. ADR-009 describes the rules: every
+ * write is one transaction that first compares the stored epoch, and the order of the commits
+ * decides every race.
  */
 export const createMockClient = (options: MockClientOptions): AiHubClient => {
-  const { store } = options;
+  const { signal: tabs } = options;
   const now = options.now ?? (() => new Date());
   const newId = options.newId ?? (() => crypto.randomUUID());
   const pause = options.pause ?? defaultPause;
 
   const estimates = new Map<Uuid, { readonly estimate: Estimate; readonly payload: string }>();
+  /** By epoch and clientRequestId, so work from an old epoch never meets newer work. */
+  const starts = new Map<string, Start>();
   const runs = new Map<Uuid, Run>();
-  const runIdByRequestId = new Map<Uuid, Uuid>();
-  let reservedCredits = 0;
-  /** Goes up on every reset. Work that began under an older number may not store or charge. */
-  let generation = 0;
+  const listeners = new Set<StateListener>();
 
   const timestamp = (): string => now().toISOString();
   const charge: Charge = { kind: 'simulated', simulatedCredits: MOCK_RUN_COST };
 
   const fail = (code: ErrorCode, humanMessage: string, retryable = false): AiHubError =>
     new AiHubError({ code, humanMessage, requestId: newId(), retryable, details: {} });
+  const isStateReset = (error: unknown): boolean =>
+    error instanceof AiHubError && error.data.code === 'STATE_RESET';
+
+  const translated = (error: unknown): never => {
+    throw error instanceof NewerDatabaseError ? fail('APP_OUTDATED', error.message) : error;
+  };
+  const store: StateStore = {
+    read: () => options.store.read().catch(translated),
+    update: (change) => options.store.update(change).catch(translated),
+  };
+
+  const emptyState = (): LocalState => ({
+    schemaVersion: LOCAL_STATE_VERSION,
+    epoch: newId(),
+    origin: 'new',
+    projects: [],
+    conversations: [],
+    messages: [],
+    draft: { text: '', taskType: 'ask', modelId: null, editId: newId() },
+    simulatedCreditBalance: INITIAL_SIMULATED_CREDITS,
+  });
 
   const parseState = (value: unknown): LocalState => {
-    if (value === undefined) return initialState();
     const parsed = LocalStateSchema.safeParse(value);
     // Unreadable data is reported, not replaced, so nothing is lost without consent.
     if (!parsed.success) throw fail('VALIDATION_FAILED', 'Stored demo state is not readable');
     return parsed.data;
   };
 
-  /** Writes run one at a time, so the last edit is also the last one stored. */
-  let lastWrite: Promise<unknown> = Promise.resolve();
-  const write = (change: (current: unknown) => LocalState): Promise<LocalState> => {
-    const result = lastWrite.then(async () => {
-      const written: LocalState[] = [];
-      await store.update((current) => {
-        const next = change(current);
-        written.push(next);
-        return next;
-      });
-      return written.at(-1) ?? initialState();
+  const emit = (run: Run, body: EventBody): void => {
+    run.events.push({
+      ...body,
+      runId: run.job.id,
+      seq: run.events.length + 1,
+      timestamp: timestamp(),
     });
-    lastWrite = result.catch(() => undefined);
+    const { resolve } = run.changed;
+    run.changed = Promise.withResolvers();
+    resolve();
+  };
+
+  const isFinished = (run: Run): boolean => isTerminalJobStatus(run.job.status);
+
+  const setStatus = (run: Run, status: JobStatus, extra: Partial<Job> = {}): void => {
+    const at = timestamp();
+    run.job = {
+      ...run.job,
+      ...extra,
+      status,
+      updatedAt: at,
+      finishedAt: isTerminalJobStatus(status) ? at : null,
+    };
+  };
+
+  const finishCancelled = (run: Run, reason: 'user' | 'reset'): void => {
+    if (isFinished(run)) return;
+    setStatus(run, 'cancelled');
+    emit(run, { kind: 'run.cancelled', payload: { reason } });
+    run.abort.abort();
+  };
+
+  const finishFailed = (run: Run, error: AiHubError): void => {
+    if (isFinished(run)) return;
+    setStatus(run, 'failed', { error: error.data });
+    emit(run, { kind: 'run.failed', payload: { error: error.data } });
+    run.abort.abort();
+  };
+
+  /** Ends and forgets everything that belongs to another epoch than the stored one. */
+  const forgetOlderWork = (epoch: Uuid): void => {
+    for (const [id, run] of runs) {
+      if (run.start.epoch === epoch) continue;
+      finishCancelled(run, 'reset');
+      runs.delete(id);
+    }
+    for (const [key, start] of starts) if (start.epoch !== epoch) starts.delete(key);
+    for (const [id, { estimate }] of estimates) if (estimate.epoch !== epoch) estimates.delete(id);
+  };
+
+  /** Everything below runs inside the queue, so states are published in the order they are read. */
+  const publish = (state: LocalState): void => {
+    for (const listener of [...listeners]) listener.onState(state);
+    forgetOlderWork(state.epoch);
+  };
+
+  /** Reads and writes run one at a time, so a slow read cannot overtake a newer state. */
+  let lastOperation: Promise<unknown> = Promise.resolve();
+  const enqueue = <T>(operation: () => Promise<T>): Promise<T> => {
+    const result = lastOperation.then(operation);
+    lastOperation = result.catch(() => undefined);
     return result;
   };
-  const updateState = (change: (state: LocalState) => LocalState): Promise<LocalState> =>
-    write((current) => change(parseState(current)));
+
+  const readState = async (): Promise<LocalState> => {
+    let value = await store.read();
+    if (value === undefined) {
+      // The first visit, or the site data was cleared. Another tab may have been faster.
+      await store.update((current) => {
+        value = current ?? emptyState();
+        return value;
+      });
+      tabs?.post();
+    }
+    const state = parseState(value);
+    publish(state);
+    return state;
+  };
+
+  /** One transaction. `change` returns the state it was given if there is nothing to write. */
+  const commit = async (epoch: Uuid, change: (state: LocalState) => LocalState): Promise<void> => {
+    const written: LocalState[] = [];
+    try {
+      await store.update((current) => {
+        const state = current === undefined ? undefined : parseState(current);
+        if (state?.epoch !== epoch) throw fail('STATE_RESET', 'The demo data was reset');
+        const next = change(state);
+        written.push(next);
+        return next === state ? current : next;
+      });
+    } catch (error) {
+      // Shows the new state at once, even if no signal from the other tab arrived.
+      if (isStateReset(error)) await readState().catch(reportReadError);
+      throw error;
+    }
+    tabs?.post();
+    for (const state of written) publish(state);
+  };
+
+  const reportReadError = (error: unknown): void => {
+    for (const listener of [...listeners]) listener.onError(error);
+  };
+
+  let refreshQueued = false;
+  const refresh = (): void => {
+    if (refreshQueued) return;
+    refreshQueued = true;
+    enqueue(() => {
+      refreshQueued = false;
+      return readState();
+    }).catch(reportReadError);
+  };
+  // One subscription for the life of the page, because runs need it as well as the screen.
+  tabs?.subscribe(refresh);
 
   const parseRequest = (input: TaskRequest): TaskRequest => {
     const parsed = TaskRequestSchema.safeParse(input);
@@ -145,83 +274,133 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
     return run;
   };
 
-  const requireCurrent = (startedIn: number): void => {
-    if (startedIn !== generation) throw fail('JOB_CANCELLED', 'The demo data was reset');
-  };
-
-  const readBalance = async (): Promise<SimulatedCredits> =>
-    parseState(await store.read()).simulatedCreditBalance;
-
-  const requireCredits = (request: TaskRequest, balance: SimulatedCredits): void => {
+  /** Unfinished runs of this tab count as spent. Other tabs are met when a run is charged. */
+  const requireCredits = (
+    request: TaskRequest,
+    { epoch, simulatedCreditBalance }: LocalState,
+  ): void => {
     const accepted = request.maxCharge;
+    const reserved =
+      MOCK_RUN_COST *
+      [...runs.values()].filter((run) => run.start.epoch === epoch && !isFinished(run)).length;
     if (
-      balance - reservedCredits < MOCK_RUN_COST ||
+      simulatedCreditBalance - reserved < MOCK_RUN_COST ||
       (accepted.kind === 'simulated' && accepted.simulatedCredits < MOCK_RUN_COST)
     ) {
       throw fail('QUOTA_EXCEEDED', 'Not enough simulated credits');
     }
   };
 
-  const emit = (run: Run, body: EventBody): void => {
-    run.events.push({
-      ...body,
-      runId: run.job.id,
-      seq: run.events.length + 1,
-      timestamp: timestamp(),
-    });
-    const { resolve } = run.changed;
-    run.changed = Promise.withResolvers();
-    resolve();
+  const requireEstimate = (estimateId: Uuid, payload: string): void => {
+    const quoted = estimates.get(estimateId);
+    if (!quoted || quoted.payload !== payload) {
+      throw fail('INVALID_INPUT', 'The estimate does not belong to this request');
+    }
+    if (now().getTime() >= Date.parse(quoted.estimate.expiresAt)) {
+      throw fail('ESTIMATE_EXPIRED', 'The estimate has expired', true);
+    }
   };
 
-  const setStatus = (run: Run, status: JobStatus, extra: Partial<Job> = {}): void => {
+  const withQuestion = (
+    state: LocalState,
+    { userMessageId, conversationId }: Start,
+    request: TaskRequest,
+    draftEditId: Uuid,
+  ): LocalState => {
     const at = timestamp();
-    run.job = {
-      ...run.job,
-      ...extra,
-      status,
-      updatedAt: at,
-      finishedAt: isTerminalJobStatus(status) ? at : null,
+    const known = state.conversations.some(({ id }) => id === conversationId);
+    return {
+      ...state,
+      conversations: known
+        ? state.conversations.map((item) =>
+            item.id === conversationId ? { ...item, updatedAt: at } : item,
+          )
+        : [
+            ...state.conversations,
+            {
+              id: conversationId,
+              projectId: request.projectId ?? null,
+              title: request.prompt.slice(0, 80),
+              mode: 'mock',
+              createdAt: at,
+              updatedAt: at,
+            },
+          ],
+      messages: [
+        ...state.messages,
+        {
+          id: userMessageId,
+          conversationId,
+          role: 'user',
+          contentParts: [{ type: 'text', text: request.prompt }],
+          createdAt: at,
+          parentId:
+            state.messages.findLast((message) => message.conversationId === conversationId)?.id ??
+            null,
+          modelId: null,
+          mode: 'mock',
+        },
+      ],
+      draft: state.draft.editId === draftEditId ? { ...state.draft, text: '' } : state.draft,
     };
   };
 
-  const finishCancelled = (run: Run): void => {
-    setStatus(run, 'cancelled');
-    emit(run, { kind: 'run.cancelled', payload: { reason: 'user' } });
+  /** Directly after its question, even if another tab added messages in between. */
+  const withAnswer = (state: LocalState, run: Run): LocalState => {
+    const { userMessageId, answerId, conversationId } = run.start;
+    const question = state.messages.findIndex(({ id }) => id === userMessageId);
+    if (question === -1) throw fail('VALIDATION_FAILED', 'The question of this run is missing');
+    return {
+      ...state,
+      messages: state.messages.toSpliced(question + 1, 0, {
+        id: answerId,
+        conversationId,
+        role: 'assistant',
+        contentParts: [{ type: 'text', text: run.text }],
+        createdAt: timestamp(),
+        parentId: userMessageId,
+        modelId: run.request.modelId,
+        mode: 'mock',
+      }),
+    };
   };
 
-  const execute = async (run: Run): Promise<void> => {
-    const { request, abort } = run;
-    const startedIn = generation;
-    const messageId = newId();
-    try {
-      setStatus(run, 'running');
-      emit(run, { kind: 'run.started', payload: { modelId: request.modelId, mode: 'mock' } });
+  const hasAnswer = (state: LocalState, run: Run): boolean =>
+    state.messages.some(({ id }) => id === run.start.answerId);
 
-      const locale = resolveResponseLanguage(request.prompt, request.language);
-      for (const text of mockAnswer[locale]) {
-        await pause(abort.signal);
-        if (abort.signal.aborted) {
-          finishCancelled(run);
-          return;
+  /** The charge and the answer are one write. If a stop was stored first, nothing changes. */
+  const complete = (run: Run): Promise<void> =>
+    enqueue(async () => {
+      if (isFinished(run)) return;
+      const write = (): Promise<void> =>
+        commit(run.start.epoch, (state) => {
+          if (hasAnswer(state, run)) return state;
+          if (state.simulatedCreditBalance < MOCK_RUN_COST) {
+            throw fail('QUOTA_EXCEEDED', 'Another tab used the remaining credits');
+          }
+          return {
+            ...withAnswer(state, run),
+            simulatedCreditBalance: subtractSimulatedCredits(
+              state.simulatedCreditBalance,
+              MOCK_RUN_COST,
+            ),
+          };
+        });
+      try {
+        await write().catch((error: unknown) => {
+          if (error instanceof AiHubError) throw error;
+          // The write may have been stored even though it reported a failure. The answer ID
+          // shows whether it was, so trying again cannot charge twice.
+          return write();
+        });
+      } catch (error) {
+        if (isStateReset(error)) finishCancelled(run, 'reset');
+        else if (error instanceof AiHubError) finishFailed(run, error);
+        else {
+          finishFailed(run, fail('UNKNOWN_USAGE', 'The simulated charge could not be saved', true));
         }
-        emit(run, { kind: 'text.delta', payload: { messageId, text } });
+        return;
       }
-
-      // From here the run is charged, so a late cancel no longer applies.
-      await updateState((state) => {
-        // Checked when the write runs, because a reset may have been requested since.
-        requireCurrent(startedIn);
-        return {
-          ...state,
-          simulatedCreditBalance: subtractSimulatedCredits(
-            state.simulatedCreditBalance,
-            MOCK_RUN_COST,
-          ),
-        };
-      });
-      // A reset during the write replaces the charge, so this run must not complete.
-      requireCurrent(startedIn);
       emit(run, {
         kind: 'usage.reported',
         payload: {
@@ -239,24 +418,85 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
           },
         },
       });
+      const messageId = run.start.answerId;
       setStatus(run, 'completed', { resultRefs: [{ type: 'message', messageId }] });
       emit(run, { kind: 'run.completed', payload: { messageId } });
-    } catch (cause) {
-      if (startedIn !== generation) {
-        finishCancelled(run);
-        return;
+    });
+
+  /** Keeps the partial answer without a charge. If the completion was stored first, does nothing. */
+  const stop = (run: Run): Promise<void> =>
+    enqueue(async () => {
+      if (isFinished(run)) return;
+      try {
+        await commit(run.start.epoch, (state) =>
+          run.text === '' || hasAnswer(state, run) ? state : withAnswer(state, run),
+        );
+      } catch (error) {
+        if (isStateReset(error)) {
+          finishCancelled(run, 'reset');
+          return;
+        }
+        // Nothing was charged either way, but the caller must know that the text is lost.
+        finishCancelled(run, 'user');
+        throw error;
       }
-      const error =
-        cause instanceof AiHubError
-          ? cause.data
-          : fail('UNKNOWN_USAGE', 'The simulated charge could not be saved', true).data;
-      setStatus(run, 'failed', { error });
-      emit(run, { kind: 'run.failed', payload: { error } });
-    } finally {
-      // A reset already cleared older reservations.
-      if (startedIn === generation) reservedCredits -= MOCK_RUN_COST;
+      finishCancelled(run, 'user');
+    });
+
+  const execute = async (run: Run): Promise<void> => {
+    const { request, abort } = run;
+    setStatus(run, 'running');
+    emit(run, { kind: 'run.started', payload: { modelId: request.modelId, mode: 'mock' } });
+    const locale = resolveResponseLanguage(request.prompt, request.language);
+    for (const text of mockAnswer[locale]) {
+      await pause(abort.signal);
+      // Whoever aborted the run also ends it.
+      if (abort.signal.aborted) return;
+      run.text += text;
+      emit(run, { kind: 'text.delta', payload: { messageId: run.start.answerId, text } });
     }
+    await complete(run);
   };
+
+  const begin = (start: Start, input: StartRunInput, request: TaskRequest): Promise<Job> =>
+    enqueue(async () => {
+      await commit(start.epoch, (state) => {
+        // An earlier attempt was stored, but its caller was told that it failed.
+        if (state.messages.some(({ id }) => id === start.userMessageId)) return state;
+        requireEstimate(input.estimateId, start.payload);
+        requireCredits(request, state);
+        return withQuestion(state, start, request, input.draftEditId);
+      });
+
+      const at = timestamp();
+      const run: Run = {
+        job: {
+          id: start.runId,
+          ownerId: null,
+          type: request.taskType,
+          mode: 'mock',
+          status: 'queued',
+          createdAt: at,
+          updatedAt: at,
+          finishedAt: null,
+          estimateId: input.estimateId,
+          epoch: start.epoch,
+          resultRefs: [],
+          cancelRequested: false,
+        },
+        text: '',
+        start,
+        request,
+        events: [],
+        abort: new AbortController(),
+        changed: Promise.withResolvers(),
+      };
+      estimates.delete(input.estimateId);
+      runs.set(run.job.id, run);
+      const queued = run.job;
+      void execute(run);
+      return queued;
+    });
 
   let sampleArtifact: Promise<Artifact> | undefined;
   const sampleBytes = (): Uint8Array<ArrayBuffer> => new TextEncoder().encode(SAMPLE_ARTIFACT.text);
@@ -280,14 +520,16 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
 
     listModels: async () => mockModels,
 
-    estimate: async (input) => {
+    estimate: async ({ request: input, epoch }) => {
       const request = parseRequest(input);
-      const startedIn = generation;
-      const balance = await readBalance();
-      requireCurrent(startedIn);
-      requireCredits(request, balance);
+      await enqueue(async () => {
+        const state = await readState();
+        if (state.epoch !== epoch) throw fail('STATE_RESET', 'The demo data was reset');
+        requireCredits(request, state);
+      });
       const estimate: Estimate = {
         estimateId: newId(),
+        epoch,
         mode: 'mock',
         priceVersion: MOCK_PRICE_VERSION,
         worstCaseCharge: charge,
@@ -301,67 +543,29 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
       return estimate;
     },
 
-    startRun: async ({ request: input, estimateId }) => {
-      const request = parseRequest(input);
+    startRun: async (input) => {
+      const request = parseRequest(input.request);
       const payload = idempotencyPayload(request);
-
-      const findExisting = (): Job | undefined => {
-        const runId = runIdByRequestId.get(request.clientRequestId);
-        if (runId === undefined) return undefined;
-        const run = requireRun(runId);
-        if (run.payload !== payload) {
-          throw fail('INVALID_INPUT', 'clientRequestId was reused with a different payload');
-        }
-        return run.job;
-      };
-      const existing = findExisting();
-      if (existing) return existing;
-
-      const quoted = estimates.get(estimateId);
-      if (!quoted || quoted.payload !== payload) {
-        throw fail('INVALID_INPUT', 'The estimate does not belong to this request');
-      }
-      if (now().getTime() >= Date.parse(quoted.estimate.expiresAt)) {
-        throw fail('ESTIMATE_EXPIRED', 'The estimate has expired', true);
-      }
-
-      const startedIn = generation;
-      const balance = await readBalance();
-      requireCurrent(startedIn);
-      // No await from here on: checking and reserving must happen in one step, and a
-      // duplicate call may have started the run while the balance was being read.
-      const duplicate = findExisting();
-      if (duplicate) return duplicate;
-      requireCredits(request, balance);
-
-      const at = timestamp();
-      const run: Run = {
-        job: {
-          id: newId(),
-          ownerId: null,
-          type: request.taskType,
-          mode: 'mock',
-          status: 'queued',
-          createdAt: at,
-          updatedAt: at,
-          finishedAt: null,
-          estimateId,
-          resultRefs: [],
-          cancelRequested: false,
-        },
-        request,
+      const key = `${input.epoch} ${request.clientRequestId}`;
+      const start: Start = starts.get(key) ?? {
+        epoch: input.epoch,
         payload,
-        events: [],
-        abort: new AbortController(),
-        changed: Promise.withResolvers(),
+        runId: newId(),
+        userMessageId: newId(),
+        answerId: newId(),
+        conversationId: request.conversationId ?? newId(),
+        pending: undefined,
       };
-      reservedCredits += MOCK_RUN_COST;
-      estimates.delete(estimateId);
-      runs.set(run.job.id, run);
-      runIdByRequestId.set(request.clientRequestId, run.job.id);
-      const queued = run.job;
-      void execute(run);
-      return queued;
+      if (start.payload !== payload) {
+        throw fail('INVALID_INPUT', 'clientRequestId was reused with a different payload');
+      }
+      starts.set(key, start);
+      const existing = runs.get(start.runId);
+      if (existing) return existing.job;
+      start.pending ??= begin(start, input, request).finally(() => {
+        start.pending = undefined;
+      });
+      return start.pending;
     },
 
     subscribe: async function* (runId, { afterSeq = 0, signal } = {}) {
@@ -390,39 +594,39 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
 
     cancel: async (runId) => {
       const run = requireRun(runId);
-      if (!isTerminalJobStatus(run.job.status)) {
+      if (!isFinished(run)) {
         run.job = { ...run.job, cancelRequested: true, updatedAt: timestamp() };
         run.abort.abort();
+        await stop(run);
       }
       return run.job;
     },
 
     getJob: async (runId) => requireRun(runId).job,
 
-    loadState: async () => parseState(await store.read()),
+    loadState: () => enqueue(readState),
 
-    saveState: (patch) => {
-      const parsed = LocalStatePatchSchema.safeParse(patch);
-      if (!parsed.success) {
-        return Promise.reject(fail('INVALID_INPUT', 'The state patch is not valid'));
-      }
-      // Built from defined values only, so an absent field never erases a stored one.
-      const changes = Object.fromEntries(
-        Object.entries(parsed.data).filter(([, value]) => value !== undefined),
-      ) as Partial<LocalState>;
-      return updateState((state) => ({ ...state, ...changes }));
+    saveDraft: async ({ draft, epoch }) => {
+      const parsed = DraftSchema.safeParse(draft);
+      if (!parsed.success) throw fail('INVALID_INPUT', 'The draft is not valid');
+      await enqueue(() => commit(epoch, (state) => ({ ...state, draft: parsed.data })));
     },
 
-    resetState: () => {
-      // Memory is cleared at once, before the write, so nothing older can slip between.
-      generation += 1;
-      for (const run of runs.values()) run.abort.abort();
-      estimates.clear();
-      runs.clear();
-      runIdByRequestId.clear();
-      reservedCredits = 0;
-      return write(initialState);
+    subscribeState: (listener) => {
+      listeners.add(listener);
+      refresh();
+      return () => listeners.delete(listener);
     },
+
+    resetState: () =>
+      enqueue(async () => {
+        const fresh = emptyState();
+        // The new epoch makes everything older invalid, so this one write is the whole reset.
+        await store.update(() => fresh);
+        tabs?.post();
+        publish(fresh);
+        return fresh;
+      }),
 
     listSampleArtifacts: async () => [await getSample()],
 

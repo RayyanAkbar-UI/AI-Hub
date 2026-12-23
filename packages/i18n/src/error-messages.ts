@@ -17,4 +17,6 @@ export const ERROR_MESSAGE_KEYS = {
   JOB_CANCELLED: 'error.jobCancelled',
   VALIDATION_FAILED: 'error.validationFailed',
   UNKNOWN_USAGE: 'error.unknownUsage',
+  STATE_RESET: 'error.stateReset',
+  APP_OUTDATED: 'error.appOutdated',
 } as const satisfies Record<ErrorCode, PlainKey>;

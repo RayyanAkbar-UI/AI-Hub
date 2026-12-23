@@ -18,7 +18,7 @@ Rayyan accepted ADR-001 to ADR-008 at gate G0 on 2026-12-23, including their doc
 
 ## Known defects
 
-P0-03 QA reproduced both defects. Rayyan made them the first Phase 1 tasks and mandatory before gate G1 and any distribution. The [remediation plan](../../planning/P1-REMEDIATION-PLAN.md) has the changes and tests. Neither is fixed yet, and the tests in `tests/e2e/regression.spec.ts` describe the current, wrong behavior.
+P0-03 QA reproduced both defects. Rayyan made them the first Phase 1 tasks and mandatory before gate G1 and any distribution. The [remediation plan](../../planning/P1-REMEDIATION-PLAN.md) has the changes and tests. Both stay open until P1-R3 has verified the fixes independently. The fix for QA-02 is the P1-R2 pull request, with its tests in `tests/e2e/tabs.spec.ts`, `tests/e2e/upgrade.spec.ts` and `packages/mock-client/test`.
 
 | Defect | Owner | Fixed when |
 | --- | --- | --- |

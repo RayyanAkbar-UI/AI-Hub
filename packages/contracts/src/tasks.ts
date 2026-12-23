@@ -87,6 +87,8 @@ export const EstimateWarningSchema = z.enum(['low_balance', 'simulated', 'contex
 export const EstimateSchema = z
   .strictObject({
     estimateId: UuidSchema,
+    /** The state the estimate was made for. A reset makes it unusable. */
+    epoch: UuidSchema,
     mode: RunModeSchema,
     priceVersion: z.string().min(1).max(100),
     worstCaseCharge: ChargeSchema,

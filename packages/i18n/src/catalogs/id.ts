@@ -79,6 +79,9 @@ export const id = {
   'reset.confirm': 'Hapus data',
   'reset.cancel': 'Batal',
   'reset.done': 'Data demo telah dihapus.',
+  'reset.elsewhere': 'Data demo telah dihapus di tab lain.',
+  'reset.elsewhereStopped':
+    'Data demo telah dihapus di tab lain. Tugas yang sedang berjalan telah dihentikan.',
 
   'approval.title': 'Tinjau tindakan',
   'approval.deny': 'Tolak',
@@ -99,6 +102,9 @@ export const id = {
   'error.validationFailed':
     'Data demo di perangkat ini tidak dapat dibaca. Hapus data demo untuk memulai lagi.',
   'error.unknownUsage': 'Pemakaian belum dapat dipastikan.',
+  'error.stateReset': 'Data demo telah dihapus. Jalankan tugas lagi.',
+  'error.appOutdated':
+    'Versi AI Hub yang lebih baru sudah digunakan. Tutup semua tab AI Hub, lalu buka lagi.',
   'error.storage':
     'Data tidak dapat disimpan di perangkat ini. Perubahan dapat hilang saat halaman ditutup.',
   'error.startup':

@@ -6,6 +6,7 @@ import {
   formatTimestamp,
   LOCALE_STORAGE_KEY,
   resolveResponseLanguage,
+  type PreferenceEpoch,
   type PreferenceStorage,
 } from '../src/index.ts';
 
@@ -16,6 +17,19 @@ const memoryStorage = (initial: Record<string, string> = {}): PreferenceStorage 
     setItem: (key, value) => void values.set(key, value),
     removeItem: (key) => void values.delete(key),
   };
+};
+
+const FIRST: PreferenceEpoch = { epoch: '10000000-0000-4000-8000-000000000001', origin: 'new' };
+const SECOND: PreferenceEpoch = { epoch: '10000000-0000-4000-8000-000000000002', origin: 'new' };
+const UPGRADED: PreferenceEpoch = { ...FIRST, origin: 'upgraded' };
+
+const keyFor = ({ epoch }: PreferenceEpoch): string => `${LOCALE_STORAGE_KEY}.${epoch}`;
+
+/** A new session of the app on this device. */
+const open = (storage: PreferenceStorage, epoch = FIRST) => {
+  const store = createLocaleStore(() => storage);
+  store.adopt(epoch);
+  return store;
 };
 
 describe('language preference', () => {
@@ -33,38 +47,99 @@ describe('language preference', () => {
         return [read()];
       },
     });
-    expect(createLocaleStore(() => memoryStorage()).get()).toBe('id');
+    expect(open(memoryStorage()).get()).toBe('id');
     expect(read).not.toHaveBeenCalled();
   });
 
   it('keeps an explicit choice across sessions', () => {
     const storage = memoryStorage();
-    createLocaleStore(() => storage).set('en');
-    expect(createLocaleStore(() => storage).get()).toBe('en');
+    open(storage).set('en');
+    expect(open(storage).get()).toBe('en');
   });
 
   it.each(['', 'EN', 'en-US', 'fr', '{"locale":"en"}'])('falls back from %j', (value) => {
-    const storage = memoryStorage({ [LOCALE_STORAGE_KEY]: value });
-    expect(createLocaleStore(() => storage).get()).toBe('id');
+    expect(open(memoryStorage({ [keyFor(FIRST)]: value })).get()).toBe('id');
+    expect(open(memoryStorage({ [LOCALE_STORAGE_KEY]: value }), UPGRADED).get()).toBe('id');
   });
 
-  it('returns to Indonesian on reset, also in the next session', () => {
-    const storage = memoryStorage({ [LOCALE_STORAGE_KEY]: 'en' });
-    const store = createLocaleStore(() => storage);
-    store.reset();
-    expect(store.get()).toBe('id');
-    expect(createLocaleStore(() => storage).get()).toBe('id');
-  });
-
-  it('still switches when storage is blocked', () => {
+  it('still switches when storage is blocked, until the state is reset', () => {
     const store = createLocaleStore(() => {
       throw new DOMException('blocked', 'SecurityError');
     });
+    store.adopt(FIRST);
     const listener = vi.fn();
     store.subscribe(listener);
     store.set('en');
     expect(store.get()).toBe('en');
     expect(listener).toHaveBeenCalledOnce();
+    store.adopt(FIRST);
+    expect(store.get()).toBe('en');
+    store.adopt(SECOND);
+    expect(store.get()).toBe('id');
+  });
+
+  it('switches before any state is known, without saving the choice', () => {
+    const storage = memoryStorage();
+    const store = createLocaleStore(() => storage);
+    store.set('en');
+    expect(store.get()).toBe('en');
+    expect(open(storage).get()).toBe('id');
+    store.adopt(FIRST);
+    expect(store.get()).toBe('id');
+  });
+});
+
+describe('language preference after a reset', () => {
+  it('returns to Indonesian, also in the next session, and tidies up', () => {
+    const storage = memoryStorage();
+    const store = open(storage);
+    store.set('en');
+    store.adopt(SECOND);
+    expect(store.get()).toBe('id');
+    expect(open(storage, SECOND).get()).toBe('id');
+    expect(storage.getItem(keyFor(FIRST))).toBeNull();
+  });
+
+  it('keeps a choice made in the new epoch when a late tab writes to the old one (R2-29)', () => {
+    const storage = memoryStorage();
+    const late = open(storage);
+    const current = open(storage, SECOND);
+    current.set('en');
+    late.set('id');
+    expect(open(storage, SECOND).get()).toBe('en');
+    late.adopt(SECOND);
+    expect(late.get()).toBe('en');
+  });
+
+  it('gives a choice made in the old epoch no effect, even if it is written last (R2-29)', () => {
+    const storage = memoryStorage();
+    const late = open(storage);
+    open(storage, SECOND);
+    late.set('en');
+    expect(open(storage, SECOND).get()).toBe('id');
+    late.adopt(SECOND);
+    expect(late.get()).toBe('id');
+  });
+});
+
+describe('language preference from version 1', () => {
+  it('counts in an upgraded epoch and never after a reset', () => {
+    const storage = memoryStorage({ [LOCALE_STORAGE_KEY]: 'en' });
+    const store = open(storage, UPGRADED);
+    expect(store.get()).toBe('en');
+    store.adopt(SECOND);
+    expect(store.get()).toBe('id');
+    expect(open(memoryStorage({ [LOCALE_STORAGE_KEY]: 'en' })).get()).toBe('id');
+  });
+
+  it.each([
+    ['a saved choice', { [LOCALE_STORAGE_KEY]: 'id' }],
+    ['no saved choice', {}],
+  ])('is copied once, so version 1 code cannot change it later: %s', (_name, initial) => {
+    const storage = memoryStorage(initial);
+    open(storage, UPGRADED);
+    storage.setItem(LOCALE_STORAGE_KEY, 'en');
+    expect(open(storage, UPGRADED).get()).toBe('id');
   });
 });
 

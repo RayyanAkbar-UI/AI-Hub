@@ -17,9 +17,9 @@ export const App = ({
   readonly client: AiHubClient;
   readonly estimatedCredits: number;
 }) => {
-  const { t, locale, resetPreferences } = usePreferences();
-  const { state, models, samples, run, notice, setDraft, start, stop, download, reset } =
-    useWorkspace(client);
+  const { t, locale, adoptEpoch } = usePreferences();
+  const { state, draft, models, samples, run, notice, setDraft, start, stop, download, reset } =
+    useWorkspace(client, adoptEpoch);
   const isError = notice?.kind === 'error' || notice?.kind === 'empty_prompt';
 
   return (
@@ -36,9 +36,9 @@ export const App = ({
           {t('mode.mockNotice')}
         </p>
 
-        {state && (
+        {draft && (
           <Composer
-            draft={state.draft}
+            draft={draft}
             models={models}
             running={run !== null}
             estimatedCredits={estimatedCredits}
@@ -93,14 +93,7 @@ export const App = ({
             <p>
               <a href="third-party-notices.txt">{t('about.licenses')}</a>
             </p>
-            <ResetDialog
-              disabled={run !== null}
-              onConfirm={() => {
-                void reset().then((done) => {
-                  if (done) resetPreferences();
-                });
-              }}
-            />
+            <ResetDialog disabled={run !== null} onConfirm={() => void reset()} />
           </div>
         </section>
       </main>

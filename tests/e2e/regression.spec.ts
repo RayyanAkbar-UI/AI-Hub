@@ -1,8 +1,8 @@
-import { deleteData, expect, openApp, runTask, startTask, status, test } from './support.ts';
+import { expect, openApp, runTask, startTask, status, test } from './support.ts';
 
 const setBalance = (credits: number) =>
   new Promise<void>((resolve, reject) => {
-    const open = indexedDB.open('ai-hub-demo', 1);
+    const open = indexedDB.open('ai-hub-demo');
     open.onsuccess = () => {
       const transaction = open.result.transaction('state', 'readwrite');
       const store = transaction.objectStore('state');
@@ -72,39 +72,4 @@ test('known defect QA-01: the license link opens the app once the offline worker
   await expect(page).toHaveURL(/third-party-notices\.txt$/);
   // Correct: the page shows "Third-party software and fonts included in AI Hub".
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Apa yang ingin Anda kerjakan?');
-});
-
-test('known defect QA-02: another open tab brings deleted messages back', async ({
-  page,
-  context,
-}) => {
-  await openApp(page);
-  await runTask(page, 'Pesan yang akan dihapus');
-  const other = await context.newPage();
-  await openApp(other);
-  await deleteData(page);
-  await page.reload();
-  await expect(page.getByText('Belum ada percakapan.')).toBeVisible();
-  await runTask(other, 'Pesan dari tab lain');
-  await page.reload();
-  // Correct: only "Pesan dari tab lain" is listed.
-  await expect(page.locator('.message-user .message-text')).toHaveText([
-    'Pesan yang akan dihapus',
-    'Pesan dari tab lain',
-  ]);
-});
-
-test('known defect QA-02: the last tab to save removes the messages of the first', async ({
-  page,
-  context,
-}) => {
-  await openApp(page);
-  const other = await context.newPage();
-  await openApp(other);
-  await runTask(page, 'Pesan dari tab pertama');
-  await runTask(other, 'Pesan dari tab kedua');
-  await page.reload();
-  // Correct: both messages are listed. Both tasks were charged.
-  await expect(page.locator('.message-user .message-text')).toHaveText(['Pesan dari tab kedua']);
-  await expect(page.getByText('990 kredit demo', { exact: true })).toBeVisible();
 });

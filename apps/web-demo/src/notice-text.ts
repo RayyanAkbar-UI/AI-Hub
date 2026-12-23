@@ -11,6 +11,8 @@ export const noticeText = (t: Translate, notice: Notice): string => {
       return t('composer.emptyPrompt');
     case 'reset_done':
       return t('reset.done');
+    case 'reset_elsewhere':
+      return t(notice.taskStopped ? 'reset.elsewhereStopped' : 'reset.elsewhere');
     case 'downloaded':
       return t('artifact.downloaded', { name: notice.name });
     case 'error':

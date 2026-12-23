@@ -1,8 +1,9 @@
-import type { LocalState, ModelDescriptor } from '@ai-hub/contracts';
+import type { Draft, ModelDescriptor } from '@ai-hub/contracts';
 import { MAX_PROMPT_CHARS } from '@ai-hub/contracts';
 import { Play, Square } from 'lucide-react';
 import { useEffect, useId, type KeyboardEvent } from 'react';
 import { usePreferences } from './preferences.tsx';
+import type { DraftChange } from './use-workspace.ts';
 
 export const Composer = ({
   draft,
@@ -13,11 +14,11 @@ export const Composer = ({
   onStart,
   onStop,
 }: {
-  readonly draft: LocalState['draft'];
+  readonly draft: Draft;
   readonly models: readonly ModelDescriptor[];
   readonly running: boolean;
   readonly estimatedCredits: number;
-  readonly onDraft: (draft: Partial<LocalState['draft']>) => void;
+  readonly onDraft: (change: DraftChange) => void;
   readonly onStart: () => void;
   readonly onStop: () => void;
 }) => {

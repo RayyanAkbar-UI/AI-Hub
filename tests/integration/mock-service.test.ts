@@ -4,7 +4,7 @@ import {
   simulatedCredits,
   type AiHubClient,
   type Job,
-  type LocalStatePatch,
+  type Draft,
   type RunEvent,
   type TaskRequest,
 } from '@ai-hub/contracts';
@@ -42,8 +42,9 @@ const storeWithBalance = async (balance: number): Promise<StateStore> => {
 };
 
 const start = async (client: AiHubClient, request = makeRequest()): Promise<Job> => {
-  const { estimateId } = await client.estimate(request);
-  return client.startRun({ request, estimateId });
+  const { epoch, draft } = await client.loadState();
+  const { estimateId } = await client.estimate({ request, epoch });
+  return client.startRun({ request, estimateId, epoch, draftEditId: draft.editId });
 };
 
 const collect = async (client: AiHubClient, job: Job): Promise<RunEvent[]> => {
@@ -93,10 +94,10 @@ describe('credit limits', () => {
   it('charges 30 copies of one request once', async () => {
     const client = createClient();
     const request = makeRequest();
-    const { estimateId } = await client.estimate(request);
-    const jobs = await Promise.all(
-      Array.from({ length: 30 }, () => client.startRun({ request, estimateId })),
-    );
+    const { epoch, draft } = await client.loadState();
+    const { estimateId } = await client.estimate({ request, epoch });
+    const input = { request, estimateId, epoch, draftEditId: draft.editId };
+    const jobs = await Promise.all(Array.from({ length: 30 }, () => client.startRun(input)));
     expect(new Set(jobs.map(({ id }) => id)).size).toBe(1);
     await Promise.all(jobs.map((job) => finish(client, job)));
     expect((await client.loadState()).simulatedCreditBalance).toBe(
@@ -104,10 +105,11 @@ describe('credit limits', () => {
     );
   });
 
-  it('refuses a balance smuggled into a state patch', async () => {
+  it('refuses a balance smuggled into a draft', async () => {
     const client = createClient();
-    const patch = { simulatedCreditBalance: 999_999 } as unknown as LocalStatePatch;
-    expect(await client.saveState(patch).catch(errorCode)).toBe('INVALID_INPUT');
+    const { epoch, draft: saved } = await client.loadState();
+    const draft = { ...saved, simulatedCreditBalance: 999_999 } as Draft;
+    expect(await client.saveDraft({ draft, epoch }).catch(errorCode)).toBe('INVALID_INPUT');
     expect((await client.loadState()).simulatedCreditBalance).toBe(INITIAL_SIMULATED_CREDITS);
   });
 });
@@ -154,7 +156,12 @@ describe('language switch', () => {
     const request = makeRequest();
     const first = await start(client, request);
     const english = { ...request, language: { ...request.language, uiLocale: 'en' as const } };
-    const again = await client.startRun({ request: english, estimateId: first.estimateId });
+    const again = await client.startRun({
+      request: english,
+      estimateId: first.estimateId,
+      epoch: first.epoch,
+      draftEditId: crypto.randomUUID(),
+    });
     expect(again.id).toBe(first.id);
   });
 });

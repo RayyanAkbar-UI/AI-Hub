@@ -9,7 +9,7 @@ Owner: Coordinator until G0, then Frontend for catalogs
 - `packages/i18n` holds two typed catalogs. The Indonesian catalog defines the keys. A missing or extra English key fails the type check and a separate runtime test.
 - Messages use ICU syntax through `intl-messageformat` 12.2.1 (BSD-3-Clause). Parameters are declared once in `params.ts`, checked at compile time for callers and at test time for both catalogs.
 - The app never reads the browser or device language. A missing, invalid or unreadable preference gives Bahasa Indonesia.
-- The choice is stored under `ai-hub.locale` in localStorage and read before the first render. If storage is blocked, switching still works until the page closes.
+- The choice is stored in localStorage and read before the first render. Since contracts 2.0.0 its key contains the epoch of the stored state, as described in [ADR-009](ADR-009-tab-safe-state.md). Before that it was the single key `ai-hub.locale`. If storage is blocked, switching still works until the page closes.
 - Task data lives in IndexedDB and preferences live elsewhere, so a language switch writes no task data.
 - Saved data and errors carry codes. Only the interface turns them into text.
 - Numbers, dates and rupiah use `Intl`. Times are stored in UTC and shown in Asia/Jakarta with the zone name.

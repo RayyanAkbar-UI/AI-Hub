@@ -63,8 +63,15 @@ test('keeps language, theme, draft, history and credits after a reload', async (
 });
 
 test('falls back to Indonesian when the saved preference is invalid', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('ai-hub.locale', 'fr'));
   await page.goto('/');
+  await chooseLanguage(page, 'en');
+  const changed = await page.evaluate(() => {
+    const keys = Object.keys(localStorage).filter((key) => key.startsWith('ai-hub.locale.'));
+    for (const key of keys) localStorage.setItem(key, 'fr');
+    return keys.length;
+  });
+  expect(changed).toBe(1);
+  await page.reload();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(text.id.title);
 });
 

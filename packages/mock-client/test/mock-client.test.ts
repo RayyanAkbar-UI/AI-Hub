@@ -8,8 +8,10 @@ import {
   RunEventSchema,
   simulatedCredits,
   type AiHubClient,
+  type Draft,
   type ErrorCode,
   type RunEvent,
+  type StartRunInput,
   type TaskRequest,
   type Uuid,
 } from '@ai-hub/contracts';
@@ -57,10 +59,32 @@ const makeRequest = (changes: Partial<TaskRequest> = {}): TaskRequest => ({
   ...changes,
 });
 
-const begin = async (client: AiHubClient, request = makeRequest()) => {
-  const { estimateId } = await client.estimate(request);
-  return client.startRun({ request, estimateId });
+const NO_EDIT = '20000000-0000-4000-8000-000000000000';
+
+const epochOf = async (client: AiHubClient): Promise<Uuid> => (await client.loadState()).epoch;
+
+/** Everything a start needs, for calls that a test repeats or changes. */
+const quote = async (client: AiHubClient, request = makeRequest()): Promise<StartRunInput> => {
+  const epoch = await epochOf(client);
+  const { estimateId } = await client.estimate({ request, epoch });
+  return { request, estimateId, epoch, draftEditId: NO_EDIT };
 };
+
+const begin = async (client: AiHubClient, request?: TaskRequest) =>
+  client.startRun(await quote(client, request));
+
+const estimate = async (client: AiHubClient, request: TaskRequest) =>
+  client.estimate({ request, epoch: await epochOf(client) });
+
+const draftOf = (text: string): Draft => ({
+  text,
+  taskType: 'ask',
+  modelId: null,
+  editId: crypto.randomUUID(),
+});
+
+const saveDraft = async (client: AiHubClient, text: string) =>
+  client.saveDraft({ draft: draftOf(text), epoch: await epochOf(client) });
 
 const collect = async (client: AiHubClient, runId: Uuid, afterSeq = 0): Promise<RunEvent[]> =>
   Array.fromAsync(client.subscribe(runId, { afterSeq }));
@@ -113,7 +137,9 @@ describe('a normal run', () => {
   it('returns values that satisfy the contract', async () => {
     const { client } = setup();
     for (const model of await client.listModels()) ModelDescriptorSchema.parse(model);
-    EstimateSchema.parse(await client.estimate(makeRequest()));
+    EstimateSchema.parse(
+      await client.estimate({ request: makeRequest(), epoch: await epochOf(client) }),
+    );
     const job = await begin(client);
     JobSchema.parse(job);
     await collect(client, job.id);
@@ -159,15 +185,11 @@ describe('credits', () => {
 
   it('starts a repeated request once, even when both calls arrive together', async () => {
     const { client } = setup();
-    const request = makeRequest();
-    const { estimateId } = await client.estimate(request);
-    const [first, second] = await Promise.all([
-      client.startRun({ request, estimateId }),
-      client.startRun({ request, estimateId }),
-    ]);
+    const input = await quote(client);
+    const [first, second] = await Promise.all([client.startRun(input), client.startRun(input)]);
     expect(second.id).toBe(first.id);
     await collect(client, first.id);
-    expect((await client.startRun({ request, estimateId })).id).toBe(first.id);
+    expect((await client.startRun(input)).id).toBe(first.id);
     expect((await client.loadState()).simulatedCreditBalance).toBe(
       INITIAL_SIMULATED_CREDITS - MOCK_RUN_COST,
     );
@@ -237,23 +259,23 @@ describe('refusals', () => {
   it('refuses live and local mode', async () => {
     const { client } = setup();
     const maxCharge = { kind: 'real', currency: 'IDR', amountMicroIdr: 0 } as never;
-    expect(await codeOf(client.estimate(makeRequest({ mode: 'live', maxCharge })))).toBe(
+    expect(await codeOf(estimate(client, makeRequest({ mode: 'live', maxCharge })))).toBe(
       'MODE_DISABLED',
     );
-    expect(await codeOf(client.estimate(makeRequest({ mode: 'local', maxCharge })))).toBe(
+    expect(await codeOf(estimate(client, makeRequest({ mode: 'local', maxCharge })))).toBe(
       'MODE_DISABLED',
     );
   });
 
   it('refuses unknown models, unsupported tasks and invalid input', async () => {
     const { client } = setup();
-    expect(await codeOf(client.estimate(makeRequest({ modelId: 'other' })))).toBe(
+    expect(await codeOf(estimate(client, makeRequest({ modelId: 'other' })))).toBe(
       'CAPABILITY_UNAVAILABLE',
     );
-    expect(await codeOf(client.estimate(makeRequest({ taskType: 'studio' })))).toBe(
+    expect(await codeOf(estimate(client, makeRequest({ taskType: 'studio' })))).toBe(
       'CAPABILITY_UNAVAILABLE',
     );
-    expect(await codeOf(client.estimate(makeRequest({ prompt: ' ' })))).toBe('INVALID_INPUT');
+    expect(await codeOf(estimate(client, makeRequest({ prompt: ' ' })))).toBe('INVALID_INPUT');
     expect(await codeOf(client.getJob('00000000-0000-4000-8000-999999999999'))).toBe(
       'INVALID_INPUT',
     );
@@ -262,13 +284,12 @@ describe('refusals', () => {
   it('refuses an expired estimate or one made for another request', async () => {
     let time = START;
     const { client } = setup({ now: () => time });
-    const request = makeRequest();
-    const { estimateId } = await client.estimate(request);
-    expect(await codeOf(client.startRun({ request: makeRequest(), estimateId }))).toBe(
+    const input = await quote(client);
+    expect(await codeOf(client.startRun({ ...input, request: makeRequest() }))).toBe(
       'INVALID_INPUT',
     );
     time = new Date(START.getTime() + 5 * 60_000);
-    expect(await codeOf(client.startRun({ request, estimateId }))).toBe('ESTIMATE_EXPIRED');
+    expect(await codeOf(client.startRun(input))).toBe('ESTIMATE_EXPIRED');
   });
 });
 
@@ -280,7 +301,7 @@ describe.each([
     const store = createStore();
     const { client } = setup({ store });
     await collect(client, (await begin(client)).id);
-    await client.saveState({ draft: { text: 'Draf saya', taskType: 'ask', modelId: null } });
+    await saveDraft(client, 'Draf saya');
 
     const restarted = await setup({ store }).client.loadState();
     expect(restarted.draft.text).toBe('Draf saya');
@@ -290,10 +311,9 @@ describe.each([
   it('stores rapid edits in order', async () => {
     const store = createStore();
     const { client } = setup({ store });
+    const epoch = await epochOf(client);
     await Promise.all(
-      ['a', 'ab', 'abc'].map((text) =>
-        client.saveState({ draft: { text, taskType: 'ask', modelId: null } }),
-      ),
+      ['a', 'ab', 'abc'].map((text) => client.saveDraft({ draft: draftOf(text), epoch })),
     );
     expect((await client.loadState()).draft.text).toBe('abc');
   });
@@ -304,7 +324,9 @@ describe.each([
     await store.update(() => damaged);
     const { client } = setup({ store });
     expect(await codeOf(client.loadState())).toBe('VALIDATION_FAILED');
-    expect(await codeOf(client.saveState({ messages: [] }))).toBe('VALIDATION_FAILED');
+    expect(await codeOf(client.saveDraft({ draft: draftOf('x'), epoch: NO_EDIT }))).toBe(
+      'VALIDATION_FAILED',
+    );
     expect(await store.read()).toEqual(damaged);
 
     await client.resetState();
@@ -313,30 +335,6 @@ describe.each([
 });
 
 describe('reset', () => {
-  /** A store that can keep one finished write waiting until the test releases it. */
-  const slowStore = () => {
-    const inner = createMemoryStateStore();
-    const started = Promise.withResolvers<undefined>();
-    const gate = Promise.withResolvers<undefined>();
-    let hold = false;
-    return {
-      store: {
-        read: () => inner.read(),
-        update: async (change: (current: unknown) => unknown) => {
-          await inner.update(change);
-          if (!hold) return;
-          hold = false;
-          started.resolve(undefined);
-          await gate.promise;
-        },
-      },
-      holdNextWrite: () => {
-        hold = true;
-      },
-      writeStarted: started.promise,
-      release: () => gate.resolve(undefined),
-    };
-  };
   const balanceOf = async (client: AiHubClient) =>
     (await client.loadState()).simulatedCreditBalance;
 
@@ -345,14 +343,14 @@ describe('reset', () => {
     const request = makeRequest();
     const finished = await begin(client, request);
     await collect(client, finished.id);
-    const unused = makeRequest();
-    const { estimateId } = await client.estimate(unused);
-    await client.resetState();
+    const unused = await quote(client);
+    const { epoch } = await client.resetState();
 
     expect(await codeOf(client.getJob(finished.id))).toBe('INVALID_INPUT');
     expect(await codeOf(client.cancel(finished.id))).toBe('INVALID_INPUT');
     expect(await codeOf(collect(client, finished.id))).toBe('INVALID_INPUT');
-    expect(await codeOf(client.startRun({ request: unused, estimateId }))).toBe('INVALID_INPUT');
+    expect(await codeOf(client.startRun(unused))).toBe('STATE_RESET');
+    expect(await codeOf(client.startRun({ ...unused, epoch }))).toBe('INVALID_INPUT');
     // The same request ID now starts a new run, with a new charge on the new balance.
     const again = await begin(client, request);
     expect(again.id).not.toBe(finished.id);
@@ -367,7 +365,10 @@ describe('reset', () => {
     const reading = collect(client, id);
     await Promise.resolve();
     await client.resetState();
-    expect((await reading).at(-1)?.kind).toBe('run.cancelled');
+    expect((await reading).at(-1)).toMatchObject({
+      kind: 'run.cancelled',
+      payload: { reason: 'reset' },
+    });
     expect(await balanceOf(client)).toBe(INITIAL_SIMULATED_CREDITS);
 
     // With exactly one run affordable, a leaked reservation would refuse it.
@@ -376,50 +377,14 @@ describe('reset', () => {
     expect(await codeOf(begin(client))).toBe('no error');
   });
 
-  it('wins over a charge that is already being written', async () => {
-    const { store, holdNextWrite, writeStarted, release } = slowStore();
-    const { client } = setup({ store });
-    holdNextWrite();
-    const { id } = await begin(client);
-    const reading = collect(client, id);
-    await writeStarted;
-    const resetting = client.resetState();
-    release();
-    const fresh = await resetting;
-    const events = await reading;
-    expect(events.at(-1)?.kind).toBe('run.cancelled');
-    expect(events.some(({ kind }) => kind === 'usage.reported')).toBe(false);
-    expect(await store.read()).toEqual(fresh);
-    expect(fresh.simulatedCreditBalance).toBe(INITIAL_SIMULATED_CREDITS);
-  });
-
-  it('skips a charge that was queued but not yet written', async () => {
-    const { store, holdNextWrite, writeStarted, release } = slowStore();
-    const { client } = setup({ store });
-    holdNextWrite();
-    const saving = client.saveState({ messages: [] });
-    await writeStarted;
-    const { id } = await begin(client);
-    const reading = collect(client, id);
-    // Lets the run stream every chunk and queue its charge behind the held write.
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    const resetting = client.resetState();
-    release();
-    await Promise.all([saving, resetting]);
-    expect((await reading).at(-1)?.kind).toBe('run.cancelled');
-    expect(await balanceOf(client)).toBe(INITIAL_SIMULATED_CREDITS);
-  });
-
-  it('refuses an estimate or start that was in progress', async () => {
+  it('refuses an estimate or start that is still waiting behind it', async () => {
     const { client } = setup();
-    const request = makeRequest();
-    const { estimateId } = await client.estimate(request);
-    const pending = [
-      codeOf(client.estimate(makeRequest())),
-      codeOf(client.startRun({ request, estimateId })),
-    ];
-    await client.resetState();
-    expect(await Promise.all(pending)).toEqual(['JOB_CANCELLED', 'JOB_CANCELLED']);
+    const input = await quote(client);
+    const resetting = client.resetState();
+    const pending = [codeOf(client.estimate(input)), codeOf(client.startRun(input))];
+    await resetting;
+    expect(await Promise.all(pending)).toEqual(['STATE_RESET', 'STATE_RESET']);
+    expect((await client.loadState()).messages).toEqual([]);
     expect(await balanceOf(client)).toBe(INITIAL_SIMULATED_CREDITS);
   });
 });

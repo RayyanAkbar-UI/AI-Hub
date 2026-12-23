@@ -17,13 +17,15 @@ export const Conversation = ({
   readonly run: ActiveRun | null;
 }) => {
   const { t, locale } = usePreferences();
+  // The stored answer replaces the streamed one as soon as it is listed.
+  const streaming = run && !messages.some(({ id }) => id === run.messageId) ? run : null;
   const modelName = (modelId: string | null): string | null =>
     models.find(({ id }) => id === modelId)?.displayName ?? modelId;
 
   return (
     <section className="panel" aria-labelledby="conversation-title">
       <h2 id="conversation-title">{t('history.title')}</h2>
-      {messages.length === 0 && !run ? (
+      {messages.length === 0 && !streaming ? (
         <p className="helper">{t('empty.history')}</p>
       ) : (
         <ol className="messages">
@@ -43,13 +45,13 @@ export const Conversation = ({
               <p className="message-text">{messageText(message)}</p>
             </li>
           ))}
-          {run && (
+          {streaming && (
             <li className="message message-assistant">
               <p className="message-meta">
                 <span className="badge">{t('history.simulatedBadge')}</span>
                 {t('run.running')}
               </p>
-              <p className="message-text">{run.text}</p>
+              <p className="message-text">{streaming.text}</p>
             </li>
           )}
         </ol>

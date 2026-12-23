@@ -53,6 +53,8 @@ export const JobSchema = z
     updatedAt: TimestampSchema,
     finishedAt: TimestampSchema.nullable(),
     estimateId: UuidSchema,
+    /** The state this job belongs to. It never changes, not even after a reset. */
+    epoch: UuidSchema,
     reservationId: UuidSchema.optional(),
     resultRefs: z.array(
       z.discriminatedUnion('type', [
@@ -138,7 +140,7 @@ export const RunEventSchema = z.discriminatedUnion('kind', [
   z.strictObject({
     ...envelope,
     kind: z.literal('run.cancelled'),
-    payload: z.strictObject({ reason: z.enum(['user', 'timeout', 'budget']) }),
+    payload: z.strictObject({ reason: z.enum(['user', 'timeout', 'budget', 'reset']) }),
   }),
 ]);
 export type RunEvent = z.infer<typeof RunEventSchema>;
