@@ -30,25 +30,32 @@ QA-02 has three causes in the accepted code:
    - Completion commits first: the run completes in its own epoch, and the reset then deletes the result with everything else.
    - Reset commits first: the old completion is refused. No charge and no answer reach the new state.
    - Stop and completion use the same answer ID. The first commit wins and the second changes nothing. The reported job status follows the commit, not the button.
-6. **Stable IDs make retries safe.** The interface creates `clientRequestId`. On its first use, the service creates the run ID, user message ID and answer ID, and keeps them for every retry. Duplicate calls share one pending start. A start whose user message is already stored, or a completion whose answer is already stored, succeeds without a second write or charge. Runs do not outlive their tab, so these IDs need no storage of their own.
-7. **Async interface code checks before it shows anything.** Each callback keeps the epoch it started with and drops its result if the screen has moved to another one.
+6. **Stable IDs make retries safe.** The interface creates `clientRequestId`. On its first use, the service creates the run ID, user message ID and answer ID, and keeps them for every retry. Duplicate calls share one pending start. A `clientRequestId` that is reused with a different payload is refused, as in version 1. A start whose user message is already stored, or a completion whose answer is already stored, succeeds without a second write or charge. Runs do not outlive their tab, so these IDs need no storage of their own.
+7. **Async interface code checks before it shows anything.** Each callback keeps the epoch and the run it started with. It drops its result if the screen has moved to another epoch or run. This includes cleanup: an old run that ends late never clears the busy state, streaming text or notice of a newer run.
 8. **A run never clears a newer draft.** Each draft edit has an `editId`, and a start names the edit it submits. The stored draft and the draft on the screen are cleared only if they still have that ID. Completion and stop never touch the draft. A refused start keeps the draft.
 
 ### Keeping tabs in step
 
 9. **One queue per tab.** All reads and writes of a tab run one after another. The interface takes state only from `subscribeState`, which delivers snapshots in queue order. A slow, older read can therefore not overwrite a newer state, also within one epoch.
 10. **Other tabs are told.** After each commit, the tab posts a signal without content on a `BroadcastChannel`. Other tabs then read the state again. They also do so on `visibilitychange` and `pageshow`. The signal only updates the screen and stops stale runs early. Correctness never depends on it.
-11. **A new epoch replaces the whole screen in one step.** Messages, streaming text, draft, balance, run status and older notices of the previous epoch disappear together, and the new epoch is adopted in the same step. If the read fails, the tab shows the storage error and starts nothing.
+11. **A new epoch replaces the whole screen in one step.** Messages, streaming text, draft, balance, run status, older notices, language and theme of the previous epoch are replaced together, and the new epoch is adopted in the same step. If the read fails, the tab shows the storage error and starts nothing.
 
 ### Language and theme after a reset
 
-A reset returns the language to Bahasa Indonesia and the theme to dark, as the reset dialog already says. The choices stay in `localStorage`, separate from the task data.
+A reset returns the language to Bahasa Indonesia and the theme to dark, as the reset dialog already says. The choices stay in `localStorage`, but each one belongs to an epoch.
 
-- The resetting tab commits the new state, then removes both saved choices, then posts the signal.
-- For an open tab, a missing saved choice means the default. It checks this when it adopts a new epoch, when the browser reports the removal, and on resume. A choice made after the reset is kept. If the browser blocks `localStorage`, the tab adopts the default once, with the new epoch.
+- **One key per epoch.** A choice is saved under a key that contains the epoch shown on the screen when the person chose, such as `ai-hub.locale.<epoch>`. A tab reads only the keys of the epoch it has adopted. No key means the default.
+- **The reset is one commit.** The new epoch alone makes every older choice invalid. No second step has to succeed, so closing the tab right after the commit cannot bring an old choice back.
+- **A choice made after the reset is safe.** It has its own key. A tab that is still in the old epoch writes only to the old key, and nothing deletes the key of a newer epoch.
+- **Cleanup is optional.** When a tab moves to a new epoch, it removes the keys of the one epoch it has just left. If that does not happen, an unused language and theme name stay behind without effect.
+- **Start.** The first screen waits for the epoch, at most one second, so that no old language flashes. If the state cannot be read, the tab uses the default language and theme, and a choice then lasts until the page closes.
+- **Choices from version 1** have no epoch in their key. They count only in an epoch marked `origin: 'upgraded'`, and only until the person chooses again. A reset creates an epoch without that mark, so they never return after a reset.
+- **Blocked `localStorage`.** A choice then lives in the memory of the tab, together with its epoch.
 - An ordinary language or theme switch does not change other open tabs, as today.
-- The notice in the other tab therefore appears in Bahasa Indonesia, whatever language that tab used before. It is a code, not stored text, so it changes to English if the person switches.
-- The notice uses the existing `role="status"` region and says that the demo data was deleted in another tab and, if so, that the running task was stopped. The page `lang` changes first. Keyboard focus stays where it is.
+
+This replaces one rule of ADR-002 once P1-R2 is merged: the choice was stored under a single key and read before the first render. All other rules of ADR-002 stay.
+
+The notice in the other tab appears in Bahasa Indonesia, whatever language that tab used before. It is a code, not stored text, so it changes to English if the person switches. It uses the existing `role="status"` region and says that the demo data was deleted in another tab and, if so, that the running task was stopped. The page `lang` changes first. Keyboard focus stays where it is.
 
 ## Old and new code at the same time
 
@@ -56,17 +63,18 @@ The database version goes from 1 to 2. The browser itself then refuses every `op
 
 - **Upgrade.** The data is converted inside the browser's exclusive upgrade transaction, once, with messages, draft and balance kept and a new epoch added. A version 1 write either commits before the upgrade and is converted, or fails after it.
 - **Unreadable data** is left as it is and reported. As today, only a reset confirmed by the person replaces it.
-- **Waiting.** Version 1 closes its connection when asked, after its current transaction. Version 2 waits for that for a limited time, then reports a storage error and changes nothing.
+- **Waiting.** Version 1 closes its connection when asked, after its current transaction. Version 2 waits for a limited time, then reports a storage error and marks the request as abandoned. IndexedDB cannot cancel such a request, and it can still start when the old connection closes. An abandoned request therefore aborts its upgrade transaction as its first step, or closes the connection if no upgrade was needed. The data stays at version 1, unchanged. Signals and resume do not try again. Only the person does, by reloading. An upgrade that has already begun before the limit is not abandoned.
 - **An old tab** shows its existing storage error for every action. Reloading can load the old code again while the old offline worker is active. Closing all tabs of the app and opening it again loads version 2. Until then the old tab may still show old text, but it cannot store it.
 - **Later versions.** Version 2 also closes its connection when a newer version asks, and shows a localized notice to close all tabs.
 
-A throwaway check in Chromium on 2026-12-23 supports this. With the accepted `state-store.ts` as the old client, 20 writes racing the upgrade were all converted, and a later read, a reset and a write after a reload each failed with `VersionError`. It tested the storage layer only. R2-23 to R2-25 test the finished clients.
+A throwaway check in Chromium on 2026-12-23 supports this. With the accepted `state-store.ts` as the old client, 20 writes racing the upgrade were all converted, and a later read, a reset and a write after a reload each failed with `VersionError`. A second check confirmed the abandoned upgrade: after the blocking connection closed, the late upgrade was aborted, the data was still version 1, and a new request then upgraded it. Both checks covered the storage layer only. R2-23 to R2-25 and R2-32 test the finished clients.
 
 ## Contract changes, version 2.0.0
 
 | Change | Reason |
 | --- | --- |
 | `LocalState.epoch` added, `LOCAL_STATE_VERSION` 2 | Persistent reset marker |
+| `LocalState.origin` added, `new` or `upgraded` | Version 1 language and theme count only until the first reset |
 | `epoch` required in `estimate`, `startRun` and `saveDraft`, and returned in `Estimate` and `Job` | Work stays bound to its epoch |
 | `saveState(patch)` replaced by `saveDraft` | Only the draft still belongs to the interface |
 | `Draft.editId` added, and named by `startRun` | A run never clears a newer draft |
