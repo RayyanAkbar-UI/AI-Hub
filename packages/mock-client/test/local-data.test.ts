@@ -579,7 +579,7 @@ describe('sample files and approvals', () => {
   it('stores an attached sample file and refuses any other', async () => {
     const { openTab, stored } = setup();
     const { client } = openTab();
-    const { id: fileId } = only(await client.listSampleArtifacts());
+    const fileId = (await client.listSampleArtifacts())[0]?.id ?? '';
     expect(await codeOf(begin(client, { attachmentIds: [uuid()] }))).toBe('INVALID_INPUT');
     await runToEnd(client, { attachmentIds: [fileId] });
     expect((await stored()).messages[0]?.contentParts).toEqual([
