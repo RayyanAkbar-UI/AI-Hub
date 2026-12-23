@@ -1,4 +1,12 @@
-import { chooseLanguage, chooseTheme, expect, runTask, test, text } from './fixtures.ts';
+import {
+  chooseLanguage,
+  chooseTheme,
+  expect,
+  runTask,
+  storedDraft,
+  test,
+  text,
+} from './fixtures.ts';
 
 test('opens in Indonesian and dark on an English, light-mode device', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' });
@@ -54,6 +62,8 @@ test('keeps language, theme, draft, history and credits after a reload', async (
   await chooseTheme(page, 'Light');
   await runTask(page, 'en', 'What is the plan?');
   await page.getByRole('textbox', { name: text.en.prompt }).fill('Unsent draft');
+  // Text typed in the last moment before a reload can be lost, so wait until it is stored.
+  await expect.poll(() => storedDraft(page), { timeout: 5_000 }).toBe('Unsent draft');
   await page.reload();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(text.en.title);
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');

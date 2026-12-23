@@ -1,25 +1,36 @@
-import { test as base, expect, type Page } from '@playwright/test';
+import { test as base, expect, type BrowserContext, type Page } from '@playwright/test';
+
+/**
+ * Watches every page of a browser. The returned check fails if one tried to reach any other
+ * host or logged an error.
+ */
+export const guardContext = async (context: BrowserContext): Promise<() => void> => {
+  const outbound: string[] = [];
+  const errors: string[] = [];
+  await context.route(
+    (url) => /^(https?|wss?):$/.test(url.protocol) && url.hostname !== '127.0.0.1',
+    async (route) => {
+      outbound.push(new URL(route.request().url()).hostname);
+      await route.abort();
+    },
+  );
+  context.on('weberror', (error) => errors.push(error.error().message));
+  context.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  return () => {
+    expect(outbound, 'outbound requests').toEqual([]);
+    expect(errors, 'page errors').toEqual([]);
+  };
+};
 
 /** Every test fails if the page tries to reach any other host or logs an error. */
 export const test = base.extend<{ guardedPage: Page }>({
   guardedPage: [
     async ({ page, context }, use) => {
-      const outbound: string[] = [];
-      const errors: string[] = [];
-      await context.route(
-        (url) => /^(https?|wss?):$/.test(url.protocol) && url.hostname !== '127.0.0.1',
-        async (route) => {
-          outbound.push(new URL(route.request().url()).hostname);
-          await route.abort();
-        },
-      );
-      page.on('pageerror', (error) => errors.push(error.message));
-      page.on('console', (message) => {
-        if (message.type() === 'error') errors.push(message.text());
-      });
+      const check = await guardContext(context);
       await use(page);
-      expect(outbound, 'outbound requests').toEqual([]);
-      expect(errors, 'page errors').toEqual([]);
+      check();
     },
     { auto: true },
   ],
@@ -74,6 +85,35 @@ export const VIEWS = [
   '#projects',
   '#settings',
 ] as const;
+
+/**
+ * Opens a view with a new page load and waits until the stored data is shown. A change of the
+ * address alone returns before the app has drawn the new view, so a check right after it could
+ * still read the view before.
+ */
+export const openView = async (page: Page, view: string) => {
+  await page.goto(`/${view}`);
+  await page.reload();
+  await expect(page.locator('.credits')).toBeVisible();
+};
+
+/** The unsent text in the database, which can be a moment behind the screen. */
+export const storedDraft = (page: Page): Promise<string> =>
+  page.evaluate(
+    () =>
+      new Promise<string>((resolve, reject) => {
+        const open = indexedDB.open('ai-hub-demo');
+        open.onerror = () => reject(new Error('open failed'));
+        open.onsuccess = () => {
+          const read = open.result.transaction('state').objectStore('state').get('current');
+          read.onerror = () => reject(new Error('read failed'));
+          read.onsuccess = () => {
+            resolve((read.result as { draft: { text: string } }).draft.text);
+            open.result.close();
+          };
+        };
+      }),
+  );
 
 /** Leaves the introduction, which a first visit shows above the workspace. */
 export const skipIntroduction = async (page: Page, locale: Locale = 'id') => {

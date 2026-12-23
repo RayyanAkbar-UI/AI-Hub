@@ -1,0 +1,99 @@
+name: Windows app
+
+on:
+  pull_request:
+  push:
+    branches: [phase/p1]
+
+# No secrets are used, and the token can only read the repository. Rust packages run code
+# during the build, so this must stay true.
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AI_HUB_MODE: mock
+  AI_HUB_LIVE_ENABLED: 'false'
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  rust:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: npm install --global pnpm@12.30.1
+      - run: pnpm install --frozen-lockfile
+      - name: Install the pinned Rust version
+        run: rustup toolchain install
+        working-directory: apps/desktop/src-tauri
+      - run: pnpm --filter @ai-hub/desktop check:rust-licenses
+      - run: pnpm --filter @ai-hub/desktop check:rust-advisories
+      - run: node apps/desktop/scripts/frontend.ts
+      - run: cargo fmt --check
+        working-directory: apps/desktop/src-tauri
+      - run: cargo clippy --locked --all-targets -- -D warnings
+        working-directory: apps/desktop/src-tauri
+      - run: cargo test --locked
+        working-directory: apps/desktop/src-tauri
+
+  installer:
+    # A standard machine, which is free for public repositories.
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The commit itself, not GitHub's temporary merge of it, so that the record is exact.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: npm install --global pnpm@12.30.1
+      - run: pnpm install --frozen-lockfile
+      - name: Install the pinned Rust version
+        run: rustup toolchain install
+        working-directory: apps/desktop/src-tauri
+      - run: pnpm --filter @ai-hub/desktop build:windows
+      - name: Find the installer
+        run: |
+          mkdir evidence
+          installer=$(ls -d "$PWD"/apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe)
+          echo "AI_HUB_INSTALLER=$(cygpath -w "$installer")" >> "$GITHUB_ENV"
+          echo "AI_HUB_EVIDENCE=$(cygpath -w "$PWD/evidence")" >> "$GITHUB_ENV"
+      - run: node apps/desktop/scripts/build-record.ts
+      - name: Install, use, remove and reinstall the app
+        run: pnpm --filter @ai-hub/desktop test:installed
+      # Anyone signed in to GitHub can download files from a public repository's runs. Only the
+      # holder of the private key can open this one. See ADR-011.
+      - name: Encrypt the installer and the evidence
+        if: ${{ !cancelled() && env.AI_HUB_INSTALLER != '' }}
+        run: |
+          cp "$(cygpath "$AI_HUB_INSTALLER")" evidence/
+          tar -cf evidence.tar evidence
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER \
+            -recip apps/desktop/installer-recipient.crt \
+            -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256 \
+            -in evidence.tar -out windows-installer.cms
+          rm -r evidence evidence.tar
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() && env.AI_HUB_INSTALLER != '' }}
+        with:
+          name: windows-installer-encrypted
+          path: windows-installer.cms
+          if-no-files-found: error
+          retention-days: 7

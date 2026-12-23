@@ -1,0 +1,21 @@
+{
+  "name": "@ai-hub/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "build:windows": "tauri build --bundles nsis --ci -- --locked",
+    "test:installed": "playwright test",
+    "check:rust-licenses": "node scripts/licenses.ts --check",
+    "rust-licenses:write": "node scripts/licenses.ts --write",
+    "check:rust-advisories": "node scripts/advisories.ts"
+  },
+  "devDependencies": {
+    "@ai-hub/fixtures": "workspace:*",
+    "@ai-hub/i18n": "workspace:*",
+    "@playwright/test": "1.63.0",
+    "@tauri-apps/cli": "2.13.1"
+  }
+}

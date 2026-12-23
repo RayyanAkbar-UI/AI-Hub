@@ -1,0 +1,33 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "AI Hub Demo",
+  "version": "0.1.0",
+  "identifier": "aihub.desktop.demo",
+  "build": {
+    "beforeBuildCommand": "node scripts/frontend.ts",
+    "frontendDist": "../dist",
+    "removeUnusedCommands": true
+  },
+  "app": {
+    "windows": [],
+    "security": { "capabilities": [] }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "AI Hub",
+    "icon": ["icons/icon.ico", "icons/icon.png"],
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "compression": "zlib",
+        "languages": ["Indonesian", "English"],
+        "customLanguageFiles": { "Indonesian": "installer/Indonesian.nsh" },
+        "displayLanguageSelector": true
+      }
+    }
+  }
+}

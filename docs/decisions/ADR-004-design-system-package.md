@@ -14,6 +14,6 @@ Owner: Coordinator for tokens and assets, Frontend for components from P1
 - Bundle Inter, Space Grotesk and JetBrains Mono from Fontsource. All three use the SIL Open Font License 1.1, which allows bundling. Their license texts ship in `third-party-notices.txt`. `src/fonts.css` maps the bundled family names onto the font tokens.
 - Use Lucide icons (ISC). No sparkle icon and no provider logos.
 
-## Open
+## App icon
 
-No standalone app icon exists, so the page uses an empty icon. The Windows package will need an approved one.
+Rayyan approved the app icon on 2026-12-23: the round symbol, cut from the original logo without redrawing or recoloring. `apps/desktop/src-tauri/icons/icon.png` is the approved file, 512 pixels, SHA-256 `2c4b4496b2fb64734b1aefa0d0366afb74f488c0fa15f6ec39ac95a11d8b3323`. `icon.ico` holds the same picture, only scaled, in nine sizes from 16 to 256 pixels. The Windows app and its installer use it. The web page keeps an empty icon.

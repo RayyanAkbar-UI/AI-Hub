@@ -1,5 +1,6 @@
 import { LOGO } from '@ai-hub/ui';
 import logoUrl from '@ai-hub/ui/logo.webp';
+import { isDesktopApp } from './desktop.ts';
 import { usePreferences } from './preferences.tsx';
 import { ResetDialog } from './ResetDialog.tsx';
 
@@ -19,7 +20,10 @@ export const About = ({
         <p>{t('about.storage')}</p>
         <p>{t('billing.noRealMoney')}</p>
         <p>
-          <a href="third-party-notices.txt">{t('about.licenses')}</a>
+          {/* The app window has no back button, so it shows the texts in a second window. */}
+          <a href="third-party-notices.txt" target={isDesktopApp() ? '_blank' : undefined}>
+            {t('about.licenses')}
+          </a>
         </p>
         <ResetDialog disabled={running} onConfirm={onReset} />
       </div>

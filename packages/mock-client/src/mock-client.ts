@@ -431,13 +431,20 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
     }
   };
 
+  const isExpired = ({ expiresAt }: Estimate): boolean => now().getTime() >= Date.parse(expiresAt);
+
+  /** Most estimates are only looked at. Without this, they would stay until the page closes. */
+  const forgetExpiredEstimates = (): void => {
+    for (const [id, { estimate }] of estimates) if (isExpired(estimate)) estimates.delete(id);
+  };
+
   const requireEstimate = (estimateId: Uuid, { epoch, payload }: Start): void => {
     const quoted = estimates.get(estimateId);
     // An old estimate may still be here if this tab has not read the new state yet.
     if (quoted?.estimate.epoch !== epoch || quoted.payload !== payload) {
       throw fail('INVALID_INPUT', 'The estimate does not belong to this request');
     }
-    if (now().getTime() >= Date.parse(quoted.estimate.expiresAt)) {
+    if (isExpired(quoted.estimate)) {
       throw fail('ESTIMATE_EXPIRED', 'The estimate has expired', true);
     }
   };
@@ -795,6 +802,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
         epoch,
         expiresAt: new Date(now().getTime() + ESTIMATE_TTL_MS).toISOString(),
       });
+      forgetExpiredEstimates();
       estimates.set(estimate.estimateId, { estimate, payload: idempotencyPayload(request) });
       return estimate;
     },

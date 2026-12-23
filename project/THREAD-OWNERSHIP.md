@@ -27,3 +27,21 @@ No worker edits another module, schema, shared contracts, dependencies, CI or lo
 - Two active workers max initially; third only explicitly approved. No extra paid usage, unbounded auto-fix, or repeated retries.
 
 COORD owns shared i18n schema and catalog ownership; UX is the designated catalog writer after scaffold approval. CORE, BACK, ART, AGENT, MEDIA and EXT propose new keys with Indonesian and English values to UX/COORD. QA independently checks catalogs and both languages. See docs/13-LOCALIZATION-SPEC.md.
+
+## Recorded scope exceptions
+
+P1-02, approved by COORD on 2026-12-23 before the changes were made, and compared with the approval at commit `25d0546` of PR 13. These are not founder approvals.
+
+| File | Approved change |
+|---|---|
+| `packages/fixtures/scripts/check-in-browser.ts` | Finds the 13 sample files in the Documents and Studio views. The hash, playback, decoding and network checks are unchanged. Manual check, not part of CI. |
+| `tests/e2e/verification.spec.ts` (two tests), `tests/e2e/tabs.spec.ts` (R2-15), helper in `tests/e2e/tabs-support.ts` | Compare every conversation on screen with the stored one, because the canvas shows one conversation. Stored data, credit and status checks are unchanged. |
+| `packages/i18n/src/params.ts` | Entries for new keys only |
+
+P1-04, approved by COORD on 2026-12-23. Not a founder approval.
+
+| File | Approved change |
+|---|---|
+| `tests/e2e/verification.spec.ts` (random use of three tabs) | A reset step first waits until the button is unlocked in its tab, because the app locks it during a task and a slow machine then reset nothing. No check is removed or weakened. |
+| `apps/web-demo/e2e/`: `openView` in `fixtures.ts`, used by `layout.spec.ts` and `layout-checks.ts` | Opens each view with a new page load and waits for the stored data, because a check could still read the view before. `workspace.spec.ts` covers the way between views without a reload, now also in English. |
+| `apps/web-demo/e2e/language.spec.ts` (draft after a reload) | Waits until the draft is in the database before the reload. Every check stays. |

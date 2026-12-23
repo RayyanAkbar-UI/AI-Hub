@@ -105,6 +105,32 @@ test('every view is one click away and says that it is simulated', async ({ page
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pengaturan');
 });
 
+// layout.spec.ts opens every view with a new page load, so this covers the way between them.
+test('every view opens from the one before it in English too', async ({ page }) => {
+  await page.goto('/');
+  await chooseLanguage(page, 'en');
+  await page.evaluate(() => Object.assign(globalThis, { sameDocument: true }));
+  for (const [link, title] of [
+    ['Ask AI', text.en.title],
+    ['Research', 'Research'],
+    ['Create document', 'Create document'],
+    ['Studio', 'Studio'],
+    ['Code', 'Code'],
+    ['AI agent', 'AI agent'],
+    ['Voice', 'Voice'],
+    ['Automation', 'Automation'],
+    ['Conversation list', 'Conversation list'],
+    ['Projects', 'Projects'],
+    ['Settings', 'Settings'],
+    ['New task', text.en.title],
+  ] as const) {
+    await railLink(page, link).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
+    await expect(railLink(page, link)).toHaveAttribute('aria-current', 'page');
+  }
+  expect(await page.evaluate(() => 'sameDocument' in globalThis)).toBe(true);
+});
+
 test('keeps draft, model and place when the language and theme change', async ({ page }) => {
   await page.goto('/');
   await skipIntroduction(page);

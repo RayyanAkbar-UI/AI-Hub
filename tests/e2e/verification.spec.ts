@@ -233,6 +233,12 @@ for (const signal of ['on', 'off'] as const) {
       for (let step = 1; step <= 45; step += 1) {
         const tab = tabs[below(tabs.length)] as Page;
         const choice = below(100);
+        // Deleting is locked while this tab runs a task. On a slow machine every reset would
+        // meet a locked button and do nothing. Tasks of the other tabs may still run.
+        if (choice >= 92) {
+          const button = tab.locator('.about button').first();
+          await expect(button, 'this tab can delete the data').toBeEnabled({ timeout: 10_000 });
+        }
         // In the page, so that a click hits whatever the screen shows at that moment.
         await tab.evaluate(
           ([kind, text]) => {

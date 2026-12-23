@@ -17,6 +17,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { applyRunEvent, newRun, type ActiveRun } from './run-view.ts';
 import { quoteTask, simulatedAmount, type TaskOptions } from './task-request.ts';
+import { guardLeaving, setDraftFailed, trackSave } from './unsaved.ts';
 
 /** Stored with a consent. Change it whenever the meaning of the consent text changes. */
 const CONSENT_VERSION = 'project-memory-1';
@@ -121,6 +122,8 @@ export const useWorkspace = (
   const screen = useRef<{ readonly state: LocalState; readonly draft: Draft } | null>(null);
   const activeTask = useRef<Task | null>(null);
   const resetting = useRef(false);
+  /** Shown because the Windows app could not close safely. Goes once the draft is stored. */
+  const closeRefused = useRef<Notice | null>(null);
   /** Set while the stored state cannot be read. Nothing may start from an old screen. */
   const readError = useRef<Notice | null>(null);
 
@@ -136,6 +139,8 @@ export const useWorkspace = (
         return;
       }
 
+      // What was written for the old state is gone on purpose.
+      setDraftFailed(false);
       const taskStopped = activeTask.current !== null;
       activeTask.current = null;
       screen.current = { state: next, draft: next.draft };
@@ -181,6 +186,15 @@ export const useWorkspace = (
     };
   }, [client]);
 
+  useEffect(
+    () =>
+      guardLeaving(() => {
+        closeRefused.current = { kind: 'error', code: 'storage' };
+        setNotice(closeRefused.current);
+      }),
+    [],
+  );
+
   /** Shows a notice only if the screen still belongs to the state the work began with. */
   const noticeFor = useCallback((epoch: Uuid | undefined, next: Notice): void => {
     if (screen.current?.state.epoch === epoch) setNotice(next);
@@ -203,9 +217,19 @@ export const useWorkspace = (
       const { epoch } = screen.current.state;
       const next: Draft = { ...screen.current.draft, ...change, editId: crypto.randomUUID() };
       changeDraft(next);
-      client.saveDraft({ draft: next, epoch }).catch((error: unknown) => {
-        noticeFor(epoch, errorNotice(error, 'storage'));
-      });
+      const isLatest = () => screen.current?.draft.editId === next.editId;
+      const saving = client.saveDraft({ draft: next, epoch }).then(
+        () => {
+          if (!isLatest()) return;
+          setDraftFailed(false);
+          setNotice((current) => (current === closeRefused.current ? null : current));
+        },
+        (error: unknown) => {
+          if (isLatest()) setDraftFailed(true);
+          noticeFor(epoch, errorNotice(error, 'storage'));
+        },
+      );
+      trackSave(saving);
     },
     [client, changeDraft, noticeFor],
   );
@@ -384,7 +408,9 @@ export const useWorkspace = (
       const { epoch } = screen.current.state;
       setNotice(readError.current);
       try {
-        await action(epoch);
+        const saving = action(epoch);
+        trackSave(saving);
+        await saving;
         if (screen.current.state.epoch === epoch) {
           // If the change also ended a running task, that message says more.
           setNotice((current) => (current?.kind === 'cancelled' ? current : { kind: done }));
