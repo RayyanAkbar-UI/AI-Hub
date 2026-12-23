@@ -230,10 +230,21 @@ describe('data restoration', () => {
     const a = openTab();
     const b = openTab();
     const input = await quote(b.client);
-    const { epoch } = await a.client.resetState();
+    const fresh = await a.client.resetState();
     expect(await codeOf(b.client.startRun(input))).toBe('STATE_RESET');
-    expect(await codeOf(b.client.startRun({ ...input, epoch }))).toBe('INVALID_INPUT');
-    expect((await stored()).messages).toEqual([]);
+    expect(await stored()).toEqual(fresh);
+  });
+
+  it('R2-4: refuses an old estimate in the new epoch, before anything told this tab', async () => {
+    const { openTab, stored } = setup();
+    const a = openTab();
+    const b = openTab();
+    const input = await quote(b.client);
+    const fresh = await a.client.resetState();
+    // The first call of this tab since the reset. It has not read the new state yet.
+    const mixed = { ...input, epoch: fresh.epoch, draftEditId: fresh.draft.editId };
+    expect(await codeOf(b.client.startRun(mixed))).toBe('INVALID_INPUT');
+    expect(await stored()).toEqual(fresh);
   });
 
   it('R2-4: refuses a start when the reset came just before its commit', async () => {
@@ -414,6 +425,27 @@ describe('incorrect charges', () => {
     expect(state.messages).toHaveLength(2);
     expect(state.simulatedCreditBalance).toBe(AFTER_ONE_RUN);
   });
+
+  it.each(['finished', 'unfinished'])(
+    'R2-12: refuses a retry of a %s run after a reset, before anything told this tab',
+    async (progress) => {
+      const { openTab, stored } = setup();
+      const a = openTab();
+      const b = openTab({ holdRuns: progress === 'unfinished' });
+      const input = await quote(b.client);
+      const { id } = await b.client.startRun(input);
+      const reading = collect(b.client, id);
+      if (progress === 'finished') await reading;
+      const fresh = await a.client.resetState();
+      const retries = [codeOf(b.client.startRun(input)), codeOf(b.client.startRun(input))];
+      expect(await Promise.all(retries)).toEqual(['STATE_RESET', 'STATE_RESET']);
+      b.releaseRuns();
+      expect(lastOf(await reading)).toMatchObject(
+        progress === 'finished' ? { kind: 'run.completed' } : cancelledBy('reset'),
+      );
+      expect(await stored()).toEqual(fresh);
+    },
+  );
 
   it.each(['stored', 'not stored'] as const)(
     'R2-12: retries a start that failed and was %s, with one message and one charge',

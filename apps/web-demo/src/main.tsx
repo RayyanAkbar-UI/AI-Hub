@@ -48,7 +48,12 @@ const start = async (root: HTMLElement): Promise<void> => {
   installBrowserNetworkGuard(globalThis);
 
   const client = createMockClient({
-    store: createIndexedDbStateStore(indexedDB),
+    store: createIndexedDbStateStore(indexedDB, {
+      onUpgrade: (state) => {
+        stores.locale.migrate(state);
+        stores.theme.migrate(state);
+      },
+    }),
     signal: createBrowserTabSignal(window),
   });
   await adoptStoredPreferences(client);

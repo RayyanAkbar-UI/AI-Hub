@@ -345,6 +345,26 @@ for (const signal of ['on', 'off'] as const) {
   });
 }
 
+test('R2-31: two first tabs keep a choice that one of them makes right after the upgrade', async ({
+  page,
+  context,
+}) => {
+  await seedV1(page, true);
+  const tabs = [await context.newPage(), await context.newPage()] as const;
+  await Promise.all(tabs.map(openApp));
+  for (const tab of tabs) {
+    await expect(tab.locator('html')).toHaveAttribute('lang', 'en');
+    await expect(tab.locator('html')).toHaveAttribute('data-theme', 'light');
+  }
+  await tabs[0].getByRole('radio', { name: 'Bahasa Indonesia' }).check();
+  await tabs[1].getByRole('radio', { name: 'Dark' }).check();
+  for (const tab of tabs) {
+    await tab.reload();
+    await expect(prompt(tab)).toBeVisible();
+    await expectDefaults(tab);
+  }
+});
+
 test('asks to close all tabs once a newer version has upgraded the data', async ({
   page,
   context,

@@ -1,6 +1,6 @@
-import { AiHubError, LocalStateSchema } from '@ai-hub/contracts';
+import { AiHubError, LocalStateSchema, type LocalState } from '@ai-hub/contracts';
 import { IDBFactory } from 'fake-indexeddb';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createIndexedDbStateStore, createMockClient, NewerDatabaseError } from '../src/index.ts';
 
 const NAME = 'ai-hub-demo';
@@ -65,10 +65,14 @@ const withVersionOne = async (value: unknown): Promise<IDBFactory> => {
 describe('upgrade from version 1', () => {
   it('keeps messages, draft and balance, and happens once for two tabs (R2-23)', async () => {
     const factory = await withVersionOne(versionOne);
+    const upgrades: LocalState[] = [];
     const [first, second] = await Promise.all(
-      [1, 2].map(() => createIndexedDbStateStore(factory).read()),
+      [1, 2].map(() =>
+        createIndexedDbStateStore(factory, { onUpgrade: (state) => upgrades.push(state) }).read(),
+      ),
     );
     const state = LocalStateSchema.parse(first);
+    expect(upgrades).toEqual([state]);
     expect(second).toEqual(first);
     expect(state).toEqual({
       ...versionOne,
@@ -86,7 +90,8 @@ describe('upgrade from version 1', () => {
     'text',
   ])('leaves unreadable data as it is and reports it: %j', async (value) => {
     const factory = await withVersionOne(value);
-    const client = createMockClient({ store: createIndexedDbStateStore(factory) });
+    const onUpgrade = vi.fn();
+    const client = createMockClient({ store: createIndexedDbStateStore(factory, { onUpgrade }) });
     await expect(client.loadState()).rejects.toMatchObject({
       data: { code: 'VALIDATION_FAILED' },
     });
@@ -94,12 +99,14 @@ describe('upgrade from version 1', () => {
     expect(await get(database)).toEqual(value);
     database.close();
     expect((await client.resetState()).messages).toEqual([]);
+    expect(onUpgrade).not.toHaveBeenCalled();
   });
 
   it('aborts an upgrade that starts after its time limit (R2-32)', async () => {
     const factory = await withVersionOne(versionOne);
+    const onUpgrade = vi.fn();
     const blocking = await openRaw(factory);
-    const store = createIndexedDbStateStore(factory, { openLimitMs: 20 });
+    const store = createIndexedDbStateStore(factory, { openLimitMs: 20, onUpgrade });
     await expect(store.read()).rejects.toThrow('blocked');
     blocking.close();
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -109,6 +116,7 @@ describe('upgrade from version 1', () => {
     expect(database.version).toBe(1);
     expect(await get(database)).toEqual(versionOne);
     database.close();
+    expect(onUpgrade).not.toHaveBeenCalled();
     // A reload does.
     expect(await createIndexedDbStateStore(factory).read()).toMatchObject({ schemaVersion: 2 });
   });

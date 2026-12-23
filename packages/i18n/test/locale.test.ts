@@ -2,6 +2,7 @@ import { microIdr, microIdrFromIdr } from '@ai-hub/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createLocaleStore,
+  createPreferenceStore,
   formatMicroIdr,
   formatTimestamp,
   LOCALE_STORAGE_KEY,
@@ -125,6 +126,7 @@ describe('language preference after a reset', () => {
 describe('language preference from version 1', () => {
   it('counts in an upgraded epoch and never after a reset', () => {
     const storage = memoryStorage({ [LOCALE_STORAGE_KEY]: 'en' });
+    createLocaleStore(() => storage).migrate(UPGRADED);
     const store = open(storage, UPGRADED);
     expect(store.get()).toBe('en');
     store.adopt(SECOND);
@@ -132,12 +134,53 @@ describe('language preference from version 1', () => {
     expect(open(memoryStorage({ [LOCALE_STORAGE_KEY]: 'en' })).get()).toBe('id');
   });
 
+  it('never replaces a choice that another tab makes during the first adoption', () => {
+    const inner = memoryStorage({ [LOCALE_STORAGE_KEY]: 'en', 'ai-hub.theme': 'light' });
+    const themes = (storage: PreferenceStorage) =>
+      createPreferenceStore({
+        storage: () => storage,
+        key: 'ai-hub.theme',
+        parse: (value) => (value === 'dark' || value === 'light' ? value : undefined),
+        fallback: 'dark',
+      });
+    // Runs after any read of this tab, so between that read and whatever the tab does next.
+    let interrupt = (): void => undefined;
+    const interrupted: PreferenceStorage = {
+      ...inner,
+      getItem: (key) => {
+        const value = inner.getItem(key);
+        const action = interrupt;
+        interrupt = () => undefined;
+        action();
+        return value;
+      },
+    };
+    interrupt = () => {
+      open(inner, UPGRADED).set('id');
+      inner.setItem(LOCALE_STORAGE_KEY, 'en');
+    };
+    open(interrupted, UPGRADED);
+    expect(open(inner, UPGRADED).get()).toBe('id');
+
+    interrupt = () => {
+      const other = themes(inner);
+      other.adopt(UPGRADED);
+      other.set('dark');
+      inner.setItem('ai-hub.theme', 'light');
+    };
+    themes(interrupted).adopt(UPGRADED);
+    const reloaded = themes(inner);
+    reloaded.adopt(UPGRADED);
+    expect(reloaded.get()).toBe('dark');
+    expect(open(inner, UPGRADED).get()).toBe('id');
+  });
+
   it.each([
     ['a saved choice', { [LOCALE_STORAGE_KEY]: 'id' }],
     ['no saved choice', {}],
   ])('is copied once, so version 1 code cannot change it later: %s', (_name, initial) => {
     const storage = memoryStorage(initial);
-    open(storage, UPGRADED);
+    createLocaleStore(() => storage).migrate(UPGRADED);
     storage.setItem(LOCALE_STORAGE_KEY, 'en');
     expect(open(storage, UPGRADED).get()).toBe('id');
   });

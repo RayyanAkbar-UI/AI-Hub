@@ -221,6 +221,13 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
     return state;
   };
 
+  /** For calls that write nothing. A write compares the epoch in its own transaction. */
+  const requireEpoch = async (epoch: Uuid): Promise<LocalState> => {
+    const state = await readState();
+    if (state.epoch !== epoch) throw fail('STATE_RESET', 'The demo data was reset');
+    return state;
+  };
+
   /** One transaction. `change` returns the state it was given if there is nothing to write. */
   const commit = async (epoch: Uuid, change: (state: LocalState) => LocalState): Promise<void> => {
     const written: LocalState[] = [];
@@ -291,9 +298,10 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
     }
   };
 
-  const requireEstimate = (estimateId: Uuid, payload: string): void => {
+  const requireEstimate = (estimateId: Uuid, { epoch, payload }: Start): void => {
     const quoted = estimates.get(estimateId);
-    if (!quoted || quoted.payload !== payload) {
+    // An old estimate may still be here if this tab has not read the new state yet.
+    if (quoted?.estimate.epoch !== epoch || quoted.payload !== payload) {
       throw fail('INVALID_INPUT', 'The estimate does not belong to this request');
     }
     if (now().getTime() >= Date.parse(quoted.estimate.expiresAt)) {
@@ -463,7 +471,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
       await commit(start.epoch, (state) => {
         // An earlier attempt was stored, but its caller was told that it failed.
         if (state.messages.some(({ id }) => id === start.userMessageId)) return state;
-        requireEstimate(input.estimateId, start.payload);
+        requireEstimate(input.estimateId, start);
         requireCredits(request, state);
         return withQuestion(state, start, request, input.draftEditId);
       });
@@ -523,9 +531,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
     estimate: async ({ request: input, epoch }) => {
       const request = parseRequest(input);
       await enqueue(async () => {
-        const state = await readState();
-        if (state.epoch !== epoch) throw fail('STATE_RESET', 'The demo data was reset');
-        requireCredits(request, state);
+        requireCredits(request, await requireEpoch(epoch));
       });
       const estimate: Estimate = {
         estimateId: newId(),
@@ -561,7 +567,10 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
       }
       starts.set(key, start);
       const existing = runs.get(start.runId);
-      if (existing) return existing.job;
+      if (existing) {
+        await enqueue(() => requireEpoch(input.epoch));
+        return existing.job;
+      }
       start.pending ??= begin(start, input, request).finally(() => {
         start.pending = undefined;
       });

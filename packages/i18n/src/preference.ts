@@ -14,6 +14,11 @@ export interface PreferenceStore<T> {
   readonly get: () => T;
   /** Saves a choice for the adopted epoch only. */
   readonly set: (value: T) => void;
+  /**
+   * Copies the version 1 choice, or the default, to an upgraded epoch. Call it only while no
+   * other tab can know that epoch. A later call could replace a newer choice.
+   */
+  readonly migrate: (upgraded: PreferenceEpoch) => void;
   /** Shows the choice saved for this epoch, or the default. Adopting it again does nothing. */
   readonly adopt: (next: PreferenceEpoch) => void;
   readonly subscribe: (listener: () => void) => () => void;
@@ -55,14 +60,14 @@ export const createPreferenceStore = <T extends string>(options: {
     for (const listener of listeners) listener();
   };
 
+  const legacyChoice = (): T => options.parse(read(options.key)) ?? options.fallback;
+
   const load = ({ epoch, origin }: PreferenceEpoch): T => {
     const saved = read(keyFor(epoch));
     if (saved !== null || origin === 'new') return options.parse(saved) ?? options.fallback;
-    // Copied once, also when it is the default, so that version 1 code that is still open
-    // cannot change the choice of an upgraded epoch later.
-    const legacy = options.parse(read(options.key)) ?? options.fallback;
-    write(keyFor(epoch), legacy);
-    return legacy;
+    // Only if the copy from the upgrade is missing. Writing it now could replace a choice
+    // that another tab has made since the read above.
+    return legacyChoice();
   };
 
   return {
@@ -71,6 +76,7 @@ export const createPreferenceStore = <T extends string>(options: {
       if (adopted) write(keyFor(adopted.epoch), value);
       change(value);
     },
+    migrate: ({ epoch }) => write(keyFor(epoch), legacyChoice()),
     adopt: (next) => {
       const previous = adopted;
       if (previous?.epoch === next.epoch) return;
