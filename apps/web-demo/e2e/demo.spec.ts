@@ -56,7 +56,7 @@ test('shows unreadable saved data as an error and recovers after a reset', async
   await page.evaluate(
     () =>
       new Promise<void>((resolve, reject) => {
-        const open = indexedDB.open('ai-hub-demo', 1);
+        const open = indexedDB.open('ai-hub-demo');
         open.onsuccess = () => {
           const transaction = open.result.transaction('state', 'readwrite');
           transaction.objectStore('state').put({ schemaVersion: 99 }, 'current');
@@ -161,14 +161,9 @@ for (const locale of ['id', 'en'] as const) {
 
   for (const theme of ['dark', 'light'] as const) {
     test(`has no automatic accessibility findings in ${locale}, ${theme}`, async ({ page }) => {
-      await page.addInitScript(
-        ([savedLocale, savedTheme]) => {
-          localStorage.setItem('ai-hub.locale', savedLocale);
-          localStorage.setItem('ai-hub.theme', savedTheme);
-        },
-        [locale, theme] as const,
-      );
       await page.goto('/');
+      await chooseTheme(page, theme === 'dark' ? 'Gelap' : 'Terang');
+      await chooseLanguage(page, locale);
       await runTask(page, locale, 'Halo');
       expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
       await page

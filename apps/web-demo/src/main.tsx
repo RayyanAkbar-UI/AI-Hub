@@ -1,6 +1,12 @@
+import type { AiHubClient } from '@ai-hub/contracts';
 import { installBrowserNetworkGuard, parseRuntimeConfig } from '@ai-hub/config';
 import { createLocaleStore, createPreferenceStore, createTranslator } from '@ai-hub/i18n';
-import { createIndexedDbStateStore, createMockClient, MOCK_RUN_COST } from '@ai-hub/mock-client';
+import {
+  createBrowserTabSignal,
+  createIndexedDbStateStore,
+  createMockClient,
+  MOCK_RUN_COST,
+} from '@ai-hub/mock-client';
 import { DEFAULT_THEME, parseTheme, THEME_STORAGE_KEY } from '@ai-hub/ui';
 import '@ai-hub/ui/tokens.css';
 // After the tokens, because it maps their font names to the bundled files.
@@ -9,7 +15,10 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
 import './app.css';
-import { PreferencesProvider } from './preferences.tsx';
+import { adoptPreferences, PreferencesProvider } from './preferences.tsx';
+
+/** The first screen waits this long for the stored state, so that no old language flashes. */
+const FIRST_SCREEN_LIMIT_MS = 1_000;
 
 const stores = {
   locale: createLocaleStore(() => localStorage),
@@ -24,12 +33,30 @@ const stores = {
 const container = document.getElementById('root');
 if (!container) throw new Error('Missing #root element');
 
-const start = (root: HTMLElement): void => {
+const adoptStoredPreferences = async (client: AiHubClient): Promise<void> => {
+  const state = await Promise.race([
+    // The app reads the state again and reports a failure itself.
+    client.loadState().catch(() => undefined),
+    new Promise<undefined>((resolve) => setTimeout(resolve, FIRST_SCREEN_LIMIT_MS, undefined)),
+  ]);
+  if (state) adoptPreferences(stores, state);
+};
+
+const start = async (root: HTMLElement): Promise<void> => {
   // Checked again here, in case the build was configured by something else.
   parseRuntimeConfig(__AI_HUB_CONFIG__);
   installBrowserNetworkGuard(globalThis);
 
-  const client = createMockClient({ store: createIndexedDbStateStore(indexedDB) });
+  const client = createMockClient({
+    store: createIndexedDbStateStore(indexedDB, {
+      onUpgrade: (state) => {
+        stores.locale.migrate(state);
+        stores.theme.migrate(state);
+      },
+    }),
+    signal: createBrowserTabSignal(window),
+  });
+  await adoptStoredPreferences(client);
   createRoot(root).render(
     <StrictMode>
       <PreferencesProvider stores={stores}>
@@ -44,10 +71,8 @@ const start = (root: HTMLElement): void => {
   }
 };
 
-try {
-  start(container);
-} catch (error) {
+start(container).catch((error: unknown) => {
   console.error(error);
   container.role = 'alert';
   container.textContent = createTranslator(stores.locale.get())('error.startup');
-}
+});

@@ -79,6 +79,8 @@ export const en = {
   'reset.confirm': 'Delete data',
   'reset.cancel': 'Cancel',
   'reset.done': 'Demo data deleted.',
+  'reset.elsewhere': 'Demo data was deleted in another tab.',
+  'reset.elsewhereStopped': 'Demo data was deleted in another tab. The running task was stopped.',
 
   'approval.title': 'Review action',
   'approval.deny': 'Deny',
@@ -99,6 +101,9 @@ export const en = {
   'error.validationFailed':
     'The demo data on this device cannot be read. Delete the demo data to start again.',
   'error.unknownUsage': 'Usage could not be confirmed yet.',
+  'error.stateReset': 'The demo data was deleted. Run the task again.',
+  'error.appOutdated':
+    'A newer version of AI Hub is already in use. Close all AI Hub tabs, then open it again.',
   'error.storage': 'Data cannot be saved on this device. Changes may be lost when the page closes.',
   'error.startup': 'AI Hub could not start because its configuration is unsafe or unknown.',
   'error.unexpected': 'An unexpected error occurred. Try again.',

@@ -1,4 +1,4 @@
-import { DEFAULT_LOCALE, LocaleSchema, type Locale } from '@ai-hub/contracts';
+import { DEFAULT_LOCALE, LocaleSchema, type Locale, type LocalState } from '@ai-hub/contracts';
 
 /** The part of localStorage this package uses. Any call may throw or be blocked. */
 export interface PreferenceStorage {
@@ -7,20 +7,34 @@ export interface PreferenceStorage {
   removeItem(key: string): void;
 }
 
+/** The stored state a choice belongs to. */
+export type PreferenceEpoch = Pick<LocalState, 'epoch' | 'origin'>;
+
 export interface PreferenceStore<T> {
   readonly get: () => T;
+  /** Saves a choice for the adopted epoch only. */
   readonly set: (value: T) => void;
-  /** Forgets the saved choice and returns to the default. */
-  readonly reset: () => void;
+  /**
+   * Copies the version 1 choice, or the default, to an upgraded epoch. Call it only while no
+   * other tab can know that epoch. A later call could replace a newer choice. Nothing else
+   * reads the version 1 choice, because old code can still change it. If the browser refuses
+   * the copy, the default applies.
+   */
+  readonly migrate: (upgraded: PreferenceEpoch) => void;
+  /** Shows the choice saved for this epoch, or the default. Adopting it again does nothing. */
+  readonly adopt: (next: PreferenceEpoch) => void;
   readonly subscribe: (listener: () => void) => () => void;
 }
 
 /**
- * A small observable setting. A missing, invalid or unreadable value gives the default.
- * If storage is blocked, the choice still applies until the page closes.
+ * A small observable setting with one storage key per epoch, so a reset makes every older
+ * choice invalid without a second write. See ADR-009. A missing, invalid or unreadable value
+ * gives the default. Before an epoch is adopted, or if storage is blocked, a choice lives in
+ * memory only.
  */
 export const createPreferenceStore = <T extends string>(options: {
   readonly storage: () => PreferenceStorage;
+  /** Prefix of every key. Version 1 stored its choice under this name alone. */
   readonly key: string;
   readonly parse: (value: string | null) => T | undefined;
   readonly fallback: T;
@@ -33,8 +47,14 @@ export const createPreferenceStore = <T extends string>(options: {
       return undefined;
     }
   };
-  let current =
-    options.parse(attempt((storage) => storage.getItem(options.key)) ?? null) ?? options.fallback;
+  const keyFor = (epoch: string): string => `${options.key}.${epoch}`;
+  const read = (key: string): string | null => attempt((storage) => storage.getItem(key)) ?? null;
+  const write = (key: string, value: T): void => {
+    attempt((storage) => storage.setItem(key, value));
+  };
+
+  let adopted: PreferenceEpoch | undefined;
+  let current = options.fallback;
 
   const change = (value: T): void => {
     if (value === current) return;
@@ -42,15 +62,24 @@ export const createPreferenceStore = <T extends string>(options: {
     for (const listener of listeners) listener();
   };
 
+  const load = (key: string): T => options.parse(read(key)) ?? options.fallback;
+
   return {
     get: () => current,
     set: (value) => {
-      attempt((storage) => storage.setItem(options.key, value));
+      if (adopted) write(keyFor(adopted.epoch), value);
       change(value);
     },
-    reset: () => {
-      attempt((storage) => storage.removeItem(options.key));
-      change(options.fallback);
+    migrate: ({ epoch }) => write(keyFor(epoch), load(options.key)),
+    adopt: (next) => {
+      const previous = adopted;
+      if (previous?.epoch === next.epoch) return;
+      adopted = next;
+      change(load(keyFor(next.epoch)));
+      if (!previous) return;
+      // Tidying only. A key that stays behind is never read again.
+      attempt((storage) => storage.removeItem(keyFor(previous.epoch)));
+      if (previous.origin === 'upgraded') attempt((storage) => storage.removeItem(options.key));
     },
     subscribe: (listener) => {
       listeners.add(listener);

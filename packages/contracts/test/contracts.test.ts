@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
@@ -9,7 +10,8 @@ import {
   JobSchema,
   JobStatusSchema,
   LanguagePreferenceSchema,
-  LocalStatePatchSchema,
+  LocalStateSchema,
+  DraftSchema,
   microIdr,
   ModelDescriptorSchema,
   RunEventSchema,
@@ -41,9 +43,19 @@ const request: TaskRequest = {
 describe('contract baseline', () => {
   it('matches the committed JSON Schema (run pnpm contracts:write after an approved change)', () => {
     const committed: unknown = JSON.parse(
-      readFileSync(new URL('../schema/contracts.v1.json', import.meta.url), 'utf8'),
+      readFileSync(new URL('../schema/contracts.v2.json', import.meta.url), 'utf8'),
     );
     expect(JSON.parse(JSON.stringify(contractJsonSchema()))).toEqual(committed);
+  });
+
+  it('leaves the frozen version 1 file as it was accepted at G0', () => {
+    const frozen = readFileSync(
+      new URL('../schema/contracts.v1.json', import.meta.url),
+      'utf8',
+    ).replaceAll('\r\n', '\n');
+    expect(createHash('sha256').update(frozen).digest('hex')).toBe(
+      '4fda18dd550006b8b9d072f245d52beaebe6da254aba3911f344daf19bc6f8fc',
+    );
   });
 
   it('accepts UTC timestamps only', () => {
@@ -95,6 +107,7 @@ describe('charge kinds', () => {
   const estimate = (mode: string, total: object, items: readonly object[]) =>
     EstimateSchema.safeParse({
       estimateId: uuid(3),
+      epoch: uuid(4),
       mode,
       priceVersion: 'v1',
       worstCaseCharge: total,
@@ -190,6 +203,7 @@ describe('jobs and events', () => {
       updatedAt: at,
       finishedAt: at,
       estimateId: uuid(3),
+      epoch: uuid(4),
       resultRefs: [],
       cancelRequested: false,
     };
@@ -200,7 +214,9 @@ describe('jobs and events', () => {
 
   it('validates the payload for each event kind', () => {
     const event = { runId: uuid(2), seq: 1, timestamp: at, kind: 'run.cancelled' };
-    expect(RunEventSchema.safeParse({ ...event, payload: { reason: 'user' } }).success).toBe(true);
+    for (const reason of ['user', 'reset']) {
+      expect(RunEventSchema.safeParse({ ...event, payload: { reason } }).success).toBe(true);
+    }
     expect(RunEventSchema.safeParse({ ...event, payload: { text: 'x' } }).success).toBe(false);
     expect(
       RunEventSchema.safeParse({ ...event, seq: 0, payload: { reason: 'user' } }).success,
@@ -216,7 +232,27 @@ describe('preferences and state', () => {
     });
   });
 
-  it('does not let a client patch the credit balance', () => {
-    expect(LocalStatePatchSchema.safeParse({ simulatedCreditBalance: 1 }).success).toBe(false);
+  it('requires an edit ID in a draft and lets it carry nothing else', () => {
+    const draft = { text: 'Halo', taskType: 'ask', modelId: null, editId: uuid(5) };
+    expect(DraftSchema.safeParse(draft).success).toBe(true);
+    expect(DraftSchema.safeParse({ ...draft, editId: undefined }).success).toBe(false);
+    expect(DraftSchema.safeParse({ ...draft, simulatedCreditBalance: 1 }).success).toBe(false);
+  });
+
+  it('requires the epoch and origin of a state, and refuses version 1', () => {
+    const state = {
+      schemaVersion: 2,
+      epoch: uuid(6),
+      origin: 'new',
+      projects: [],
+      conversations: [],
+      messages: [],
+      draft: { text: '', taskType: 'ask', modelId: null, editId: uuid(5) },
+      simulatedCreditBalance: 1_000,
+    };
+    expect(LocalStateSchema.safeParse(state).success).toBe(true);
+    for (const wrong of [{ epoch: undefined }, { origin: undefined }, { schemaVersion: 1 }]) {
+      expect(LocalStateSchema.safeParse({ ...state, ...wrong }).success).toBe(false);
+    }
   });
 });

@@ -13,6 +13,10 @@ export const ErrorCodeSchema = z.enum([
   'JOB_CANCELLED',
   'VALIDATION_FAILED',
   'UNKNOWN_USAGE',
+  /** The stored data was reset after the work began, so nothing was written or charged. */
+  'STATE_RESET',
+  /** A newer version of the app has upgraded the stored data. This one must be closed. */
+  'APP_OUTDATED',
 ]);
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;
 

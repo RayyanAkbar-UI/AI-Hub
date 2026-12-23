@@ -1,7 +1,7 @@
 # ADR-009 — Safe shared state for several tabs
 
 Date: 2026-12-23
-Status: proposed. It needs Rayyan's acceptance before P1-R2 is merged.
+Status: proposed. Implemented in the P1-R2 pull request, which may not be merged before Rayyan accepts this record. Independent verification is P1-R3.
 Owner: Coordinator
 
 ## Problem
@@ -24,13 +24,13 @@ QA-02 has three causes in the accepted code:
 
 ### Work stays bound to its epoch
 
-3. **The caller names the epoch.** `estimate`, `startRun` and `saveDraft` take the epoch of the state that was on the screen when the person acted. An estimate and a run keep that epoch until they end, also for stop and completion. The service never fills in or replaces an epoch.
+3. **The caller names the epoch.** `estimate`, `startRun` and `saveDraft` take the epoch of the state that was on the screen when the person acted. An estimate and a run keep that epoch until they end, also for stop and completion. The service never fills in or replaces an epoch. A start is refused if its estimate has another epoch, and a repeated start of an existing run reads the stored epoch first. Neither depends on this tab having noticed the reset.
 4. **Every transaction compares it with the stored epoch.** If they differ, nothing is written and the call fails with the new error code `STATE_RESET`. A run ends as cancelled with reason `reset`. This check is the guarantee. It also holds for a tab that was asleep during the reset.
 5. **Commit order decides every race.**
    - Completion commits first: the run completes in its own epoch, and the reset then deletes the result with everything else.
    - Reset commits first: the old completion is refused. No charge and no answer reach the new state.
    - Stop and completion use the same answer ID. The first commit wins and the second changes nothing. The reported job status follows the commit, not the button.
-6. **Stable IDs make retries safe.** The interface creates `clientRequestId`. On its first use, the service creates the run ID, user message ID and answer ID, and keeps them for every retry. Duplicate calls share one pending start. A `clientRequestId` that is reused with a different payload is refused, as in version 1. A start whose user message is already stored, or a completion whose answer is already stored, succeeds without a second write or charge. Runs do not outlive their tab, so these IDs need no storage of their own.
+6. **Stable IDs make retries safe.** The interface creates `clientRequestId`. On its first use, the service creates the run ID, user message ID and answer ID, and keeps them for every retry. Duplicate calls share one pending start. A `clientRequestId` that is reused with a different payload is refused, as in version 1. A start whose user message is already stored, or a completion whose answer is already stored, succeeds without a second write or charge. The service itself repeats a failed completion once, because the first write may have been stored even though it reported a failure. Runs do not outlive their tab, so these IDs need no storage of their own.
 7. **Async interface code checks before it shows anything.** Each callback keeps the epoch and the run it started with. It drops its result if the screen has moved to another epoch or run. This includes cleanup: an old run that ends late never clears the busy state, streaming text or notice of a newer run.
 8. **A run never clears a newer draft.** Each draft edit has an `editId`, and a start names the edit it submits. The stored draft and the draft on the screen are cleared only if they still have that ID. Completion and stop never touch the draft. A refused start keeps the draft.
 
@@ -49,8 +49,9 @@ A reset returns the language to Bahasa Indonesia and the theme to dark, as the r
 - **A choice made after the reset is safe.** It has its own key. A tab that is still in the old epoch writes only to the old key, and nothing deletes the key of a newer epoch.
 - **Cleanup is optional.** When a tab moves to a new epoch, it removes the keys of the one epoch it has just left. If that does not happen, an unused language and theme name stay behind without effect.
 - **Start.** The first screen waits for the epoch, at most one second, so that no old language flashes. If the state cannot be read, the tab uses the default language and theme, and a choice then lasts until the page closes.
-- **Choices from version 1** have no epoch in their key. They count only in an epoch marked `origin: 'upgraded'`, and only until the person chooses again. A reset creates an epoch without that mark, so they never return after a reset.
+- **Choices from version 1** have no epoch in their key. They count only in an epoch marked `origin: 'upgraded'`. The upgrade itself copies them into the keys of the new epoch, or writes the default if there is no valid choice. It does so inside the exclusive upgrade transaction, when no tab can know the new epoch yet, so the copy can never replace a newer choice. No tab writes such a copy later, and nothing else reads the version 1 keys. If the browser refuses the copy, for example because its storage is full, the default applies. Version 1 code that is still open can therefore not change them later. A reset creates an epoch without that mark, so they never return after a reset.
 - **Blocked `localStorage`.** A choice then lives in the memory of the tab, together with its epoch.
+- **A choice made before the state has loaded** has no epoch, so it is not saved. If the state still arrives, the choices of its epoch replace it.
 - An ordinary language or theme switch does not change other open tabs, as today.
 
 This replaces one rule of ADR-002 once P1-R2 is merged: the choice was stored under a single key and read before the first render. All other rules of ADR-002 stay.
@@ -63,9 +64,9 @@ The database version goes from 1 to 2. The browser itself then refuses every `op
 
 - **Upgrade.** The data is converted inside the browser's exclusive upgrade transaction, once, with messages, draft and balance kept and a new epoch added. A version 1 write either commits before the upgrade and is converted, or fails after it.
 - **Unreadable data** is left as it is and reported. As today, only a reset confirmed by the person replaces it.
-- **Waiting.** Version 1 closes its connection when asked, after its current transaction. Version 2 waits for a limited time, then reports a storage error and marks the request as abandoned. IndexedDB cannot cancel such a request, and it can still start when the old connection closes. An abandoned request therefore aborts its upgrade transaction as its first step, or closes the connection if no upgrade was needed. The data stays at version 1, unchanged. Signals and resume do not try again. Only the person does, by reloading. An upgrade that has already begun before the limit is not abandoned.
+- **Waiting.** Version 1 closes its connection when asked, after its current transaction. Version 2 waits for five seconds, then reports a storage error and marks the request as abandoned. IndexedDB cannot cancel such a request, and it can still start when the old connection closes. An abandoned request therefore aborts its upgrade transaction as its first step, or closes the connection if no upgrade was needed. The data stays at version 1, unchanged. Signals and resume do not try again. Only the person does, by reloading. An upgrade that has already begun before the limit is not abandoned.
 - **An old tab** shows its existing storage error for every action. Reloading can load the old code again while the old offline worker is active. Closing all tabs of the app and opening it again loads version 2. Until then the old tab may still show old text, but it cannot store it.
-- **Later versions.** Version 2 also closes its connection when a newer version asks, and shows a localized notice to close all tabs.
+- **Later versions.** Version 2 also closes its connection when a newer version asks. Its next read or write then fails with the error code `APP_OUTDATED`, and the tab shows a localized notice to close all tabs. A signal or a resume causes such a read.
 
 A throwaway check in Chromium on 2026-12-23 supports this. With the accepted `state-store.ts` as the old client, 20 writes racing the upgrade were all converted, and a later read, a reset and a write after a reload each failed with `VersionError`. A second check confirmed the abandoned upgrade: after the blocking connection closed, the late upgrade was aborted, the data was still version 1, and a new request then upgraded it. Both checks covered the storage layer only. R2-23 to R2-25 and R2-32 test the finished clients.
 
@@ -81,6 +82,8 @@ A throwaway check in Chromium on 2026-12-23 supports this. With the accepted `st
 | `startRun` stores the user message, and the run stores its answer | One owner for messages |
 | `subscribeState(listener)` added | One ordered source for the screen |
 | `run.cancelled` reason `reset` and error code `STATE_RESET` added | The person sees the real reason, in both languages |
+| Error code `APP_OUTDATED` added | A tab with older code can ask to be closed. It was missing from the first draft of this table. |
+| `cancel` resolves after the partial answer is stored, and fails if it cannot be stored | The returned job follows the commit |
 
 This is a major version under ADR-007, with a new frozen file `contracts.v2.json`. `contracts.v1.json` stays unchanged.
 
