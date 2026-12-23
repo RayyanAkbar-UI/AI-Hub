@@ -1,6 +1,8 @@
 # AI Hub web demo
 
-The Phase 0 screen: one simulated task flow in Bahasa Indonesia and English. No API key, account or network connection is needed. All answers are fixed samples.
+The bilingual demo workspace, in Bahasa Indonesia (default) and English: chat, comparison and council, research, documents, studio, code, agent, voice, automation, projects with notes, and settings. No API key, account or network connection is needed. All answers are fixed samples. A task type that the mock client does not support yet says so in its view.
+
+The address after `#` names the view, for example `#research` or `#projects/<id>`. Every text comes from `packages/i18n/src/catalogs`, in both languages. The interface uses only the client contract, so it does not know which client answers.
 
 ## Run it
 

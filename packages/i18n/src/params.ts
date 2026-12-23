@@ -12,6 +12,21 @@ export const messageParams = {
   'artifact.meta': { extension: 'string', bytes: 'number' },
   'artifact.downloadNamed': { name: 'string' },
   'artifact.downloaded': { name: 'string' },
+  'billing.breakdownItem': { part: 'string', credits: 'number' },
+  'composer.modelUnavailable': { name: 'string' },
+  'composer.project': { name: 'string' },
+  'run.step': { current: 'number', total: 'number' },
+  'history.attached': { name: 'string' },
+  'history.delete': { title: 'string' },
+  'artifact.preview': { name: 'string' },
+  'artifact.previewHide': { name: 'string' },
+  'artifact.previewAlt': { name: 'string' },
+  'onboarding.step': { current: 'number', total: 'number' },
+  'approval.costValue': { credits: 'number' },
+  'consent.memoryStatusOn': { time: 'string' },
+  'project.delete': { name: 'string' },
+  'note.delete': { text: 'string' },
+  'billing.estimateChanged': { credits: 'number' },
 } as const satisfies Partial<Record<MessageKey, Readonly<Record<string, ParamType>>>>;
 
 type Declared = typeof messageParams;

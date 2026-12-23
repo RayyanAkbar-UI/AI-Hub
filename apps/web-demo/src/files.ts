@@ -1,0 +1,34 @@
+import type { Artifact, ArtifactDownload, Uuid } from '@ai-hub/contracts';
+import { createContext, use } from 'react';
+
+/** Sample files and what can be done with them, for every place that shows one. */
+export interface Files {
+  readonly samples: readonly Artifact[];
+  readonly download: (artifact: Artifact) => Promise<void>;
+  readonly read: (id: Uuid) => Promise<ArtifactDownload>;
+}
+
+export const FilesContext = createContext<Files | null>(null);
+
+export const useFiles = (): Files => {
+  const files = use(FilesContext);
+  if (!files) throw new Error('useFiles needs a FilesContext');
+  return files;
+};
+
+/** The page policy blocks blob: images, but allows data: ones. See ADR-010. */
+export const toDataUrl = (mime: string, bytes: Uint8Array<ArrayBuffer>): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(reader.error ?? new Error('The file could not be read'));
+    reader.readAsDataURL(new Blob([bytes], { type: mime }));
+  });
+
+/** Files that only show what another file looks like are not listed themselves. */
+export const listedFiles = (samples: readonly Artifact[]): readonly Artifact[] => {
+  const previews = new Set(samples.map(({ previewArtifactId }) => previewArtifactId));
+  return samples.filter(({ id }) => !previews.has(id));
+};
+
+export const isMedia = ({ mime }: Artifact): boolean => /^(?:image|video)\//.test(mime);

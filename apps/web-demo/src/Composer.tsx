@@ -1,43 +1,155 @@
-import type { Draft, ModelDescriptor } from '@ai-hub/contracts';
+import type { Artifact, Draft, ModelDescriptor, OutputFormat, TaskType } from '@ai-hub/contracts';
 import { MAX_PROMPT_CHARS } from '@ai-hub/contracts';
+import { ERROR_MESSAGE_KEYS } from '@ai-hub/i18n';
 import { Play, Square } from 'lucide-react';
-import { useEffect, useId, type KeyboardEvent } from 'react';
+import { useId, type KeyboardEvent, type Ref } from 'react';
+import { formatText } from './demo-text.ts';
 import { usePreferences } from './preferences.tsx';
+import { formatsOf, simulatedAmount } from './task-request.ts';
+import type { ShownEstimate } from './use-estimate.ts';
 import type { DraftChange } from './use-workspace.ts';
+
+const ModelSelect = ({
+  label,
+  models,
+  value,
+  disabled,
+  onChange,
+}: {
+  readonly label: string;
+  readonly models: readonly ModelDescriptor[];
+  readonly value: string | undefined;
+  readonly disabled: boolean;
+  readonly onChange: (id: string) => void;
+}) => {
+  const { t } = usePreferences();
+  return (
+    <label className="field">
+      {label}
+      <select value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
+        {models.map((model) => (
+          <option key={model.id} value={model.id} disabled={!model.enabled}>
+            {model.enabled
+              ? model.displayName
+              : t('composer.modelUnavailable', { name: model.displayName })}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+};
+
+const EstimateLine = ({ shown }: { readonly shown: ShownEstimate | null }) => {
+  const { t } = usePreferences();
+  if (!shown) return <p className="estimate">{t('billing.estimateLoading')}</p>;
+  if (!shown.estimate) {
+    return (
+      <p className="estimate">
+        {shown.error ? t(ERROR_MESSAGE_KEYS[shown.error]) : t('billing.estimateLoading')}
+      </p>
+    );
+  }
+  return (
+    <p className="estimate">
+      {t('billing.estimate', { credits: simulatedAmount(shown.estimate.worstCaseCharge) })}
+      {shown.estimate.warnings.includes('low_balance') && <> · {t('billing.lowBalance')}</>}
+    </p>
+  );
+};
+
+/** Only useful if a task has several parts. */
+const EstimateDetails = ({
+  shown,
+  models,
+}: {
+  readonly shown: ShownEstimate | null;
+  readonly models: readonly ModelDescriptor[];
+}) => {
+  const { t } = usePreferences();
+  const breakdown = shown?.estimate?.breakdown ?? [];
+  if (breakdown.length < 2) return null;
+  const itemText = {
+    model_input: t('billing.itemInput'),
+    model_output: t('billing.itemOutput'),
+    tool: t('billing.itemTool'),
+    gateway: t('billing.itemOther'),
+    tax: t('billing.itemOther'),
+  };
+  return (
+    <details className="estimate-details">
+      <summary>{t('billing.breakdown')}</summary>
+      <ul>
+        {breakdown.map(({ item, charge, modelId, stage }, index) => (
+          <li key={index}>
+            {t('billing.breakdownItem', {
+              part: [
+                stage && t(`council.${stage}`),
+                modelId && (models.find(({ id }) => id === modelId)?.displayName ?? modelId),
+                itemText[item],
+              ]
+                .filter(Boolean)
+                .join(' · '),
+              credits: simulatedAmount(charge),
+            })}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+};
+
+/** Choices that are kept on the screen only. */
+export interface Choices {
+  readonly second: string | null;
+  readonly critique: string | null;
+  readonly synthesis: string | null;
+  readonly format: OutputFormat | null;
+  readonly attachmentId: string | null;
+  readonly useNotes: boolean;
+}
 
 export const Composer = ({
   draft,
+  taskType,
   models,
+  model,
+  choices,
+  attachments,
+  notesAvailable,
   running,
-  estimatedCredits,
+  unavailable,
+  estimate,
+  promptRef,
   onDraft,
+  onChoices,
   onStart,
   onStop,
 }: {
   readonly draft: Draft;
+  readonly taskType: TaskType;
   readonly models: readonly ModelDescriptor[];
+  readonly model: ModelDescriptor | undefined;
+  readonly choices: Choices;
+  readonly attachments: readonly Artifact[];
+  readonly notesAvailable: boolean;
   readonly running: boolean;
-  readonly estimatedCredits: number;
+  /** The service cannot run this kind of task yet. */
+  readonly unavailable: boolean;
+  readonly estimate: ShownEstimate | null;
+  readonly promptRef: Ref<HTMLTextAreaElement>;
   readonly onDraft: (change: DraftChange) => void;
+  readonly onChoices: (change: Partial<Choices>) => void;
   readonly onStart: () => void;
   readonly onStop: () => void;
 }) => {
   const { t } = usePreferences();
   const id = useId();
-
-  useEffect(() => {
-    if (!running) return;
-    const stopOnEscape = (event: globalThis.KeyboardEvent): void => {
-      if (event.key === 'Escape') onStop();
-    };
-    document.addEventListener('keydown', stopOnEscape);
-    return () => document.removeEventListener('keydown', stopOnEscape);
-  }, [running, onStop]);
+  const formats = formatsOf(taskType);
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
-    if (!running) onStart();
+    if (!running && !unavailable) onStart();
   };
 
   return (
@@ -51,6 +163,7 @@ export const Composer = ({
     >
       <label htmlFor={`${id}-prompt`}>{t('composer.promptLabel')}</label>
       <textarea
+        ref={promptRef}
         id={`${id}-prompt`}
         rows={3}
         maxLength={MAX_PROMPT_CHARS}
@@ -61,23 +174,94 @@ export const Composer = ({
         onKeyDown={onKeyDown}
       />
       <div className="composer-controls">
-        <label className="model-picker">
-          {t('composer.model')}
-          <select
-            value={draft.modelId ?? models[0]?.id}
+        <ModelSelect
+          label={t('composer.model')}
+          models={models}
+          value={model?.id}
+          disabled={running}
+          onChange={(modelId) => onDraft({ modelId })}
+        />
+        {taskType === 'compare' && (
+          <ModelSelect
+            label={t('composer.secondModel')}
+            models={models.filter(({ id: other }) => other !== model?.id)}
+            value={choices.second ?? undefined}
             disabled={running}
-            onChange={(event) => onDraft({ modelId: event.target.value })}
-          >
-            {models.map((model) => (
-              <option key={model.id} value={model.id}>
-                {model.displayName}
-              </option>
-            ))}
-          </select>
-        </label>
-        <span className="estimate">{t('billing.estimate', { credits: estimatedCredits })}</span>
+            onChange={(second) => onChoices({ second })}
+          />
+        )}
+        {taskType === 'council' && (
+          <>
+            <ModelSelect
+              label={t('composer.critiqueModel')}
+              models={models}
+              value={choices.critique ?? undefined}
+              disabled={running}
+              onChange={(critique) => onChoices({ critique })}
+            />
+            <ModelSelect
+              label={t('composer.synthesisModel')}
+              models={models}
+              value={choices.synthesis ?? undefined}
+              disabled={running}
+              onChange={(synthesis) => onChoices({ synthesis })}
+            />
+          </>
+        )}
+        {formats.length > 0 && (
+          <label className="field">
+            {t('composer.format')}
+            <select
+              value={choices.format ?? formats[0]}
+              disabled={running}
+              onChange={(event) => onChoices({ format: event.target.value as OutputFormat })}
+            >
+              {formats.map((format) => (
+                <option key={format} value={format}>
+                  {formatText(t, format)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {attachments.length > 0 && (
+          <label className="field">
+            {t('composer.attachment')}
+            <select
+              value={choices.attachmentId ?? ''}
+              disabled={running}
+              onChange={(event) => onChoices({ attachmentId: event.target.value || null })}
+            >
+              <option value="">{t('composer.noAttachment')}</option>
+              {attachments.map((file) => (
+                <option key={file.id} value={file.id}>
+                  {file.displayName}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {notesAvailable && (
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={choices.useNotes}
+              disabled={running}
+              onChange={(event) => onChoices({ useNotes: event.target.checked })}
+            />
+            {t('composer.useNotes')}
+          </label>
+        )}
+      </div>
+      <EstimateDetails shown={estimate} models={models} />
+      <div className="composer-actions">
+        <EstimateLine shown={estimate} />
         {/* One button in one place, so keyboard focus survives the change. */}
-        <button type="submit" className={running ? 'button button-secondary' : 'button'}>
+        <button
+          type="submit"
+          className={running ? 'button button-secondary' : 'button'}
+          disabled={!running && unavailable}
+        >
           {running ? (
             <Square size={16} aria-hidden="true" />
           ) : (

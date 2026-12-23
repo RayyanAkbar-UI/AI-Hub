@@ -1,4 +1,3 @@
-import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
 import { chooseLanguage, chooseTheme, expect, runTask, test, text } from './fixtures.ts';
 
@@ -19,12 +18,23 @@ test('works with the keyboard alone', async ({ page }) => {
   await expect(page.getByRole('textbox')).toBeVisible();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'Langsung ke konten utama' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('main')).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('radio', { name: 'Bahasa Indonesia' })).toBeFocused();
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(text.en.title);
+  await expect(page.getByRole('radio', { name: 'English' })).toBeFocused();
+
   await page.keyboard.press('Tab');
-  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(
+    page.getByRole('heading', { name: 'Demo data is stored on this device' }),
+  ).toBeFocused();
+  // Past the language, "Continue" and "Back" to "Skip".
+  for (let stop = 0; stop < 4; stop += 1) await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Skip' })).toBeFocused();
+  await page.keyboard.press('Enter');
   const prompt = page.getByRole('textbox', { name: text.en.prompt });
   await expect(prompt).toBeFocused();
 
@@ -73,7 +83,7 @@ test('shows unreadable saved data as an error and recovers after a reset', async
 });
 
 test('downloads a readable sample file', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/#documents');
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Unduh ai-hub-contoh-sample.md' }).click();
   const file = await download;
@@ -137,39 +147,3 @@ test('keeps the logo in proportion and above its minimum width', async ({ page }
     expect((box?.width ?? 0) / (box?.height ?? 1)).toBeCloseTo(1472 / 798, 1);
   }
 });
-
-for (const locale of ['id', 'en'] as const) {
-  // 720 px is what a 1440 px window gives at 200% zoom.
-  for (const width of [1440, 1280, 1024, 768, 720, 390]) {
-    test(`fits ${width} px in ${locale}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto('/');
-      await chooseLanguage(page, locale);
-      await runTask(page, locale, 'Kata'.repeat(60));
-      const clipped = await page.evaluate(() => {
-        const tooWide = [...document.querySelectorAll('body *')].filter(
-          (element) =>
-            !element.closest('.visually-hidden, .skip-link, dialog') &&
-            (element.getBoundingClientRect().right > innerWidth + 1 ||
-              (element.scrollWidth > element.clientWidth + 1 && element.matches('button, span'))),
-        );
-        return tooWide.map((element) => element.outerHTML.slice(0, 80));
-      });
-      expect(clipped).toEqual([]);
-    });
-  }
-
-  for (const theme of ['dark', 'light'] as const) {
-    test(`has no automatic accessibility findings in ${locale}, ${theme}`, async ({ page }) => {
-      await page.goto('/');
-      await chooseTheme(page, theme === 'dark' ? 'Gelap' : 'Terang');
-      await chooseLanguage(page, locale);
-      await runTask(page, locale, 'Halo');
-      expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-      await page
-        .getByRole('button', { name: locale === 'id' ? 'Hapus data demo' : 'Delete demo data' })
-        .click();
-      expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-    });
-  }
-}

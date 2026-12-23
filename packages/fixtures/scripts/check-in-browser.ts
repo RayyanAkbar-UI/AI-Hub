@@ -42,15 +42,37 @@ await page.evaluate(async () => {
 await context.setOffline(true);
 await page.reload();
 const buttons = page.getByRole('button', { name: /^Unduh / });
-await buttons.first().waitFor();
-report((await buttons.count()) === sampleArtifacts.length, `${await buttons.count()} files listed`);
+const views: { readonly address: string; readonly count: number }[] = [];
+const listed: string[] = [];
+for (const hash of ['#documents', '#studio']) {
+  const address = new URL(hash, url).href;
+  await page.goto(address);
+  // The files of the view before must be gone.
+  await page.locator(`nav a[href="${hash}"][aria-current="page"]`).waitFor({ state: 'attached' });
+  await buttons.first().waitFor();
+  const names = await buttons.evaluateAll((items) =>
+    items.map((item) => (item.getAttribute('aria-label') ?? '').replace(/^Unduh /, '')),
+  );
+  views.push({ address, count: names.length });
+  listed.push(...names);
+}
+report(listed.length === sampleArtifacts.length, `${listed.length} files listed`);
+report(
+  JSON.stringify(listed.toSorted()) ===
+    JSON.stringify(sampleArtifacts.map(({ displayName }) => displayName).toSorted()),
+  'the two views list every sample file once and no other',
+);
 
 const saved = new Set<string>();
-for (let index = 0; index < sampleArtifacts.length; index += 1) {
+const targets = views.flatMap(({ address, count }) =>
+  Array.from({ length: count }, (_, index) => ({ address, index })),
+);
+for (const [position, { address, index }] of targets.entries()) {
   // Chromium stops a page that starts more than ten downloads without a pause.
-  if (index === 8) {
+  if (index === 0 || position === 8) {
+    await page.goto(address);
     await page.reload();
-    await buttons.last().waitFor();
+    await buttons.nth(index).waitFor();
   }
   const [download] = await Promise.all([page.waitForEvent('download'), buttons.nth(index).click()]);
   const name = download.suggestedFilename();

@@ -22,7 +22,12 @@ export interface StoredState {
   readonly schemaVersion: number;
   readonly epoch: string;
   readonly origin: string;
-  readonly messages: readonly { readonly role: string }[];
+  readonly conversations: readonly { readonly id: string }[];
+  readonly messages: readonly {
+    readonly role: string;
+    readonly conversationId: string;
+    readonly contentParts: readonly { readonly text: string }[];
+  }[];
   readonly draft: { readonly text: string };
   readonly simulatedCreditBalance: number;
 }
@@ -73,6 +78,34 @@ export const userMessages = (page: Page) => page.locator('.message-user .message
 export const allMessages = (page: Page) => page.locator('.message-text');
 export const credits = (page: Page) => page.locator('.credits');
 export const prompt = (page: Page) => page.getByRole('textbox');
+
+/**
+ * Opens every conversation of the rail and compares what this tab shows with the stored data.
+ * Tabs that start at the same time create separate conversations, and the screen shows one at a
+ * time. Never reloads, so the tab must have learned about the work of the others by itself.
+ */
+export const expectStoredConversations = async (page: Page): Promise<void> => {
+  const { state } = await readDatabase(page);
+  const links = page.locator('.rail .conversation-list a');
+  const listed = () =>
+    links.evaluateAll((items) =>
+      items.map((item) => (item.getAttribute('href') ?? '').replace('#chat/', '')).sort(),
+    );
+  await expect
+    .poll(listed, 'the rail lists exactly the stored conversations')
+    .toEqual(state.conversations.map(({ id }) => id).sort());
+
+  let shown = 0;
+  for (const { id } of state.conversations) {
+    await page.locator(`.rail .conversation-list a[href="#chat/${id}"]`).click();
+    const texts = state.messages
+      .filter(({ conversationId }) => conversationId === id)
+      .map(({ contentParts }) => contentParts[0]?.text ?? '');
+    await expect(allMessages(page), 'the messages of one conversation, in order').toHaveText(texts);
+    shown += await allMessages(page).count();
+  }
+  expect(shown, 'every stored message is shown once').toBe(state.messages.length);
+};
 
 /** Pause of the mock service before each of the five chunks of an answer. */
 const CHUNK_MS = 120;

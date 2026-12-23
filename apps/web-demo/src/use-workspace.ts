@@ -2,44 +2,67 @@ import {
   AiHubError,
   type AiHubClient,
   type Artifact,
-  type Charge,
   type Draft,
   type ErrorCode,
+  type Estimate,
   type LocalState,
   type Locale,
   type ModelDescriptor,
-  type TaskRequest,
+  type RunEvent,
+  type SimulatedCredits,
   type Uuid,
 } from '@ai-hub/contracts';
 import type { PreferenceEpoch } from '@ai-hub/i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { applyRunEvent, newRun, type ActiveRun } from './run-view.ts';
+import { quoteTask, simulatedAmount, type TaskOptions } from './task-request.ts';
 
-const MAX_OUTPUT_TOKENS = 512;
+/** Stored with a consent. Change it whenever the meaning of the consent text changes. */
+const CONSENT_VERSION = 'project-memory-1';
+
+type SimpleNotice =
+  | 'empty_prompt'
+  | 'reset_done'
+  | 'conversation_deleted'
+  | 'project_created'
+  | 'project_deleted'
+  | 'note_saved'
+  | 'note_declined'
+  | 'note_deleted'
+  | 'consent_withdrawn';
+
+type CancelReason = Extract<RunEvent, { kind: 'run.cancelled' }>['payload']['reason'];
 
 /** Codes and values only. Components turn them into text in the current language. */
 export type Notice =
-  | { readonly kind: 'completed'; readonly credits: number }
-  | { readonly kind: 'cancelled' }
-  | { readonly kind: 'empty_prompt' }
-  | { readonly kind: 'reset_done' }
+  | { readonly kind: 'completed' | 'estimate_changed'; readonly credits: number }
+  | { readonly kind: 'cancelled'; readonly reason: CancelReason }
+  | { readonly kind: SimpleNotice }
   | { readonly kind: 'reset_elsewhere'; readonly taskStopped: boolean }
   | { readonly kind: 'downloaded'; readonly name: string }
   | { readonly kind: 'error'; readonly code: ErrorCode | 'storage' | 'unexpected' };
 
-export interface ActiveRun {
-  /** ID of the answer that is being written. Null until its first text arrives. */
-  readonly messageId: Uuid | null;
-  readonly text: string;
-}
-
-export type DraftChange = Partial<Pick<Draft, 'text' | 'modelId'>>;
+export type DraftChange = Partial<Pick<Draft, 'text' | 'modelId' | 'taskType'>>;
 
 /** The task this tab is running. Compared by identity, so late work never meets a newer task. */
 interface Task {
   runId: Uuid | null;
   stopRequested: boolean;
   stopping: Promise<unknown> | null;
+}
+
+export interface StartInput {
+  readonly options: TaskOptions;
+  readonly uiLocale: Locale;
+  /** The last cost on the screen, which a start accepts. Null if there was none. */
+  readonly accepted: SimulatedCredits | null;
+  /** Called with the cost of exactly this task. If it is higher, the task does not start. */
+  readonly onQuoted: (estimate: Estimate) => void;
+  /** Answers this stored question again. The draft is not touched. */
+  readonly again?: { readonly questionId: Uuid; readonly prompt: string };
+  /** Called once the task is accepted, with the conversation that was really used. */
+  readonly onAccepted: (conversationId: Uuid) => void;
 }
 
 export interface Workspace {
@@ -50,20 +73,28 @@ export interface Workspace {
   readonly samples: readonly Artifact[];
   readonly run: ActiveRun | null;
   readonly notice: Notice | null;
+  readonly clearNotice: () => void;
   readonly setDraft: (change: DraftChange) => void;
-  readonly start: (uiLocale: Locale) => Promise<void>;
+  readonly start: (input: StartInput) => Promise<void>;
   readonly stop: () => void;
+  readonly decide: (decision: 'approve' | 'deny') => Promise<void>;
   readonly download: (artifact: Artifact) => Promise<void>;
   readonly reset: () => Promise<void>;
+  /** The next calls return whether the change was stored. A failure is shown as a notice. */
+  readonly deleteConversation: (id: Uuid) => Promise<boolean>;
+  readonly createProject: (id: Uuid, title: string) => Promise<boolean>;
+  readonly deleteProject: (id: Uuid) => Promise<boolean>;
+  /** `consentLocale` is set if the person has just agreed in this language. */
+  readonly saveNote: (projectId: Uuid, text: string, consentLocale?: Locale) => Promise<boolean>;
+  readonly declineNote: () => void;
+  readonly deleteNote: (id: Uuid) => Promise<boolean>;
+  readonly withdrawConsent: (uiLocale: Locale) => Promise<boolean>;
 }
 
 const errorNotice = (error: unknown, fallback: 'storage' | 'unexpected'): Notice => ({
   kind: 'error',
   code: error instanceof AiHubError ? error.data.code : fallback,
 });
-
-const simulatedAmount = (charge: Charge): number =>
-  charge.kind === 'simulated' ? charge.simulatedCredits : 0;
 
 const saveFile = (name: string, mime: string, bytes: Uint8Array<ArrayBuffer>): void => {
   const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
@@ -77,7 +108,7 @@ const saveFile = (name: string, mime: string, bytes: Uint8Array<ArrayBuffer>): v
 
 export const useWorkspace = (
   client: AiHubClient,
-  /** Switches language and theme to the choices that belong to the new state. */
+  /** Switches language, theme and introduction to the choices that belong to the new state. */
   adoptEpoch: (epoch: PreferenceEpoch) => void,
 ): Workspace => {
   const [state, setState] = useState<LocalState | null>(null);
@@ -155,6 +186,9 @@ export const useWorkspace = (
     if (screen.current?.state.epoch === epoch) setNotice(next);
   }, []);
 
+  /** A problem with the stored data stays until it is solved. */
+  const clearNotice = useCallback((): void => setNotice(readError.current), []);
+
   const changeDraft = useCallback((next: Draft): void => {
     if (!screen.current) return;
     screen.current = { ...screen.current, draft: next };
@@ -187,7 +221,14 @@ export const useWorkspace = (
   );
 
   const start = useCallback(
-    async (uiLocale: Locale): Promise<void> => {
+    async ({
+      options,
+      uiLocale,
+      accepted,
+      onQuoted,
+      again,
+      onAccepted,
+    }: StartInput): Promise<void> => {
       if (activeTask.current || resetting.current) return;
       if (readError.current) {
         setNotice(readError.current);
@@ -200,7 +241,7 @@ export const useWorkspace = (
       const { epoch } = current;
       const model = models.find(({ id }) => id === submitted.modelId) ?? models[0];
       if (!model) return;
-      const prompt = submitted.text.trim();
+      const prompt = again?.prompt ?? submitted.text.trim();
       if (prompt === '') {
         setNotice({ kind: 'empty_prompt' });
         return;
@@ -210,26 +251,29 @@ export const useWorkspace = (
       const isCurrent = (): boolean => activeTask.current === task;
       activeTask.current = task;
       setNotice(null);
-      setRun({ messageId: null, text: '' });
+      setRun(newRun(model.id));
       try {
-        const request: TaskRequest = {
-          clientRequestId: crypto.randomUUID(),
-          conversationId: current.conversations.at(-1)?.id ?? crypto.randomUUID(),
-          modelId: model.id,
-          mode: client.mode,
-          taskType: 'ask',
-          prompt,
-          attachmentIds: [],
-          memoryScope: 'none',
-          maxCharge: {
-            kind: 'simulated',
-            simulatedCredits: current.simulatedCreditBalance,
+        const { request, estimate, isAccepted } = await quoteTask(client, {
+          epoch,
+          accepted,
+          task: {
+            mode: client.mode,
+            prompt,
+            model,
+            options,
+            state: current,
+            uiLocale,
+            ...(again && { questionId: again.questionId }),
           },
-          maxOutputTokens: MAX_OUTPUT_TOKENS,
-          toolPolicy: { allowedCapabilities: [], requireApproval: true },
-          language: { uiLocale, responseLanguage: 'auto' },
-        };
-        const { estimateId } = await client.estimate({ request, epoch });
+        });
+        if (!isCurrent()) return;
+        onQuoted(estimate);
+        if (!isAccepted) {
+          const credits = simulatedAmount(estimate.worstCaseCharge);
+          setNotice({ kind: 'estimate_changed', credits });
+          return;
+        }
+        const { estimateId } = estimate;
         const job = await client.startRun({
           request,
           estimateId,
@@ -239,26 +283,28 @@ export const useWorkspace = (
         if (!isCurrent()) return;
         task.runId = job.id;
         // Text typed since the start has another edit ID and stays.
-        if (screen.current.draft.editId === submitted.editId) {
+        if (!again && screen.current.draft.editId === submitted.editId) {
           changeDraft({ ...screen.current.draft, text: '' });
         }
+        const conversationId = job.conversationId ?? null;
+        let live: ActiveRun = { ...newRun(model.id), runId: job.id, conversationId };
+        setRun(live);
+        if (conversationId) onAccepted(conversationId);
         // A stop pressed while the run was still being created applies now.
         if (task.stopRequested) cancelTask(task);
 
-        let text = '';
         let charged = 0;
         let outcome: Notice = { kind: 'error', code: 'unexpected' };
         for await (const event of client.subscribe(job.id)) {
           if (!isCurrent()) return;
-          if (event.kind === 'text.delta') {
-            text += event.payload.text;
-            setRun({ messageId: event.payload.messageId, text });
-          } else if (event.kind === 'usage.reported') {
+          live = applyRunEvent(live, event);
+          setRun(live);
+          if (event.kind === 'usage.reported') {
             charged = simulatedAmount(event.payload.usage.totalCharge);
           } else if (event.kind === 'run.completed') {
             outcome = { kind: 'completed', credits: charged };
           } else if (event.kind === 'run.cancelled') {
-            outcome = { kind: 'cancelled' };
+            outcome = { kind: 'cancelled', reason: event.payload.reason };
           } else if (event.kind === 'run.failed') {
             outcome = { kind: 'error', code: event.payload.error.code };
           }
@@ -288,6 +334,22 @@ export const useWorkspace = (
     cancelTask(activeTask.current);
   }, [cancelTask]);
 
+  const approval = run?.approval ?? null;
+  const decide = useCallback(
+    async (decision: 'approve' | 'deny'): Promise<void> => {
+      const runId = activeTask.current?.runId;
+      const epoch = screen.current?.state.epoch;
+      if (!runId || !approval) return;
+      try {
+        // The dialog closes when the service reports the decision.
+        await client.decideApproval({ runId, toolCallId: approval.toolCallId, decision });
+      } catch (error) {
+        noticeFor(epoch, errorNotice(error, 'unexpected'));
+      }
+    },
+    [client, approval, noticeFor],
+  );
+
   const download = useCallback(
     async (artifact: Artifact): Promise<void> => {
       const epoch = screen.current?.state.epoch;
@@ -315,5 +377,98 @@ export const useWorkspace = (
     }
   }, [client]);
 
-  return { state, draft, models, samples, run, notice, setDraft, start, stop, download, reset };
+  /** One change of the stored state, bound to the state on the screen. */
+  const change = useCallback(
+    async (action: (epoch: Uuid) => Promise<unknown>, done: SimpleNotice): Promise<boolean> => {
+      if (!screen.current || resetting.current) return false;
+      const { epoch } = screen.current.state;
+      setNotice(readError.current);
+      try {
+        await action(epoch);
+        if (screen.current.state.epoch === epoch) {
+          // If the change also ended a running task, that message says more.
+          setNotice((current) => (current?.kind === 'cancelled' ? current : { kind: done }));
+        }
+        return true;
+      } catch (error) {
+        noticeFor(epoch, errorNotice(error, 'storage'));
+        return false;
+      }
+    },
+    [noticeFor],
+  );
+
+  const deleteConversation = useCallback(
+    (id: Uuid) =>
+      change((epoch) => client.deleteConversation({ id, epoch }), 'conversation_deleted'),
+    [client, change],
+  );
+  const createProject = useCallback(
+    (id: Uuid, title: string) =>
+      change((epoch) => client.createProject({ id, title, epoch }), 'project_created'),
+    [client, change],
+  );
+  const deleteProject = useCallback(
+    (id: Uuid) => change((epoch) => client.deleteProject({ id, epoch }), 'project_deleted'),
+    [client, change],
+  );
+  const saveNote = useCallback(
+    (projectId: Uuid, text: string, consentLocale?: Locale) =>
+      change(async (epoch) => {
+        if (consentLocale) {
+          await client.setConsent({
+            purpose: 'project_memory',
+            granted: true,
+            consentVersion: CONSENT_VERSION,
+            displayedLocale: consentLocale,
+            epoch,
+          });
+        }
+        await client.saveNote({ id: crypto.randomUUID(), projectId, text, epoch });
+      }, 'note_saved'),
+    [client, change],
+  );
+  const declineNote = useCallback((): void => setNotice({ kind: 'note_declined' }), []);
+  const deleteNote = useCallback(
+    (id: Uuid) => change((epoch) => client.deleteNote({ id, epoch }), 'note_deleted'),
+    [client, change],
+  );
+  const withdrawConsent = useCallback(
+    (uiLocale: Locale) =>
+      change(
+        (epoch) =>
+          client.setConsent({
+            purpose: 'project_memory',
+            granted: false,
+            consentVersion: CONSENT_VERSION,
+            displayedLocale: uiLocale,
+            epoch,
+          }),
+        'consent_withdrawn',
+      ),
+    [client, change],
+  );
+
+  return {
+    state,
+    draft,
+    models,
+    samples,
+    run,
+    notice,
+    clearNotice,
+    setDraft,
+    start,
+    stop,
+    decide,
+    download,
+    reset,
+    deleteConversation,
+    createProject,
+    deleteProject,
+    saveNote,
+    declineNote,
+    deleteNote,
+    withdrawConsent,
+  };
 };

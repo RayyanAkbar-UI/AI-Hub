@@ -1,0 +1,166 @@
+import type {
+  Artifact,
+  Citation,
+  CouncilStage,
+  LocalState,
+  Message,
+  RunEvent,
+  Uuid,
+} from '@ai-hub/contracts';
+
+/** One answer that is being written. Compare and council runs have several. */
+export interface LiveAnswer {
+  readonly messageId: Uuid;
+  readonly modelId: string;
+  readonly stage: CouncilStage | null;
+  readonly text: string;
+  readonly status: 'running' | 'completed' | 'failed';
+}
+
+export type LiveStep =
+  | {
+      readonly kind: 'progress';
+      readonly stage: string;
+      readonly completed: number | null;
+      readonly total: number | null;
+    }
+  | { readonly kind: 'decision'; readonly outcome: 'approved' | 'denied' | 'expired' };
+
+export type PendingApproval = Extract<RunEvent, { kind: 'tool.approval_required' }>['payload'];
+
+/** What the screen shows of a run until its answer is stored. */
+export interface ActiveRun {
+  /** Null until the service has accepted the task. */
+  readonly runId: Uuid | null;
+  readonly conversationId: Uuid | null;
+  readonly modelId: string;
+  readonly lastSeq: number;
+  readonly answers: readonly LiveAnswer[];
+  readonly steps: readonly LiveStep[];
+  readonly artifacts: readonly Artifact[];
+  readonly citations: readonly Citation[];
+  readonly approval: PendingApproval | null;
+}
+
+export const newRun = (modelId: string): ActiveRun => ({
+  runId: null,
+  conversationId: null,
+  modelId,
+  lastSeq: 0,
+  answers: [],
+  steps: [],
+  artifacts: [],
+  citations: [],
+  approval: null,
+});
+
+const withAnswer = (
+  run: ActiveRun,
+  messageId: Uuid,
+  change: Partial<LiveAnswer>,
+): readonly LiveAnswer[] => {
+  const known = run.answers.some((answer) => answer.messageId === messageId);
+  const answers: readonly LiveAnswer[] = known
+    ? run.answers
+    : [
+        ...run.answers,
+        { messageId, modelId: run.modelId, stage: null, text: '', status: 'running' },
+      ];
+  return answers.map((answer) =>
+    answer.messageId === messageId ? { ...answer, ...change } : answer,
+  );
+};
+
+/** Pure. An event that was already applied, or that belongs to another run, changes nothing. */
+export const applyRunEvent = (run: ActiveRun, event: RunEvent): ActiveRun => {
+  if (event.runId !== run.runId || event.seq <= run.lastSeq) return run;
+  const next: ActiveRun = { ...run, lastSeq: event.seq };
+  switch (event.kind) {
+    case 'text.delta': {
+      const { messageId, text } = event.payload;
+      const earlier = run.answers.find((answer) => answer.messageId === messageId)?.text ?? '';
+      return { ...next, answers: withAnswer(run, messageId, { text: earlier + text }) };
+    }
+    case 'answer.started': {
+      const { messageId, modelId, stage } = event.payload;
+      return { ...next, answers: withAnswer(run, messageId, { modelId, stage }) };
+    }
+    case 'answer.completed':
+      return {
+        ...next,
+        answers: withAnswer(run, event.payload.messageId, { status: 'completed' }),
+      };
+    case 'answer.failed':
+      return { ...next, answers: withAnswer(run, event.payload.messageId, { status: 'failed' }) };
+    case 'tool.progress': {
+      const { stage, completedSteps, totalSteps } = event.payload;
+      const step: LiveStep = {
+        kind: 'progress',
+        stage,
+        completed: completedSteps,
+        total: totalSteps,
+      };
+      const last = run.steps.at(-1);
+      // More progress in the same stage updates its line.
+      const earlier =
+        last?.kind === 'progress' && last.stage === stage ? run.steps.slice(0, -1) : run.steps;
+      return { ...next, steps: [...earlier, step] };
+    }
+    case 'tool.approval_required':
+      return { ...next, approval: event.payload };
+    case 'tool.decided':
+      return {
+        ...next,
+        approval: run.approval?.toolCallId === event.payload.toolCallId ? null : run.approval,
+        steps: [...run.steps, { kind: 'decision', outcome: event.payload.outcome }],
+      };
+    case 'artifact.ready':
+      return { ...next, artifacts: [...run.artifacts, event.payload.artifact] };
+    case 'citation.added':
+      return { ...next, citations: [...run.citations, event.payload.citation] };
+    case 'run.completed':
+    case 'run.failed':
+    case 'run.cancelled':
+      return { ...next, approval: null };
+    case 'run.started':
+    case 'tool.requested':
+    case 'usage.reported':
+      return next;
+  }
+};
+
+/**
+ * The part of a run that this conversation may show. Its conversation must still be stored, so
+ * late or repeated events never bring a deleted one back. A stored answer replaces the live one.
+ */
+export const visibleRun = (
+  run: ActiveRun | null,
+  state: LocalState,
+  conversationId: Uuid | null,
+): ActiveRun | null => {
+  if (!run || conversationId === null || run.conversationId !== conversationId) return null;
+  if (!state.conversations.some(({ id }) => id === conversationId)) return null;
+  const stored = new Set(state.messages.map(({ id }) => id));
+  return { ...run, answers: run.answers.filter(({ messageId }) => !stored.has(messageId)) };
+};
+
+export const textOf = ({ contentParts }: Message): string =>
+  contentParts.map((part) => (part.type === 'text' ? part.text : '')).join('');
+
+/** The answers of one comparison stand side by side. Every other message stands alone. */
+export const groupMessages = (messages: readonly Message[]): readonly (readonly Message[])[] => {
+  const groups: Message[][] = [];
+  for (const message of messages) {
+    const group = groups.at(-1);
+    const previous = group?.at(-1);
+    const belongs =
+      message.role === 'assistant' &&
+      message.runId !== undefined &&
+      message.runId === previous?.runId &&
+      message.stage === undefined &&
+      previous.stage === undefined;
+    if (group && belongs) group.push(message);
+    else groups.push([message]);
+  }
+  return groups;
+};

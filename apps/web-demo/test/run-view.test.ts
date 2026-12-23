@@ -1,0 +1,205 @@
+import {
+  simulatedCredits,
+  type LocalState,
+  type Message,
+  type RunEvent,
+  type Uuid,
+} from '@ai-hub/contracts';
+import { describe, expect, it } from 'vitest';
+import {
+  applyRunEvent,
+  groupMessages,
+  newRun,
+  visibleRun,
+  type ActiveRun,
+} from '../src/run-view.ts';
+
+const uuid = (n: number): Uuid => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const RUN = uuid(1);
+const CONVERSATION = uuid(2);
+const at = '2026-12-23T04:00:00.000Z';
+
+type Body = {
+  [K in RunEvent['kind']]: Pick<Extract<RunEvent, { kind: K }>, 'kind' | 'payload'>;
+}[RunEvent['kind']];
+const events = (...bodies: Body[]): RunEvent[] =>
+  bodies.map((body, index) => ({ ...body, runId: RUN, seq: index + 1, timestamp: at }));
+const start: ActiveRun = { ...newRun('mock-model-a'), runId: RUN, conversationId: CONVERSATION };
+const play = (...bodies: Body[]): ActiveRun => events(...bodies).reduce(applyRunEvent, start);
+
+const message = (n: number, change: Partial<Message> = {}): Message => ({
+  id: uuid(n),
+  conversationId: CONVERSATION,
+  role: 'assistant',
+  contentParts: [{ type: 'text', text: `Teks ${n}` }],
+  createdAt: at,
+  parentId: null,
+  modelId: 'mock-model-a',
+  mode: 'mock',
+  ...change,
+});
+const stateWith = (conversations: Uuid[], messages: Message[] = []): LocalState => ({
+  schemaVersion: 2,
+  epoch: uuid(9),
+  origin: 'new',
+  projects: [],
+  conversations: conversations.map((id) => ({
+    id,
+    projectId: null,
+    title: 'Judul',
+    mode: 'mock',
+    createdAt: at,
+    updatedAt: at,
+  })),
+  messages,
+  notes: [],
+  citations: [],
+  consents: [],
+  draft: { text: '', taskType: 'ask', modelId: null, editId: uuid(8) },
+  simulatedCreditBalance: simulatedCredits(1_000),
+});
+
+describe('applyRunEvent', () => {
+  it('joins text by answer and keeps a failed one next to the others', () => {
+    const run = play(
+      {
+        kind: 'answer.started',
+        payload: { messageId: uuid(11), modelId: 'mock-model-a', stage: null },
+      },
+      {
+        kind: 'answer.started',
+        payload: { messageId: uuid(12), modelId: 'mock-model-b', stage: null },
+      },
+      { kind: 'text.delta', payload: { messageId: uuid(12), text: 'Halo' } },
+      { kind: 'text.delta', payload: { messageId: uuid(11), text: 'Sa' } },
+      { kind: 'text.delta', payload: { messageId: uuid(11), text: 'tu' } },
+      {
+        kind: 'answer.failed',
+        payload: {
+          messageId: uuid(12),
+          error: {
+            code: 'PROVIDER_TIMEOUT',
+            humanMessage: 'x',
+            requestId: uuid(3),
+            retryable: true,
+            details: {},
+          },
+        },
+      },
+    );
+    expect(
+      run.answers.map(({ modelId, text, status }) => [modelId, text, status] as const),
+    ).toEqual([
+      ['mock-model-a', 'Satu', 'running'],
+      ['mock-model-b', 'Halo', 'failed'],
+    ]);
+  });
+
+  it('applies a replayed event once and ignores another run', () => {
+    const [first, second] = events(
+      { kind: 'text.delta', payload: { messageId: uuid(11), text: 'a' } },
+      { kind: 'text.delta', payload: { messageId: uuid(11), text: 'b' } },
+    ) as [RunEvent, RunEvent];
+    const played = [first, second, first, second, { ...second, runId: uuid(77), seq: 3 }];
+    expect(played.reduce(applyRunEvent, start).answers[0]?.text).toBe('ab');
+  });
+
+  it('updates a stage in place and records the decision', () => {
+    const progress = (stage: string, completedSteps: number | null): Body => ({
+      kind: 'tool.progress',
+      payload: {
+        toolCallId: uuid(5),
+        stage,
+        completedSteps,
+        totalSteps: completedSteps === null ? null : 4,
+      },
+    });
+    const approval: Body = {
+      kind: 'tool.approval_required',
+      payload: {
+        toolCallId: uuid(5),
+        action: 'Submit',
+        destination: null,
+        worstCaseCharge: null,
+        expiresAt: at,
+      },
+    };
+    expect(play(progress('opening_page', null), approval).approval?.toolCallId).toBe(uuid(5));
+    const run = play(
+      progress('opening_page', null),
+      progress('reading_page', 1),
+      progress('reading_page', 2),
+      approval,
+      { kind: 'tool.decided', payload: { toolCallId: uuid(5), outcome: 'denied' } },
+    );
+    expect(run.approval).toBeNull();
+    expect(run.steps).toEqual([
+      { kind: 'progress', stage: 'opening_page', completed: null, total: null },
+      { kind: 'progress', stage: 'reading_page', completed: 2, total: 4 },
+      { kind: 'decision', outcome: 'denied' },
+    ]);
+  });
+
+  it('asks for no approval once the run has ended', () => {
+    const run = play(
+      {
+        kind: 'tool.approval_required',
+        payload: {
+          toolCallId: uuid(5),
+          action: 'Submit',
+          destination: null,
+          worstCaseCharge: null,
+          expiresAt: at,
+        },
+      },
+      { kind: 'run.cancelled', payload: { reason: 'user' } },
+    );
+    expect(run.approval).toBeNull();
+  });
+});
+
+describe('visibleRun', () => {
+  const run = play({ kind: 'text.delta', payload: { messageId: uuid(11), text: 'Rahasia' } });
+
+  it('shows a run only in its own conversation, and a stored answer only once', () => {
+    const state = stateWith([CONVERSATION, uuid(4)]);
+    expect(visibleRun(run, state, CONVERSATION)?.answers).toHaveLength(1);
+    expect(visibleRun(run, state, uuid(4))).toBeNull();
+    expect(visibleRun(run, state, null)).toBeNull();
+    const stored = stateWith([CONVERSATION], [message(11)]);
+    expect(visibleRun(run, stored, CONVERSATION)?.answers).toEqual([]);
+  });
+
+  it('never brings a deleted conversation back, whatever events still arrive', () => {
+    const deleted = stateWith([]);
+    const late = events(
+      { kind: 'run.started', payload: { modelId: 'mock-model-a', mode: 'mock' } },
+      { kind: 'text.delta', payload: { messageId: uuid(11), text: ' lagi' } },
+      { kind: 'text.delta', payload: { messageId: uuid(12), text: 'baru' } },
+      { kind: 'run.cancelled', payload: { reason: 'deleted' } },
+    );
+    let current = run;
+    for (const event of [...late, ...late]) {
+      current = applyRunEvent(current, event);
+      expect(visibleRun(current, deleted, CONVERSATION)).toBeNull();
+    }
+  });
+});
+
+describe('groupMessages', () => {
+  it('puts only the answers of one comparison side by side', () => {
+    const groups = groupMessages([
+      message(1, { role: 'user', modelId: null }),
+      message(2, { runId: uuid(21) }),
+      message(3, { runId: uuid(21) }),
+      // Answered again, so another run.
+      message(4, { runId: uuid(22) }),
+      message(5, { runId: uuid(23), stage: 'draft' }),
+      message(6, { runId: uuid(23), stage: 'critique' }),
+      // Stored before answers had a run ID.
+      message(7),
+      message(8),
+    ]);
+    expect(groups.map((group) => group.length)).toEqual([1, 2, 1, 1, 1, 1, 1]);
+  });
+});

@@ -1,10 +1,10 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import { deleteData, expect, openApp, runTask, startTask, status, test } from './support.ts';
 import {
-  allMessages,
   credits,
   expectDefaults,
   expectEmpty,
+  expectStoredConversations,
   openWithHeldRuns,
   prompt,
   readDatabase,
@@ -29,7 +29,7 @@ test('three tabs that run at the same time keep every message and charge', async
   await Promise.all(tabs.map((tab, index) => startTask(tab, `Tugas ${index}`)));
   for (const tab of tabs) await expect(status(tab)).toHaveText(COMPLETED);
   for (const tab of tabs) {
-    await expect(allMessages(tab)).toHaveCount(6);
+    await expectStoredConversations(tab);
     await expect(credits(tab)).toHaveText('985 kredit demo');
   }
   const { state } = await readDatabase(tabs[0] as Page);
@@ -306,11 +306,12 @@ for (const signal of ['on', 'off'] as const) {
       );
       expect(stored.simulatedCreditBalance).toBe(1_000 - 5 * answers.length);
 
-      const texts = stored.messages.map(({ contentParts }) => contentParts[0]?.text ?? '');
       for (const tab of tabs) {
+        // With the signal, every tab is up to date before the reload as well.
+        if (signal === 'on') await expectStoredConversations(tab);
         await tab.reload();
         await expect(prompt(tab)).toBeVisible();
-        await expect(allMessages(tab)).toHaveText(texts);
+        await expectStoredConversations(tab);
       }
     });
   }
