@@ -1,4 +1,4 @@
-import type { Artifact } from '@ai-hub/contracts';
+import type { Artifact, Uuid } from '@ai-hub/contracts';
 import { Download, Eye, EyeOff } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toDataUrl, useFiles } from './files.ts';
@@ -12,6 +12,10 @@ type Content =
 const isPreviewable = ({ mime, previewArtifactId }: Artifact): boolean =>
   previewArtifactId !== undefined || /^(?:image|video|audio|text)\//.test(mime);
 
+/** A video or a sound plays itself. Its preview is only a still picture. */
+const shownFile = ({ id, mime, previewArtifactId }: Artifact): Uuid =>
+  /^(?:video|audio)\//.test(mime) ? id : (previewArtifactId ?? id);
+
 const Preview = ({ artifact }: { readonly artifact: Artifact }) => {
   const { t } = usePreferences();
   const { read } = useFiles();
@@ -20,7 +24,7 @@ const Preview = ({ artifact }: { readonly artifact: Artifact }) => {
   useEffect(() => {
     let ignore = false;
     const load = async (): Promise<Content> => {
-      const { artifact: file, bytes } = await read(artifact.previewArtifactId ?? artifact.id);
+      const { artifact: file, bytes } = await read(shownFile(artifact));
       const [type] = file.mime.split('/');
       if (type === 'text') return { kind: 'text', text: new TextDecoder().decode(bytes) };
       if (type !== 'image' && type !== 'video' && type !== 'audio') return { kind: 'failed' };

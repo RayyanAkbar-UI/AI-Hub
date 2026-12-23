@@ -170,7 +170,7 @@ export const en = {
   'history.deleteConfirm': 'Delete conversation',
   'history.deleted': 'Conversation deleted.',
   'citation.title': 'Sample sources',
-  'citation.note': 'These sources are samples and do not lead to real pages.',
+  'citation.note': 'These are sample sources. Their addresses do not exist on the internet.',
   'tool.succeeded': 'Simulated action completed',
   'tool.failed': 'Simulated action failed',
   'tool.denied': 'Action not carried out',

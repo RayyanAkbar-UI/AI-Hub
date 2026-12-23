@@ -170,7 +170,7 @@ export const id = {
   'history.deleteConfirm': 'Hapus percakapan',
   'history.deleted': 'Percakapan telah dihapus.',
   'citation.title': 'Sumber contoh',
-  'citation.note': 'Sumber ini adalah contoh dan tidak mengarah ke halaman nyata.',
+  'citation.note': 'Ini adalah sumber contoh. Alamatnya tidak ada di internet.',
   'tool.succeeded': 'Tindakan simulasi selesai',
   'tool.failed': 'Tindakan simulasi gagal',
   'tool.denied': 'Tindakan tidak dilakukan',
