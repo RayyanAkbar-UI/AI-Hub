@@ -10,6 +10,7 @@ import {
   blockNetwork,
   canReachInternet,
   close,
+  closeMainWindow,
   downloads,
   evidence,
   install,
@@ -192,6 +193,9 @@ test('shows the license texts in a second window', async () => {
   await page.waitForTimeout(1_000);
   expect(context.pages()).toHaveLength(2);
   expect(page.url()).toContain('#settings');
+  // Closing the main window closes this one too, and with it the app.
+  closeMainWindow(en('app.documentTitle'));
+  await until('the app has ended', () => runningCount() === 0);
   await close(app);
 });
 

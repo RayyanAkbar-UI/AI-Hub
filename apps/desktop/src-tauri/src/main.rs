@@ -3,7 +3,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use tauri::{
-    AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder, webview::NewWindowResponse,
+    AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+    webview::NewWindowResponse,
 };
 
 const NOTICES: &str = "third-party-notices.txt";
@@ -59,6 +60,15 @@ fn main() {
                 })
                 .build()?;
             Ok(())
+        })
+        // The license window alone would keep the app running without its main window.
+        .on_window_event(|window, event| {
+            if window.label() == "main"
+                && matches!(event, WindowEvent::Destroyed)
+                && let Some(notices) = window.app_handle().get_webview_window("notices")
+            {
+                let _ = notices.close();
+            }
         })
         .run(tauri::generate_context!())
         .expect("AI Hub could not start");

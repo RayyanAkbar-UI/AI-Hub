@@ -124,8 +124,11 @@ export const startAgain = async ({ context, page }: App): Promise<Page> => {
 /** Closes the windows as a person would. */
 export const close = async ({ browser }: App): Promise<void> => {
   await browser.close();
-  spawnSync('taskkill', ['/IM', 'ai-hub-demo.exe']);
-  await until('the app has closed', () => runningCount() === 0);
+  await until('the app has closed', () => {
+    // Asks one window of each program to close, so a second window needs a second time.
+    spawnSync('taskkill', ['/IM', 'ai-hub-demo.exe']);
+    return runningCount() === 0;
+  });
   // The WebView2 processes write the last data and end shortly after the window.
   await until(
     'WebView2 has closed',
@@ -134,6 +137,18 @@ export const close = async ({ browser }: App): Promise<void> => {
         `@(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -like '*aihub.desktop.demo*' }).Count`,
       ) === '0',
   );
+};
+
+/** Sends the close message of the title bar button to the window with this title. */
+export const closeMainWindow = (title: string): void => {
+  powershell(`
+    $name = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(title).toString('base64')}'))
+    Add-Type -Namespace Win -Name Api -MemberDefinition '
+      [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string type, string title);
+      [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr a, IntPtr b);'
+    $window = [Win.Api]::FindWindow([NullString]::Value, $name)
+    if ($window -eq [IntPtr]::Zero) { throw 'No window' }
+    [void][Win.Api]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)`);
 };
 
 /** Types keys into the app's window, as the keyboard would. */
