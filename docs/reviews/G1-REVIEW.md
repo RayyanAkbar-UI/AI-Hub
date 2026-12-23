@@ -1,7 +1,7 @@
 # Phase review: G1
 
 - **Phase:** P1, clickable demo. Checked on 2026-12-23 and 2026-12-24 (WIB) by P1-05, a thread that wrote none of the Phase 1 product code.
-- **Checked commit:** `74b662211c36d6b4985544e174b41569a1b4dd21` on `phase/p1`. The pull request of this document changes one test, records and this review, and no product code.
+- **Checked commit:** `74b662211c36d6b4985544e174b41569a1b4dd21` on `phase/p1`. The pull request of this document corrects one test, adds seven tests in two test files, and changes records and this review. It changes no product code.
 - **Approved baseline:** `cf7a8e3f1f29c9e8e0706c00c42a09b0901befa0` (G0 closure)
 - **Founder approval for this phase:** the G0 decision of 2026-12-23, item 8, in [G0-ACCEPTANCE.md](G0-ACCEPTANCE.md)
 - **Gate recommendation:** **CONDITIONAL**. Every criterion that was tested in the web demo passes. The installer is excluded until its test on Windows 11 is done.
@@ -44,13 +44,14 @@ Since the baseline, 196 files changed. The pull requests describe the implementa
 | Installer hash and support note | Hashes below, unsigned, see [INSTALL.md](../../apps/desktop/INSTALL.md) | PASS |
 | Firefox, Safari, screen readers, independent Indonesian proofread | None available | NOT RUN |
 
-The installer cannot be reproduced byte for byte, so each build has its own hash. All three are unsigned and contain the same product code:
+The installer cannot be reproduced byte for byte, so each build has its own hash. All are unsigned and contain the same product code. Later commits of this pull request are built too, and the log of their Windows run records the hash:
 
 | Built from | Size in bytes | SHA-256 | Used for |
 | --- | --- | --- | --- |
 | `1f0c0a6`, the head of PR 14, with the same files as `74b6622` | 2,627,077 | `c7953393cbfeee21d82f9eb06e1946ba10e22ad3c8334a4653a2d150570b7280` | Unpacked and searched here, and meant for the laptop |
 | `74b6622`, the checked commit | 2,627,079 | `feba1540512cdcc4b6649c1d665348d643681b69a767754f0e244ed0c9ad3035` | 13 steps on Windows Server only |
 | `f41c68a`, the first version of this pull request | 2,627,082 | `db863ff42b7b46dee1d43cfe679017f17907ee76255930b42c2fd5da45775eb4` | 13 steps on Windows Server only |
+| `58b4357`, the second version of this pull request | 2,627,084 | `e5c814567e9962c679a3236781db0b613e199b419bfb40f4915add8dbdd482e0` | 13 steps on Windows Server only |
 
 Screenshots of both walks: [Bahasa Indonesia](g1/g1-journeys-id.webp) and [English](g1/g1-journeys-en.webp). They show the full page, so the status line that stays on the screen while scrolling can cover some text in the picture.
 
@@ -90,7 +91,7 @@ Recommendations only. Rayyan closes a finding. "In CI" can be repeated by anyone
 
 The test sometimes failed because it read the stored data while a tab was still working. It waited for a button that is always there. The question was whether that hid a fault in the demo.
 
-- **No product fault found.** In 18 runs on a CPU slowed 6 times, the old wait read too early once, and at that moment a tab showed "Simulasi sedang berjalan…". After every tab showed that it had finished, no further write was seen in 18 of 18 runs.
+- **No wrong message or credit was found in the runs observed.** In 18 runs on a CPU slowed 6 times, the old wait read too early once, and at that moment a tab showed "Simulasi sedang berjalan…". After every tab showed that it had finished, no further write was seen in 18 of 18 runs.
 - **Second fault in the test:** its "stop" steps never pressed the stop button. Tasks were still stopped, because a "start" step presses the same button while a task runs. The "stop" steps now work as well.
 - **Change:** the test waits until every tab shows its start button and has stored every edit, all at the same moment. It then counts the writes that each tab commits in the next half second, and expects none. No other check was changed or removed.
 - **What the stricter check found:** its first version failed in 4 of 60 slowed runs, always after a deletion as the last step. In 12 more runs examined, a late write happened in 6, and it was the deletion itself each time. The demo shows nothing while a deletion waits for storage, which is QA-11 again. No message or credit was wrong. The test now remembers its own deletions until they are stored.
@@ -154,7 +155,7 @@ For QA-12, these places also start a task right after opening a page without wai
 - **Cost:** Rp0. No provider was called and no paid service used. GitHub's machines are free for a public repository. Claude plan usage is not measured here.
 - **Decision records:** ADR-009, ADR-010 and ADR-011 are accepted.
 - **Private evidence:** complete output, all single screenshots and the downloaded files are in the project's private folder.
-- **Independent review:** ChatGPT reviewed each Phase 1 pull request. On the first version of this packet (`f41c68a`) it gave two verdicts, "pending evidence" and "conditional pass". This version answers both. Its review of this version is pending.
+- **Independent review:** ChatGPT reviewed each Phase 1 pull request. On each of the first two versions of this packet (`f41c68a` and `58b4357`) it gave two verdicts, "pending evidence" and "conditional pass". The evidence still missing is the Windows 11 test and the fix of QA-11. This version corrects records only.
 
 ## Recommended next steps
 
