@@ -1,6 +1,5 @@
 import {
   AiHubError,
-  ArtifactSchema,
   DraftSchema,
   idempotencyPayload,
   isTerminalEvent,
@@ -9,35 +8,52 @@ import {
   LocalStateSchema,
   NoteSchema,
   ProjectSchema,
+  simulatedCredits,
   StoredConsentSchema,
   subtractSimulatedCredits,
   TaskRequestSchema,
   type AiHubClient,
-  type Artifact,
-  type Charge,
   type ErrorCode,
   type Estimate,
   type Job,
   type JobStatus,
+  type Locale,
   type LocalState,
   type Message,
   type RunEvent,
+  type SimulatedCredits,
   type StartRunInput,
   type StateListener,
   type TaskRequest,
   type Uuid,
 } from '@ai-hub/contracts';
+import {
+  findSample,
+  loadSampleBytes,
+  MOCK_PRICE_VERSION,
+  mockModels,
+  sampleArtifacts,
+  sampleFileFor,
+  toolSummary,
+  type ApprovalOutcome,
+} from '@ai-hub/fixtures';
 import { resolveResponseLanguage } from '@ai-hub/i18n';
 import {
-  INITIAL_SIMULATED_CREDITS,
-  MOCK_PRICE_VERSION,
-  MOCK_RUN_COST,
-  mockAnswer,
-  mockModels,
-  SAMPLE_ARTIFACT,
-} from './fixtures.ts';
+  createTaskRecord,
+  estimateTask,
+  planTask,
+  runTask,
+  simulatedCharge,
+  type EventBody,
+  type RecordedAnswer,
+  type TaskPlan,
+  type TaskRecord,
+} from '@ai-hub/orchestrator';
+import { createMockProvider, type MockProviderOptions } from '@ai-hub/providers';
 import { NewerDatabaseError, type StateStore } from './state-store.ts';
 import type { TabSignal } from './tab-signal.ts';
+
+export const INITIAL_SIMULATED_CREDITS = simulatedCredits(1_000);
 
 const ESTIMATE_TTL_MS = 5 * 60_000;
 
@@ -49,7 +65,15 @@ export interface MockClientOptions {
   readonly newId?: () => Uuid;
   /** Pause before each text chunk. Tests pass a function they control. */
   readonly pause?: (signal: AbortSignal) => Promise<void>;
+  /** Resolves after a time limit, or early if the signal is aborted. */
+  readonly wait?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
+  /** Makes a simulated model fail, for tests. */
+  readonly scenario?: MockProviderOptions['scenario'];
+  readonly seed?: number;
 }
+
+const isSynthesis = ({ stage, ending }: RecordedAnswer): boolean =>
+  stage === 'synthesis' && !ending;
 
 const textOf = ({ contentParts }: Message): string =>
   contentParts.map((part) => (part.type === 'text' ? part.text : '')).join('');
@@ -74,10 +98,6 @@ const withoutConversations = (
   };
 };
 
-type EventBody = {
-  [K in RunEvent['kind']]: Pick<Extract<RunEvent, { kind: K }>, 'kind' | 'payload'>;
-}[RunEvent['kind']];
-
 /** Created on the first use of a clientRequestId and kept for every retry. */
 interface Start {
   readonly epoch: Uuid;
@@ -85,29 +105,45 @@ interface Start {
   readonly runId: Uuid;
   /** The user message, new or already stored. */
   readonly questionId: Uuid;
-  readonly answerId: Uuid;
+  /** One for each planned answer. */
+  readonly answerIds: readonly Uuid[];
   /** A write of the question was tried. If it failed, it may still have been stored. */
   isTried: boolean;
   /** Shared by calls that arrive while the first one is still being stored. */
   pending: Promise<Job> | undefined;
 }
 
+interface Approval {
+  readonly toolCallId: Uuid;
+  readonly expiresAt: string;
+  outcome: ApprovalOutcome | undefined;
+  readonly decided: PromiseWithResolvers<ApprovalOutcome>;
+}
+
 interface Run {
   job: Job;
-  /** What has been streamed so far. */
-  text: string;
+  readonly plan: TaskPlan;
+  /** What has been sent so far, in the form in which it is stored. */
+  readonly record: TaskRecord;
+  approval: Approval | undefined;
   readonly start: Start;
   readonly conversationId: Uuid;
   readonly request: TaskRequest;
+  /** The language of the results. */
+  readonly locale: Locale;
   readonly events: RunEvent[];
   readonly abort: AbortController;
   /** Resolved and replaced whenever an event is added. */
   changed: PromiseWithResolvers<void>;
 }
 
-const defaultPause = (signal: AbortSignal): Promise<void> =>
+const defaultWait = (milliseconds: number, signal: AbortSignal): Promise<void> =>
   new Promise((resolve) => {
-    const timer = setTimeout(resolve, 120);
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(resolve, milliseconds);
     signal.addEventListener(
       'abort',
       () => {
@@ -119,8 +155,8 @@ const defaultPause = (signal: AbortSignal): Promise<void> =>
   });
 
 /**
- * In-process demo service. It returns fixed text, opens no connections and has no
- * code path to a provider.
+ * In-process demo service. It returns prepared results, opens no connections and has no
+ * code path to a real provider.
  *
  * Several tabs may each have a client on the same store. ADR-009 describes the rules: every
  * write is one transaction that first compares the stored epoch, and the order of the commits
@@ -130,7 +166,18 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
   const { signal: tabs } = options;
   const now = options.now ?? (() => new Date());
   const newId = options.newId ?? (() => crypto.randomUUID());
-  const pause = options.pause ?? defaultPause;
+  const wait = options.wait ?? defaultWait;
+  const pause = options.pause ?? ((signal: AbortSignal) => wait(120, signal));
+  const provider = createMockProvider({
+    now,
+    newId,
+    pause,
+    seed: options.seed,
+    scenario: (request, stage) =>
+      request.demoSample === 'insufficient_credits'
+        ? 'quota_exceeded'
+        : (options.scenario?.(request, stage) ?? 'normal'),
+  });
 
   const estimates = new Map<Uuid, { readonly estimate: Estimate; readonly payload: string }>();
   /** By epoch and clientRequestId, so work from an old epoch never meets newer work. */
@@ -139,7 +186,6 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
   const listeners = new Set<StateListener>();
 
   const timestamp = (): string => now().toISOString();
-  const charge: Charge = { kind: 'simulated', simulatedCredits: MOCK_RUN_COST };
 
   const fail = (code: ErrorCode, humanMessage: string, retryable = false): AiHubError =>
     new AiHubError({ code, humanMessage, requestId: newId(), retryable, details: {} });
@@ -307,10 +353,21 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
     if (!parsed.success) throw fail('INVALID_INPUT', 'The task request is not valid');
     const request = parsed.data;
     if (request.mode !== 'mock') throw fail('MODE_DISABLED', 'Only mock mode exists here');
-    if (request.taskType !== 'ask' || !mockModels.some((model) => model.id === request.modelId)) {
-      throw fail('CAPABILITY_UNAVAILABLE', 'The mock service does not support this task or model');
+    for (const id of [request.modelId, ...(request.additionalModelIds ?? [])]) {
+      const model = mockModels.find((item) => item.id === id);
+      if (!model) throw fail('CAPABILITY_UNAVAILABLE', 'The mock service has no such model');
+      if (request.maxOutputTokens > model.maxOutputTokens) {
+        throw fail('INVALID_INPUT', 'The output limit is above the limit of the model');
+      }
     }
-    if (request.attachmentIds.some((id) => id !== SAMPLE_ARTIFACT.id)) {
+    if (request.taskType === 'compare' && !request.additionalModelIds) {
+      throw fail('INVALID_INPUT', 'A comparison needs at least two models');
+    }
+    const { flow } = planTask(request);
+    if (flow && !request.toolPolicy.allowedCapabilities.includes(flow.capability)) {
+      throw fail('CAPABILITY_UNAVAILABLE', `The request does not allow ${flow.capability}`);
+    }
+    if (request.attachmentIds.some((id) => !sampleArtifacts.some((file) => file.id === id))) {
       throw fail('INVALID_INPUT', 'Only sample files can be attached');
     }
     return request;
@@ -358,12 +415,13 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
     { epoch, simulatedCreditBalance }: LocalState,
   ): void => {
     const accepted = request.maxCharge;
-    const reserved =
-      MOCK_RUN_COST *
-      [...runs.values()].filter((run) => run.start.epoch === epoch && !isFinished(run)).length;
+    const { credits } = planTask(request);
+    const reserved = [...runs.values()]
+      .filter((run) => run.start.epoch === epoch && !isFinished(run))
+      .reduce((sum, run) => sum + run.plan.credits, 0);
     if (
-      simulatedCreditBalance - reserved < MOCK_RUN_COST ||
-      (accepted.kind === 'simulated' && accepted.simulatedCredits < MOCK_RUN_COST)
+      simulatedCreditBalance - reserved < credits ||
+      (accepted.kind === 'simulated' && accepted.simulatedCredits < credits)
     ) {
       throw fail('QUOTA_EXCEEDED', 'Not enough simulated credits');
     }
@@ -428,40 +486,53 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
     };
   };
 
+  const hasAnswer = (state: LocalState, run: Run): boolean =>
+    state.messages.some(({ runId }) => runId === run.start.runId);
+
   /**
-   * Directly after its question and the earlier answers to it, even if another tab added
-   * messages in between.
+   * Stores all answers of a run, with their sources. They go directly after the question and
+   * the earlier answers to it, even if another tab added messages in between. Changes nothing
+   * if there is nothing to store, if they are stored already, or if the question is gone.
    */
-  const withAnswer = (state: LocalState, run: Run, ending?: Message['ending']): LocalState => {
-    const { questionId, answerId, runId } = run.start;
+  const withAnswers = (state: LocalState, run: Run): LocalState => {
+    const { questionId, runId } = run.start;
+    const answers = run.record.answers();
+    if (answers.length === 0 || hasAnswer(state, run) || !isAsked(run, state)) return state;
     const last = state.messages.findLastIndex(
       ({ id, role, parentId }) =>
         id === questionId || (role === 'assistant' && parentId === questionId),
     );
+    const createdAt = timestamp();
+    const messages = answers.map(({ id, modelId, stage, contentParts, ending }): Message => ({
+      id,
+      conversationId: run.conversationId,
+      role: 'assistant',
+      contentParts: [...contentParts],
+      createdAt,
+      parentId: questionId,
+      modelId,
+      mode: 'mock',
+      runId,
+      ...(stage && { stage }),
+      ...(ending && { ending }),
+    }));
+    // The same sample source can belong to several answers.
+    const added = run.record
+      .citations()
+      .filter(({ id }) => !state.citations.some((citation) => citation.id === id));
     return {
       ...state,
-      messages: state.messages.toSpliced(last + 1, 0, {
-        id: answerId,
-        conversationId: run.conversationId,
-        role: 'assistant',
-        contentParts: [{ type: 'text', text: run.text }],
-        createdAt: timestamp(),
-        parentId: questionId,
-        modelId: run.request.modelId,
-        mode: 'mock',
-        runId,
-        ...(ending && { ending }),
-      }),
+      messages: state.messages.toSpliced(last + 1, 0, ...messages),
+      citations: [...state.citations, ...added],
     };
   };
 
-  const hasAnswer = (state: LocalState, run: Run): boolean =>
-    state.messages.some(({ id }) => id === run.start.answerId);
-
-  /** The charge and the answer are one write. If a stop was stored first, nothing changes. */
+  /** The charge and all answers are one write. If a stop was stored first, nothing changes. */
   const complete = (run: Run): Promise<void> =>
     enqueue(async () => {
       if (isFinished(run)) return;
+      run.record.finish('completed');
+      const credits: SimulatedCredits = run.record.credits();
       let isTried = false;
       const write = (): Promise<void> =>
         commit(run.start.epoch, (state) => {
@@ -469,23 +540,20 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
             throw fail('UNKNOWN_USAGE', 'The question was deleted while its answer was stored');
           }
           if (hasAnswer(state, run) || !isAsked(run, state)) return state;
-          if (state.simulatedCreditBalance < MOCK_RUN_COST) {
+          if (state.simulatedCreditBalance < credits) {
             throw fail('QUOTA_EXCEEDED', 'Another tab used the remaining credits');
           }
           isTried = true;
           return {
-            ...withAnswer(state, run),
-            simulatedCreditBalance: subtractSimulatedCredits(
-              state.simulatedCreditBalance,
-              MOCK_RUN_COST,
-            ),
+            ...withAnswers(state, run),
+            simulatedCreditBalance: subtractSimulatedCredits(state.simulatedCreditBalance, credits),
           };
         });
       try {
         await write().catch((error: unknown) => {
           if (error instanceof AiHubError) throw error;
-          // The write may have been stored even though it reported a failure. The answer ID
-          // shows whether it was, so trying again cannot charge twice.
+          // The write may have been stored even though it reported a failure. The run ID of
+          // the answer shows whether it was, so trying again cannot charge twice.
           return write();
         });
       } catch (error) {
@@ -508,16 +576,25 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
             outputTokens: null,
             reasoningTokens: null,
             cachedInputTokens: null,
-            toolCharge: null,
-            totalCharge: charge,
+            toolCharge: run.plan.flow && simulatedCharge(run.plan.flow.credits),
+            totalCharge: simulatedCharge(credits),
             priceVersion: MOCK_PRICE_VERSION,
             status: 'confirmed',
           },
         },
       });
-      const messageId = run.start.answerId;
-      setStatus(run, 'completed', { resultRefs: [{ type: 'message', messageId }] });
-      emit(run, { kind: 'run.completed', payload: { messageId } });
+      const answers = run.record.answers();
+      setStatus(run, 'completed', {
+        resultRefs: [
+          ...answers.map(({ id: messageId }) => ({ type: 'message' as const, messageId })),
+          ...run.record
+            .artifacts()
+            .map(({ id: artifactId }) => ({ type: 'artifact' as const, artifactId })),
+        ],
+      });
+      // A comparison has no main answer, and neither has a council without a synthesis.
+      const main = run.plan.answers.length === 1 ? answers[0] : answers.find(isSynthesis);
+      emit(run, { kind: 'run.completed', payload: { messageId: main?.id ?? null } });
     });
 
   /** Keeps the partial answer without a charge. If the completion was stored first, does nothing. */
@@ -525,11 +602,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
     enqueue(async () => {
       if (isFinished(run)) return;
       try {
-        await commit(run.start.epoch, (state) =>
-          run.text === '' || hasAnswer(state, run) || !isAsked(run, state)
-            ? state
-            : withAnswer(state, run, 'stopped'),
-        );
+        await commit(run.start.epoch, (state) => withAnswers(state, run));
       } catch (error) {
         if (isStateReset(error)) {
           finishCancelled(run, 'reset');
@@ -542,19 +615,95 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
       finishCancelled(run, 'user');
     });
 
+  /** Keeps what there is, marked as failed and without a charge. */
+  const failRun = (run: Run, error: AiHubError): Promise<void> =>
+    enqueue(async () => {
+      if (isFinished(run)) return;
+      run.record.finish('failed');
+      try {
+        await commit(run.start.epoch, (state) => withAnswers(state, run));
+      } catch (storeError) {
+        if (isStateReset(storeError)) finishCancelled(run, 'reset');
+        // Otherwise the first problem is the one to report. Nothing was charged.
+      }
+      finishFailed(run, error);
+    });
+
+  /** The first decision counts. Later ones, and the time limit, change nothing. */
+  const settle = (run: Run, approval: Approval, outcome: ApprovalOutcome): void => {
+    if (approval.outcome !== undefined || run.abort.signal.aborted) return;
+    approval.outcome = outcome;
+    setStatus(run, 'running');
+    approval.decided.resolve(outcome);
+  };
+
+  const waitForApproval = (run: Run, toolCallId: Uuid, expiresAt: string): void => {
+    const approval: Approval = {
+      toolCallId,
+      expiresAt,
+      outcome: undefined,
+      decided: Promise.withResolvers(),
+    };
+    run.approval = approval;
+    setStatus(run, 'waiting_approval');
+    const { signal } = run.abort;
+    void wait(Date.parse(expiresAt) - now().getTime(), signal).then(() => {
+      settle(run, approval, 'expired');
+      // After a stop, only this lets the simulated work end. It does not count as a decision.
+      approval.decided.resolve('expired');
+    });
+  };
+
   const execute = async (run: Run): Promise<void> => {
-    const { request, abort } = run;
+    const { request, abort, start } = run;
     setStatus(run, 'running');
     emit(run, { kind: 'run.started', payload: { modelId: request.modelId, mode: 'mock' } });
-    const locale = resolveResponseLanguage(request.prompt, request.language);
-    for (const text of mockAnswer[locale]) {
-      await pause(abort.signal);
-      // Whoever aborted the run also ends it.
+    const { locale } = run;
+    const { taskType } = request;
+    const format =
+      request.outputFormat ??
+      (taskType === 'create' ? 'docx' : taskType === 'studio' ? 'image' : null);
+    try {
+      const events = runTask({
+        request,
+        runId: start.runId,
+        answerIds: start.answerIds,
+        locale,
+        provider,
+        file: format && sampleFileFor(format, locale),
+        signal: abort.signal,
+        now,
+        newId,
+        pause,
+        wait,
+        decision: async (toolCallId) =>
+          run.approval?.toolCallId === toolCallId ? run.approval.decided.promise : 'denied',
+      });
+      for await (const event of events) {
+        // Whoever aborted the run also ends it.
+        if (abort.signal.aborted) return;
+        run.record.apply(event);
+        if (event.kind === 'tool.approval_required') {
+          waitForApproval(run, event.payload.toolCallId, event.payload.expiresAt);
+        } else if (event.kind === 'tool.progress') {
+          const { completedSteps, totalSteps } = event.payload;
+          if (completedSteps !== null && totalSteps !== null) {
+            run.job = { ...run.job, progress: { completedSteps, totalSteps } };
+          }
+        }
+        emit(run, event);
+      }
+    } catch (error) {
       if (abort.signal.aborted) return;
-      run.text += text;
-      emit(run, { kind: 'text.delta', payload: { messageId: run.start.answerId, text } });
+      await failRun(
+        run,
+        error instanceof AiHubError
+          ? error
+          : fail('CAPABILITY_UNAVAILABLE', 'The simulation failed unexpectedly', true),
+      );
+      return;
     }
-    await complete(run);
+    if (!abort.signal.aborted) await complete(run);
   };
 
   const begin = (start: Start, input: StartRunInput, request: TaskRequest): Promise<Job> =>
@@ -585,6 +734,8 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
       });
 
       const at = timestamp();
+      const locale = resolveResponseLanguage(request.prompt, request.language);
+      const plan = planTask(request);
       const run: Run = {
         job: {
           id: start.runId,
@@ -601,10 +752,13 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
           resultRefs: [],
           cancelRequested: false,
         },
-        text: '',
+        plan,
+        record: createTaskRecord(plan, start.answerIds, (outcome) => toolSummary(outcome, locale)),
+        approval: undefined,
         start,
         conversationId,
         request,
+        locale,
         events: [],
         abort: new AbortController(),
         changed: Promise.withResolvers(),
@@ -615,23 +769,6 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
       void execute(run);
       return queued;
     });
-
-  let sampleArtifact: Promise<Artifact> | undefined;
-  const sampleBytes = (): Uint8Array<ArrayBuffer> => new TextEncoder().encode(SAMPLE_ARTIFACT.text);
-  const describeSample = async (): Promise<Artifact> => {
-    const bytes = sampleBytes();
-    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-    const { text: _text, ...descriptor } = SAMPLE_ARTIFACT;
-    return ArtifactSchema.parse({
-      ...descriptor,
-      ownerId: null,
-      jobId: null,
-      sha256: Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join(''),
-      sizeBytes: bytes.length,
-      sourceMode: 'mock',
-    });
-  };
-  const getSample = (): Promise<Artifact> => (sampleArtifact ??= describeSample());
 
   return {
     mode: 'mock',
@@ -645,18 +782,11 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
         requireContext(request, state);
         requireCredits(request, state);
       });
-      const estimate: Estimate = {
+      const estimate = estimateTask(request, {
         estimateId: newId(),
         epoch,
-        mode: 'mock',
-        priceVersion: MOCK_PRICE_VERSION,
-        worstCaseCharge: charge,
         expiresAt: new Date(now().getTime() + ESTIMATE_TTL_MS).toISOString(),
-        limits: { maxOutputTokens: request.maxOutputTokens, maxSteps: 1, timeoutSeconds: 30 },
-        featureFlags: [],
-        breakdown: [{ item: 'model_output', charge }],
-        warnings: ['simulated'],
-      };
+      });
       estimates.set(estimate.estimateId, { estimate, payload: idempotencyPayload(request) });
       return estimate;
     },
@@ -670,7 +800,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
         payload,
         runId: newId(),
         questionId: request.questionId ?? newId(),
-        answerId: newId(),
+        answerIds: planTask(request).answers.map(() => newId()),
         isTried: false,
         pending: undefined,
       };
@@ -723,10 +853,21 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
       return run.job;
     },
 
-    decideApproval: async ({ runId }) => {
-      requireRun(runId);
-      // No task that asks for an approval exists yet. P1-01 adds the first one.
-      throw fail('INVALID_INPUT', 'This run is not waiting for a decision');
+    decideApproval: async ({ runId, toolCallId, decision }) => {
+      const run = requireRun(runId);
+      const { approval } = run;
+      const refusal = (): AiHubError =>
+        fail('INVALID_INPUT', 'This run is not waiting for this decision');
+      if (approval?.toolCallId !== toolCallId) throw refusal();
+      const outcome = decision === 'approve' ? 'approved' : 'denied';
+      if (approval.outcome === undefined) {
+        // Another tab may have reset the data or deleted the conversation. Reading ends the run.
+        await enqueue(() => requireEpoch(run.start.epoch));
+        const isLate = now().getTime() >= Date.parse(approval.expiresAt);
+        settle(run, approval, isLate ? 'expired' : outcome);
+      }
+      if (approval.outcome !== outcome) throw refusal();
+      return run.job;
     },
 
     getJob: async (runId) => requireRun(runId).job,
@@ -861,12 +1002,14 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
         return fresh;
       }),
 
-    listSampleArtifacts: async () => [await getSample()],
+    listSampleArtifacts: async () => sampleArtifacts,
 
+    // Also finds previews, which the list leaves out because they belong to another file.
     downloadSampleArtifact: async (artifactId) => {
-      const artifact = await getSample();
-      if (artifact.id !== artifactId) throw fail('INVALID_INPUT', 'Unknown sample file');
-      return { artifact, bytes: sampleBytes() };
+      const artifact = findSample(artifactId);
+      const bytes = artifact && (await loadSampleBytes(artifactId));
+      if (!artifact || !bytes) throw fail('INVALID_INPUT', 'Unknown sample file');
+      return { artifact, bytes };
     },
   };
 };

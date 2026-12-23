@@ -1,6 +1,6 @@
 # Architecture decisions
 
-Rayyan accepted ADR-001 to ADR-008 at gate G0 on 2026-12-23, including their documented limits. See the [G0 acceptance record](../reviews/G0-ACCEPTANCE.md). Rayyan accepted ADR-009 on 2026-12-23, before the P1-R2 merge.
+Rayyan accepted ADR-001 to ADR-008 at gate G0 on 2026-12-23, including their documented limits. See the [G0 acceptance record](../reviews/G0-ACCEPTANCE.md). Rayyan accepted ADR-009 and ADR-010 on 2026-12-23, before the P1-R2 and P1-00 merges.
 
 | Record | Decision | Status |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ Rayyan accepted ADR-001 to ADR-008 at gate G0 on 2026-12-23, including their doc
 | [ADR-007](ADR-007-contracts-v1.md) | Contracts v1 and changes to the kit's draft | accepted |
 | [ADR-008](ADR-008-merge-gate.md) | CI checks and founder approval before merge | accepted |
 | [ADR-009](ADR-009-tab-safe-state.md) | Safe shared state for several tabs, contracts v2 | accepted |
-| [ADR-010](ADR-010-demo-journeys.md) | Contract additions for the demo journeys, version 2.1.0 | proposed |
+| [ADR-010](ADR-010-demo-journeys.md) | Contract additions for the demo journeys, version 2.1.0 | accepted |
 
 [DEPENDENCY-INVENTORY.md](DEPENDENCY-INVENTORY.md) lists every npm package and its license.
 
