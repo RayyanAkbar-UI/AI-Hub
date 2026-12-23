@@ -75,6 +75,10 @@ export interface MockClientOptions {
 const isSynthesis = ({ stage, ending }: RecordedAnswer): boolean =>
   stage === 'synthesis' && !ending;
 
+/** What the person accepted: the estimate, which is the plan, and their own ceiling. */
+const maxCredits = ({ plan, request: { maxCharge } }: Run): number =>
+  maxCharge.kind === 'simulated' ? Math.min(plan.credits, maxCharge.simulatedCredits) : 0;
+
 const textOf = ({ contentParts }: Message): string =>
   contentParts.map((part) => (part.type === 'text' ? part.text : '')).join('');
 
@@ -542,6 +546,10 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
           if (hasAnswer(state, run) || !isAsked(run, state)) return state;
           if (state.simulatedCreditBalance < credits) {
             throw fail('QUOTA_EXCEEDED', 'Another tab used the remaining credits');
+          }
+          // The engine has checked every amount already. This holds even if it is wrong.
+          if (credits > maxCredits(run)) {
+            throw fail('VALIDATION_FAILED', 'The charge is above the accepted estimate');
           }
           isTried = true;
           return {

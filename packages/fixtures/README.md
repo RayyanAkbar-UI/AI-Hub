@@ -38,3 +38,5 @@ node scripts/write-modules.ts OUTPUT
 ```
 
 The content is the same each time, but some files contain the time or random IDs of their tool, so their SHA-256 changes. IDs stay the same. Look at every page again after a change. All modules together must stay below 3 MB, because the offline worker stores them.
+
+The two `check-` scripts open the finished files in a browser and in other software. `evidence/README.md` has the last results. Run them again after a change.

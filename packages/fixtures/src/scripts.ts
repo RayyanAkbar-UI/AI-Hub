@@ -87,8 +87,8 @@ const CRITIQUE_FAILED: Localized<string> = {
 };
 
 const NOT_APPROVED: Localized<string> = {
-  id: 'Tindakan ini tidak disetujui, jadi tidak dilakukan. ',
-  en: 'The action was not approved, so it was not carried out. ',
+  id: 'Tindakan ini tidak disetujui, jadi tidak dilakukan. Kredit demo dipakai untuk simulasi ini, bukan untuk tindakan tersebut. ',
+  en: 'The action was not approved, so it was not carried out. The demo credits were used for this simulation, not for the action. ',
 };
 
 const generalText = (query: ScriptQuery): string => {

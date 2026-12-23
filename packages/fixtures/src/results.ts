@@ -339,18 +339,26 @@ The site is not real. No page was opened and no data was sent.`,
   denied: {
     id: `Anda menolak tindakan ini, jadi formulir tidak dikirim.
 
-Dalam simulasi, agen sudah membuka situs contoh dan menyiapkan isian dengan nama Peserta Contoh, lalu berhenti. Jalankan tugas lagi jika Anda ingin menyetujuinya.`,
+Dalam simulasi, agen sudah membuka situs contoh dan menyiapkan isian dengan nama Peserta Contoh, lalu berhenti. Jalankan tugas lagi jika Anda ingin menyetujuinya.
+
+Kredit demo dipakai untuk simulasi ini, bukan untuk tindakan yang ditolak.`,
     en: `You denied this action, so the form was not sent.
 
-In the simulation, the agent opened the sample site and prepared the form with the name Peserta Contoh, and then stopped. Run the task again if you want to approve it.`,
+In the simulation, the agent opened the sample site and prepared the form with the name Peserta Contoh, and then stopped. Run the task again if you want to approve it.
+
+The demo credits were used for this simulation, not for the denied action.`,
   },
   expired: {
     id: `Waktu persetujuan habis, jadi formulir tidak dikirim.
 
-Tanpa persetujuan Anda, agen tidak melakukan tindakan tersebut. Jalankan tugas lagi jika Anda ingin mencobanya.`,
+Tanpa persetujuan Anda, agen tidak melakukan tindakan tersebut. Jalankan tugas lagi jika Anda ingin mencobanya.
+
+Kredit demo dipakai untuk simulasi ini, bukan untuk tindakan tersebut.`,
     en: `The time to approve ran out, so the form was not sent.
 
-Without your approval, the agent does not carry out the action. Run the task again if you want to try it.`,
+Without your approval, the agent does not carry out the action. Run the task again if you want to try it.
+
+The demo credits were used for this simulation, not for the action.`,
   },
 };
 

@@ -7,10 +7,11 @@ import {
   type Locale,
   type RunEvent,
   type TaskRequest,
+  type Usage,
   type Uuid,
 } from '@ai-hub/contracts';
-import type { ApprovalOutcome } from '@ai-hub/fixtures';
-import type { MockProvider } from '@ai-hub/providers';
+import { MOCK_PRICE_VERSION, type ApprovalOutcome } from '@ai-hub/fixtures';
+import { MOCK_ANSWER_CREDITS, type MockProvider } from '@ai-hub/providers';
 import {
   planTask,
   SILENCE_LIMIT_SECONDS,
@@ -49,6 +50,18 @@ export interface RunTaskOptions {
 
 export const APPROVAL_LIMIT_MS = 2 * 60_000;
 const PAUSES_PER_STAGE = 4;
+
+/**
+ * The price of a simulated answer is fixed, so anything else is an error: another amount, real
+ * money, a charge for a tool, or a reference to a provider that does not exist.
+ */
+const isPlannedUsage = (usage: Usage): boolean =>
+  usage.totalCharge.kind === 'simulated' &&
+  usage.totalCharge.simulatedCredits === MOCK_ANSWER_CREDITS &&
+  usage.toolCharge === null &&
+  usage.providerRequestId === null &&
+  usage.priceVersion === MOCK_PRICE_VERSION &&
+  usage.status === 'confirmed';
 
 interface Answer extends PlannedAnswer {
   readonly id: Uuid;
@@ -112,20 +125,39 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
         },
       );
       const events = stream[Symbol.asyncIterator]();
+      const invalid = (what: string): AiHubError =>
+        fail('VALIDATION_FAILED', `The model sent ${what}`);
+      let hasText = false;
       let charge: Charge | undefined;
       for (let seq = 1; ; seq += 1) {
         const { kind, payload } = await nextEvent(events, seq);
         if (signal.aborted) return undefined;
-        if (kind === 'text.delta' && payload.messageId === answer.id) yield { kind, payload };
-        else if (kind === 'citation.added') yield { kind, payload };
-        else if (kind === 'usage.reported') charge = payload.usage.totalCharge;
-        else if (kind === 'run.failed') throw new AiHubError(payload.error);
-        else if (kind === 'run.completed') {
+        // The order is: start, content, usage, end. A failure can end the call at any time.
+        if (kind === 'run.failed') throw new AiHubError(payload.error);
+        if ((kind === 'run.started') !== (seq === 1)) throw invalid('a missing or second start');
+        if (charge && kind !== 'run.completed') throw invalid('an event after its usage');
+        if (kind === 'run.started') {
+          if (payload.modelId !== answer.modelId || payload.mode !== request.mode) {
+            throw invalid('the start of another model or mode');
+          }
+        } else if (kind === 'text.delta') {
+          if (payload.messageId !== answer.id) throw invalid('text for another answer');
+          hasText = true;
+          yield { kind, payload };
+        } else if (kind === 'citation.added') {
+          if (request.taskType !== 'research' || payload.citation.sourceMode !== request.mode) {
+            throw invalid('a source that does not belong to this task');
+          }
+          yield { kind, payload };
+        } else if (kind === 'usage.reported') {
+          if (!isPlannedUsage(payload.usage)) throw invalid('a usage that was not agreed');
+          charge = payload.usage.totalCharge;
+        } else if (kind === 'run.completed') {
+          if (payload.messageId !== answer.id) throw invalid('the end of another answer');
+          if (!hasText) throw invalid('an answer without text');
           if (!charge) throw fail('UNKNOWN_USAGE', 'The model did not report its usage');
           return { charge };
-        } else if (kind !== 'run.started') {
-          throw fail('VALIDATION_FAILED', 'The model sent an event it may not send');
-        }
+        } else throw invalid('an event it may not send');
       }
     } catch (error) {
       if (signal.aborted) return undefined;

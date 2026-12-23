@@ -19,7 +19,10 @@ export interface PlannedAnswer {
   readonly stage: CouncilStage | null;
 }
 
-/** The simulated steps before the answer. */
+/**
+ * The simulated steps before the answer. Their credits pay for the simulation and not for an
+ * action, so they are the same if the person denies the action or does not decide in time.
+ */
 export interface ToolFlow {
   readonly capability: Capability;
   readonly stages: readonly DemoStage[];

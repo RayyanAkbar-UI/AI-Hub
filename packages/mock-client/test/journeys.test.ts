@@ -520,6 +520,9 @@ describe('approval', () => {
     const [answer] = answersOf(await stored());
     expect(answer?.contentParts[0]).toMatchObject({ outcome: 'denied' });
     expect(JSON.stringify(answer)).toContain('Anda menolak tindakan ini');
+    // The simulation costs the same. The answer says that this does not pay for the action.
+    expect(chargeOf(events)).toBe(10);
+    expect(JSON.stringify(answer)).toContain('bukan untuk tindakan yang ditolak');
   });
 
   it('treats silence as a denial once the time is over', async () => {
@@ -530,7 +533,10 @@ describe('approval', () => {
       payload: { outcome: 'expired' },
     });
     expect(stagesOf(events)).not.toContain('submitting_form');
-    expect(JSON.stringify(answersOf(await stored()))).toContain('Waktu persetujuan habis');
+    expect(chargeOf(events)).toBe(10);
+    const answers = JSON.stringify(answersOf(await stored()));
+    expect(answers).toContain('Waktu persetujuan habis');
+    expect(answers).toContain('bukan untuk tindakan tersebut');
     for (const decision of ['approve', 'deny'] as const) {
       expect(await codeOf(client.decideApproval({ runId, toolCallId, decision }))).toBe(
         'INVALID_INPUT',
