@@ -1,7 +1,7 @@
 # ADR-002 — Indonesian-first localization
 
 Date: 2026-12-23
-Status: proposed. The Indonesian default and persistent English option are authorized.
+Status: accepted by Rayyan at G0 on 2026-12-23, including the limits documented here
 Owner: Coordinator until G0, then Frontend for catalogs
 
 ## Decision

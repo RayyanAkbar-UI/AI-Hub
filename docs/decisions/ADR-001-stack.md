@@ -1,7 +1,7 @@
 # ADR-001 — Technology stack
 
 Date: 2026-12-23
-Status: proposed
+Status: accepted by Rayyan at G0 on 2026-12-23, including the limits documented here
 Owner: Coordinator (P0-01)
 
 ## Context

@@ -1,7 +1,7 @@
 # ADR-008 — CI checks and founder approval before merge
 
 Date: 2026-12-23
-Status: proposed. Rayyan chose "CI plus founder approval" on 2026-12-23.
+Status: accepted by Rayyan at G0 on 2026-12-23, including the limits documented here
 Owner: Coordinator
 
 ## Decision
@@ -12,6 +12,7 @@ Owner: Coordinator
 - The job has no `if` condition, because GitHub reports a skipped job as successful.
 - Approval does not merge. Merging still needs Rayyan's explicit instruction.
 - ChatGPT reviews a pull request on GitHub when it is marked ready for review. Its verdict is advisory. It is neither founder approval nor a merge instruction.
+- Since G0, Rayyan is asked to authorize a merge only after ChatGPT has posted its final verdict on the exact head commit.
 
 ## Limits
 

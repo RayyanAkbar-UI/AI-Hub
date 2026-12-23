@@ -1,7 +1,7 @@
 # ADR-006 — Mock-only safety controls
 
 Date: 2026-12-23
-Status: proposed
+Status: accepted by Rayyan at G0 on 2026-12-23, including the limits documented here
 Owner: Coordinator, reviewed by QA and Security
 
 ## Decision

@@ -1,7 +1,7 @@
 # ADR-005 — Public repository without a license
 
 Date: 2026-12-23
-Status: proposed. Rayyan chose public visibility and approved the baseline on 2026-12-23.
+Status: accepted by Rayyan at G0 on 2026-12-23, including the limits documented here
 Owner: Coordinator
 
 ## Decision

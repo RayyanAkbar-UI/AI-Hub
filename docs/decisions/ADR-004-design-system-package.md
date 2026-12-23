@@ -1,7 +1,7 @@
 # ADR-004 — Design System package
 
 Date: 2026-12-23
-Status: proposed
+Status: accepted by Rayyan at G0 on 2026-12-23, including the limits documented here
 Owner: Coordinator for tokens and assets, Frontend for components from P1
 
 ## Decision

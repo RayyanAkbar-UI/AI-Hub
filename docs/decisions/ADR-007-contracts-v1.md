@@ -1,7 +1,7 @@
 # ADR-007 — Contracts v1
 
 Date: 2026-12-23
-Status: proposed
+Status: accepted by Rayyan at G0 on 2026-12-23, including the limits documented here
 Owner: Coordinator
 
 ## Decision
@@ -53,4 +53,4 @@ HTTP request and response bodies, database tables, consent screens, invites and 
   - Each charge is applied to the latest stored balance, but reservations are per tab. If two tabs compete for the last credits, one run fails when it is charged. The balance never goes below zero.
   - The last tab to save wins for messages and drafts.
   - A reset cancels runs in its own tab only. A run in another tab can still charge the new balance, and that tab can save its old messages again. Close other tabs before a reset. Fixing this needs a message between tabs and belongs to P1.
-  - Tracked as QA-02 in the [decision list](README.md#known-defects). The fix is mandatory before G1.
+  - Tracked as QA-02 in the [decision list](README.md#known-defects). The fix is mandatory before G1. [ADR-009](ADR-009-tab-safe-state.md) proposes the design.

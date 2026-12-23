@@ -1,7 +1,7 @@
 # ADR-003 — Monetary units
 
 Date: 2026-12-23
-Status: proposed. The unit and the Rp10 credit are authorized.
+Status: accepted by Rayyan at G0 on 2026-12-23, including the limits documented here
 Owner: Coordinator
 
 ## Decision
