@@ -16,7 +16,9 @@ export interface RustPackage {
 }
 
 interface Metadata {
+  readonly resolve: { readonly nodes: readonly { readonly id: string }[]; readonly root: string };
   readonly packages: readonly {
+    readonly id: string;
     readonly name: string;
     readonly version: string;
     readonly license: string | null;
@@ -35,9 +37,19 @@ const cargo = (...args: readonly string[]): string =>
 
 const order = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-/** Lists name@version of everything that these kinds of dependency edges reach. */
-const reach = (edges: string): Set<string> => {
-  const lines = cargo('tree', '-e', edges, '--target', TARGET, '--prefix', 'none', '-f', '{p}');
+/** Lists name@version of everything that is compiled into the program. */
+const shippedKeys = (): Set<string> => {
+  const lines = cargo(
+    'tree',
+    '-e',
+    'normal,no-proc-macro',
+    '--target',
+    TARGET,
+    '--prefix',
+    'none',
+    '-f',
+    '{p}',
+  );
   const names = lines.split('\n').flatMap((line) => {
     const [, name, version] = /^(\S+) v(\S+)/.exec(line) ?? [];
     return name && version ? [`${name}@${version}`] : [];
@@ -79,7 +91,13 @@ export const listRustPackages = (): {
       if (!found) throw new Error(`${key} is not in the metadata`);
       return found;
     });
-  const shipped = reach('normal,no-proc-macro');
-  const all = reach('normal,build');
-  return { shipped: pick(shipped), buildOnly: pick([...all].filter((key) => !shipped.has(key))) };
+  const shipped = shippedKeys();
+  // Everything Cargo resolves for this system. `cargo tree` would also depend on the computer
+  // that runs it, because build packages are compiled for that one.
+  const { nodes, root } = metadata.resolve;
+  const resolved = new Set(nodes.map(({ id }) => id).filter((id) => id !== root));
+  const all = metadata.packages
+    .filter(({ id }) => resolved.has(id))
+    .map(({ name, version }) => `${name}@${version}`);
+  return { shipped: pick(shipped), buildOnly: pick(all.filter((key) => !shipped.has(key))) };
 };

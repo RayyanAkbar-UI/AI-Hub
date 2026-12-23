@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  allowInspection,
   appData,
   blockNetwork,
   canReachInternet,
@@ -67,6 +68,7 @@ const skipIntroduction = async (page: Page, t: Translate) => {
 };
 
 test.describe.configure({ mode: 'serial' });
+test.beforeAll(allowInspection);
 test.afterAll(unblockNetwork);
 
 test('installs without questions and starts in Bahasa Indonesia', async () => {

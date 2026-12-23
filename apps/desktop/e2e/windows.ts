@@ -58,8 +58,29 @@ export interface App {
   readonly page: Page;
 }
 
+/** What to look at when the app does not answer. Printed to the log of the run. */
+const describeProcesses = (): string =>
+  powershell(`
+    Get-CimInstance Win32_Process -Filter "Name='ai-hub-demo.exe' or Name='msedgewebview2.exe'" |
+      ForEach-Object { '{0} {1}' -f $_.ProcessId, $_.CommandLine }
+    Get-Process ai-hub-demo -ErrorAction SilentlyContinue | ForEach-Object { 'Window: ' + $_.MainWindowTitle }
+    Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 2; StartTime = (Get-Date).AddMinutes(-3) } -ErrorAction SilentlyContinue |
+      Select-Object -First 3 | ForEach-Object { 'Event: ' + $_.Message }
+    exit 0`);
+
 const appPages = (context: BrowserContext): Page[] =>
   context.pages().filter((page) => page.url().startsWith(APP));
+
+/**
+ * Lets the test look into this one program. WebView2 reads the setting from the computer, so
+ * nothing in the app changes.
+ */
+export const allowInspection = (): void => {
+  powershell(`
+    $key = 'HKCU:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments'
+    New-Item -Path $key -Force | Out-Null
+    Set-ItemProperty -Path $key -Name 'ai-hub-demo.exe' -Value '--remote-debugging-port=${PORT}'`);
+};
 
 const launch = (): void => {
   const child = spawn(program, [], {
@@ -84,7 +105,7 @@ export const start = async (): Promise<App> => {
       () => false,
     );
   }
-  expect(isReady, 'WebView2 answers').toBe(true);
+  if (!isReady) throw new Error(`WebView2 does not answer.\n${describeProcesses()}`);
   // Without its defaults, Playwright leaves downloads and theme to WebView2.
   const browser = await chromium.connectOverCDP(address, { noDefaults: true });
   const [context] = browser.contexts();
@@ -153,7 +174,9 @@ export const blockNetwork = (): void => {
 };
 
 export const unblockNetwork = (): void => {
-  powershell(`Remove-NetFirewallRule -DisplayName '${RULES}' -ErrorAction SilentlyContinue`);
+  powershell(
+    `Remove-NetFirewallRule -DisplayName '${RULES}' -ErrorAction SilentlyContinue; exit 0`,
+  );
 };
 
 export const canReachInternet = (): boolean =>
