@@ -1,0 +1,96 @@
+/* AI Hub v1.0 — semantic design tokens. Theme defaults to dark. */
+:root, [data-theme="dark"] {
+  --ah-canvas: #0A0A0A;
+  --ah-surface: #151614;
+  --ah-surface-raised: #1D201B;
+  --ah-surface-hover: #262A23;
+  --ah-text: #E7E4DE;
+  --ah-text-secondary: #B7B9AE;
+  --ah-text-muted: #969B8F;
+  --ah-border: #353A32;
+  --ah-control-border: #777D70;
+  --ah-accent: #C8E88D;
+  --ah-on-accent: #142006;
+  --ah-accent-soft: #28391D;
+  --ah-accent-text: #C8E88D;
+  --ah-focus: #C8E88D;
+  --ah-success: #A7D9B2;
+  --ah-success-bg: #1F3228;
+  --ah-warning: #F4C66A;
+  --ah-warning-bg: #362C19;
+  --ah-danger: #FFAAA5;
+  --ah-danger-bg: #3C2424;
+  --ah-info: #ADCDF5;
+  --ah-info-bg: #253348;
+  --ah-disabled-bg: #2B2D28;
+  --ah-disabled-text: #92988B;
+}
+[data-theme="light"] {
+  --ah-canvas: #F5F3EE;
+  --ah-surface: #FFFFFF;
+  --ah-surface-raised: #EAE8E1;
+  --ah-surface-hover: #E1E5D8;
+  --ah-text: #191D17;
+  --ah-text-secondary: #51574B;
+  --ah-text-muted: #60685A;
+  --ah-border: #D0D4C9;
+  --ah-control-border: #777F70;
+  --ah-accent: #365414;
+  --ah-on-accent: #FFFFFF;
+  --ah-accent-soft: #E4EDCF;
+  --ah-accent-text: #365414;
+  --ah-focus: #365414;
+  --ah-success: #25613C;
+  --ah-success-bg: #E1F0E5;
+  --ah-warning: #80520E;
+  --ah-warning-bg: #F9EDD1;
+  --ah-danger: #A22C33;
+  --ah-danger-bg: #FCE5E2;
+  --ah-info: #25598E;
+  --ah-info-bg: #E2EDFA;
+  --ah-disabled-bg: #E4E1D9;
+  --ah-disabled-text: #697063;
+}
+:root {
+  --ah-brand-void: #0A0A0A;
+  --ah-brand-ivory: #E7E4DE;
+  --ah-brand-orbit: #C8E88D;
+  --ah-font-display: "Space Grotesk", Inter, system-ui, sans-serif;
+  --ah-font-ui: Inter, "Segoe UI", system-ui, sans-serif;
+  --ah-font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+  --ah-type-hero: 48px;
+  --ah-type-h1: 32px;
+  --ah-type-h2: 24px;
+  --ah-type-h3: 20px;
+  --ah-type-body: 15px;
+  --ah-type-small: 13px;
+  --ah-type-label: 12px;
+  --ah-space-0: 0px;
+  --ah-space-1: 4px;
+  --ah-space-2: 8px;
+  --ah-space-3: 12px;
+  --ah-space-4: 16px;
+  --ah-space-5: 20px;
+  --ah-space-6: 24px;
+  --ah-space-8: 32px;
+  --ah-space-10: 40px;
+  --ah-space-12: 48px;
+  --ah-space-16: 64px;
+  --ah-radius-small: 6px;
+  --ah-radius-medium: 10px;
+  --ah-radius-large: 16px;
+  --ah-radius-extra-large: 24px;
+  --ah-radius-pill: 999px;
+  --ah-motion-fast-ms: 120ms;
+  --ah-motion-normal-ms: 180ms;
+  --ah-motion-slow-ms: 240ms;
+  --ah-layout-sidebar: 224px;
+  --ah-layout-context-rail: 280px;
+  --ah-layout-header: 64px;
+  --ah-layout-content-max: 1040px;
+  --ah-layout-input-min-height: 44px;
+  --ah-layout-sidebar-collapse: 1160px;
+  --ah-layout-context-collapse: 980px;
+  --ah-layout-mobile: 720px;
+}
+@media (prefers-reduced-motion: reduce) { :root { --ah-motion-fast-ms: 0ms; --ah-motion-normal-ms: 0ms; --ah-motion-slow-ms: 0ms; } }

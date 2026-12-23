@@ -1,0 +1,18 @@
+{
+  "name": "@ai-hub/config",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./node-guard": "./src/node-guard.ts",
+    "./vitest-setup": "./src/vitest-setup.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@ai-hub/contracts": "workspace:*"
+  }
+}

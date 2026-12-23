@@ -1,0 +1,164 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import {
+  canTransitionJob,
+  idempotencyPayload,
+  isTerminalJobStatus,
+  JobSchema,
+  JobStatusSchema,
+  LanguagePreferenceSchema,
+  LocalStatePatchSchema,
+  microIdr,
+  ModelDescriptorSchema,
+  RunEventSchema,
+  simulatedCredits,
+  TaskRequestSchema,
+  TimestampSchema,
+  type ModelDescriptor,
+  type TaskRequest,
+} from '../src/index.ts';
+import { contractJsonSchema } from '../src/json-schema.ts';
+
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const at = '2026-12-23T04:56:38.000Z';
+
+const request: TaskRequest = {
+  clientRequestId: uuid(1),
+  modelId: 'mock-model-a',
+  mode: 'mock',
+  taskType: 'ask',
+  prompt: 'Halo',
+  attachmentIds: [],
+  memoryScope: 'none',
+  maxCharge: { kind: 'simulated', simulatedCredits: simulatedCredits(5) },
+  maxOutputTokens: 100,
+  toolPolicy: { allowedCapabilities: [], requireApproval: true },
+  language: { uiLocale: 'id', responseLanguage: 'auto' },
+};
+
+describe('contract baseline', () => {
+  it('matches the committed JSON Schema (run pnpm contracts:write after an approved change)', () => {
+    const committed: unknown = JSON.parse(
+      readFileSync(new URL('../schema/contracts.v1.json', import.meta.url), 'utf8'),
+    );
+    expect(JSON.parse(JSON.stringify(contractJsonSchema()))).toEqual(committed);
+  });
+
+  it('accepts UTC timestamps only', () => {
+    expect(TimestampSchema.safeParse(at).success).toBe(true);
+    expect(TimestampSchema.safeParse('2026-12-23T11:56:38+07:00').success).toBe(false);
+  });
+});
+
+describe('TaskRequest', () => {
+  it('accepts a valid mock request and rejects unknown fields', () => {
+    expect(TaskRequestSchema.safeParse(request).success).toBe(true);
+    expect(TaskRequestSchema.safeParse({ ...request, cost: 0 }).success).toBe(false);
+  });
+
+  it('rejects empty and oversized prompts', () => {
+    expect(TaskRequestSchema.safeParse({ ...request, prompt: '   ' }).success).toBe(false);
+    expect(TaskRequestSchema.safeParse({ ...request, prompt: 'a'.repeat(32_001) }).success).toBe(
+      false,
+    );
+  });
+
+  it('never lets simulated credits pay for a live or local task', () => {
+    expect(TaskRequestSchema.safeParse({ ...request, mode: 'live' }).success).toBe(false);
+    expect(TaskRequestSchema.safeParse({ ...request, mode: 'local' }).success).toBe(false);
+    const maxCharge = { kind: 'real', currency: 'IDR', amountMicroIdr: microIdr(1) };
+    expect(TaskRequestSchema.safeParse({ ...request, maxCharge }).success).toBe(false);
+  });
+
+  it('cannot switch approval off', () => {
+    const toolPolicy = { allowedCapabilities: ['computer'], requireApproval: false };
+    expect(TaskRequestSchema.safeParse({ ...request, toolPolicy }).success).toBe(false);
+  });
+
+  it('ignores interface language and key order for idempotency, but not the task itself', () => {
+    const english = { ...request, language: { ...request.language, uiLocale: 'en' as const } };
+    const reordered = Object.fromEntries(Object.entries(request).reverse()) as TaskRequest;
+    expect(idempotencyPayload(english)).toBe(idempotencyPayload(request));
+    expect(idempotencyPayload(reordered)).toBe(idempotencyPayload(request));
+    expect(idempotencyPayload({ ...request, prompt: 'Hai' })).not.toBe(idempotencyPayload(request));
+  });
+});
+
+describe('ModelDescriptor', () => {
+  const live: ModelDescriptor = {
+    id: 'example',
+    provider: 'Example',
+    displayName: 'Example',
+    mode: 'live',
+    capabilities: ['text'],
+    contextLimitTokens: 1,
+    maxOutputTokens: 1,
+    priceVersion: null,
+    enabled: false,
+    unavailableReason: 'missing_price',
+  };
+
+  it('keeps a live model without a price disabled', () => {
+    expect(ModelDescriptorSchema.safeParse(live).success).toBe(true);
+    expect(
+      ModelDescriptorSchema.safeParse({ ...live, enabled: true, unavailableReason: null }).success,
+    ).toBe(false);
+  });
+
+  it('requires a reason when disabled', () => {
+    expect(ModelDescriptorSchema.safeParse({ ...live, unavailableReason: null }).success).toBe(
+      false,
+    );
+  });
+});
+
+describe('jobs and events', () => {
+  it('never leaves a finished state', () => {
+    for (const from of JobStatusSchema.options.filter(isTerminalJobStatus)) {
+      for (const to of JobStatusSchema.options) expect(canTransitionJob(from, to)).toBe(false);
+    }
+    expect(canTransitionJob('waiting_approval', 'running')).toBe(true);
+    expect(canTransitionJob('waiting_approval', 'completed')).toBe(false);
+  });
+
+  it('requires finishedAt exactly when a job is finished', () => {
+    const job = {
+      id: uuid(2),
+      ownerId: null,
+      type: 'ask',
+      mode: 'mock',
+      status: 'completed',
+      createdAt: at,
+      updatedAt: at,
+      finishedAt: at,
+      estimateId: uuid(3),
+      resultRefs: [],
+      cancelRequested: false,
+    };
+    expect(JobSchema.safeParse(job).success).toBe(true);
+    expect(JobSchema.safeParse({ ...job, finishedAt: null }).success).toBe(false);
+    expect(JobSchema.safeParse({ ...job, status: 'running' }).success).toBe(false);
+  });
+
+  it('validates the payload for each event kind', () => {
+    const event = { runId: uuid(2), seq: 1, timestamp: at, kind: 'run.cancelled' };
+    expect(RunEventSchema.safeParse({ ...event, payload: { reason: 'user' } }).success).toBe(true);
+    expect(RunEventSchema.safeParse({ ...event, payload: { text: 'x' } }).success).toBe(false);
+    expect(
+      RunEventSchema.safeParse({ ...event, seq: 0, payload: { reason: 'user' } }).success,
+    ).toBe(false);
+  });
+});
+
+describe('preferences and state', () => {
+  it('defaults to Indonesian with an automatic response language', () => {
+    expect(LanguagePreferenceSchema.parse({})).toEqual({
+      uiLocale: 'id',
+      responseLanguage: 'auto',
+    });
+  });
+
+  it('does not let a client patch the credit balance', () => {
+    expect(LocalStatePatchSchema.safeParse({ simulatedCreditBalance: 1 }).success).toBe(false);
+  });
+});

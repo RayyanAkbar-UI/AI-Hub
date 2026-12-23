@@ -1,5 +1,5 @@
 task_id,phase,week,role,depends_on,scope,write_paths,acceptance,status
-P0-01,P0,1,COORD,,Bootstrap contracts repo scripts architecture and i18n decision,root; packages/contracts; packages/i18n; scaffold paths; docs/decisions; CI,Baseline mock boots; actual lint/type/test/build; default id; catalog parity; no secrets; locked deps,PLANNED
+P0-01,P0,1,COORD,,Bootstrap contracts repo scripts architecture and i18n decision,root; packages/contracts; packages/i18n; scaffold paths; docs/decisions; CI,Baseline mock boots; actual lint/type/test/build; default id; catalog parity; no secrets; locked deps,READY_FOR_REVIEW
 P0-02,P0,1,MARKET,,Prepare research instruments and recruitment plan,private storage,Indonesian-first survey interview consent draft with English alternative; no sending,PLANNED
 P0-03,P0,1,QA,P0-01;P0-02,Review integrated baseline,tests/integration; docs/reviews,G0 evidence; locale/catalog scaffold test; failures recorded; no spend,PLANNED
 P1-01,P1,2,CORE,P0-03,Deterministic provider and sample flows,packages/providers; packages/orchestrator; packages/fixtures,Mock success streaming cancel timeout quota; usable sample fixtures; localized id/en mock copy,PLANNED
