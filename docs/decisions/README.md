@@ -11,5 +11,6 @@ Each record needs Rayyan's acceptance at gate G0. "Authorized" marks a point tha
 | [ADR-005](ADR-005-public-repository.md) | Public repository without a license | proposed, visibility authorized |
 | [ADR-006](ADR-006-mock-only-safety.md) | Fail-closed configuration, network denial and secret scanning | proposed |
 | [ADR-007](ADR-007-contracts-v1.md) | Contracts v1 and changes to the kit's draft | proposed |
+| [ADR-008](ADR-008-merge-gate.md) | CI checks and founder approval before merge | proposed, direction authorized |
 
 [DEPENDENCY-INVENTORY.md](DEPENDENCY-INVENTORY.md) lists every npm package and its license.
