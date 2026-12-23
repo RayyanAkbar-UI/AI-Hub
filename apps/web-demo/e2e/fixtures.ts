@@ -75,6 +75,35 @@ export const VIEWS = [
   '#settings',
 ] as const;
 
+/**
+ * Opens a view with a new page load and waits until the stored data is shown. A change of the
+ * address alone returns before the app has drawn the new view, so a check right after it could
+ * still read the view before.
+ */
+export const openView = async (page: Page, view: string) => {
+  await page.goto(`/${view}`);
+  await page.reload();
+  await expect(page.locator('.credits')).toBeVisible();
+};
+
+/** The unsent text in the database, which can be a moment behind the screen. */
+export const storedDraft = (page: Page): Promise<string> =>
+  page.evaluate(
+    () =>
+      new Promise<string>((resolve, reject) => {
+        const open = indexedDB.open('ai-hub-demo');
+        open.onerror = () => reject(new Error('open failed'));
+        open.onsuccess = () => {
+          const read = open.result.transaction('state').objectStore('state').get('current');
+          read.onerror = () => reject(new Error('read failed'));
+          read.onsuccess = () => {
+            resolve((read.result as { draft: { text: string } }).draft.text);
+            open.result.close();
+          };
+        };
+      }),
+  );
+
 /** Leaves the introduction, which a first visit shows above the workspace. */
 export const skipIntroduction = async (page: Page, locale: Locale = 'id') => {
   const [next, skip] = locale === 'id' ? ['Lanjutkan', 'Lewati'] : ['Continue', 'Skip'];

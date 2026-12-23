@@ -139,8 +139,14 @@ export const close = async ({ browser }: App): Promise<void> => {
   );
 };
 
-/** Sends the close message of the title bar button to the window with this title. */
-export const closeMainWindow = (title: string): void => {
+/**
+ * Sends the close message of the title bar button to the window with this title. With keys, it
+ * types them first, as the keyboard would, and then waits for the given time.
+ */
+export const closeMainWindow = (
+  title: string,
+  { keys = '', waitMs = 0 }: { readonly keys?: string; readonly waitMs?: number } = {},
+): void => {
   powershell(`
     $name = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(title).toString('base64')}'))
     Add-Type -Namespace Win -Name Api -MemberDefinition '
@@ -148,6 +154,14 @@ export const closeMainWindow = (title: string): void => {
       [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr a, IntPtr b);'
     $window = [Win.Api]::FindWindow([NullString]::Value, $name)
     if ($window -eq [IntPtr]::Zero) { throw 'No window' }
+    if ('${keys}' -ne '') {
+      Add-Type -AssemblyName System.Windows.Forms
+      $app = Get-Process ai-hub-demo | Select-Object -First 1
+      if (-not (New-Object -ComObject WScript.Shell).AppActivate($app.Id)) { throw 'No window' }
+      Start-Sleep -Milliseconds 400
+      [System.Windows.Forms.SendKeys]::SendWait('${keys}')
+      if (${waitMs} -gt 0) { Start-Sleep -Milliseconds ${waitMs} }
+    }
     [void][Win.Api]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)`);
 };
 

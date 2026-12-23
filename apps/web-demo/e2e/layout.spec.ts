@@ -1,5 +1,14 @@
 import AxeBuilder from '@axe-core/playwright';
-import { chooseLanguage, chooseTheme, expect, runTask, test, text, VIEWS } from './fixtures.ts';
+import {
+  chooseLanguage,
+  chooseTheme,
+  expect,
+  openView,
+  runTask,
+  test,
+  text,
+  VIEWS,
+} from './fixtures.ts';
 import { expectEveryViewToFit } from './layout-checks.ts';
 
 for (const locale of ['id', 'en'] as const) {
@@ -36,8 +45,7 @@ for (const locale of ['id', 'en'] as const) {
       await scan('consent dialog');
       await page.keyboard.press('Escape');
       for (const view of [...VIEWS, new URL(page.url()).hash]) {
-        await page.goto(`/${view}`);
-        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+        await openView(page, view);
         await scan(view);
       }
       await page.goto('/#settings');
@@ -57,8 +65,7 @@ test('shows no text of the other language in any view', async ({ page }) => {
   const read = async (): Promise<string[]> => {
     const found: string[] = [];
     for (const view of VIEWS) {
-      await page.goto(`/${view}`);
-      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      await openView(page, view);
       await expect(page.locator('.estimate')).toHaveCount(
         await page.locator('form.composer').count(),
       );

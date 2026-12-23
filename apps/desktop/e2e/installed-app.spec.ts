@@ -149,6 +149,50 @@ test('keeps language, theme and conversation after a restart', async () => {
   await close(app);
 });
 
+test('keeps text that was typed just before the window closes', async () => {
+  test.setTimeout(180_000);
+  // Text can be lost in the moment before it is stored. The log shows how long that is here.
+  for (const waitMs of [0, 50, 100, 250, 1_000]) {
+    let app = await start();
+    const { page } = app;
+    const field = (at: Page) => at.getByRole('textbox', { name: en('composer.promptLabel') });
+    await page.evaluate(() => {
+      const put = Reflect.get(IDBObjectStore.prototype, 'put') as (
+        ...args: unknown[]
+      ) => IDBRequest<IDBValidKey>;
+      let typed = 0;
+      document.addEventListener('input', () => (typed = performance.now()), { capture: true });
+      Reflect.set(IDBObjectStore.prototype, 'put', function (this: IDBObjectStore, ...args: []) {
+        this.transaction.addEventListener('complete', () => {
+          Object.assign(globalThis, { storedAfter: performance.now() - typed });
+        });
+        return put.apply(this, args);
+      });
+    });
+    await field(page).press('x');
+    const measure = () =>
+      page.evaluate(() => (globalThis as { storedAfter?: number }).storedAfter ?? -1);
+    await expect.poll(measure).toBeGreaterThan(0);
+    const storedAfter = await measure();
+    await field(page).fill('');
+    await field(page).focus();
+    const text = `draft${waitMs}`;
+    closeMainWindow(en('app.documentTitle'), { keys: text, waitMs });
+    await until('the app has ended', () => runningCount() === 0);
+    await close(app);
+
+    app = await start();
+    await expect(app.page.locator('.credits')).toBeVisible();
+    const kept = await field(app.page).inputValue();
+    console.log(
+      `Stored ${storedAfter.toFixed(1)} ms after typing. Closed ${waitMs} ms after the last key: "${kept}" of "${text}"`,
+    );
+    if (waitMs >= 250) expect(kept).toBe(text);
+    await field(app.page).fill('');
+    await close(app);
+  }
+});
+
 test('saves every sample file unchanged to the Downloads folder', async () => {
   const app = await start();
   const { page } = app;
@@ -230,6 +274,9 @@ test('fits the window at 200% zoom in both languages', async () => {
     await expect(page.locator('html')).toHaveAttribute('lang', language);
     for (const view of VIEWS) {
       await show(page, view);
+      // A change of the address alone returns before the new view is drawn.
+      await page.reload();
+      await expect(page.locator('.credits')).toBeVisible();
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       );

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, runTask, VIEWS } from './fixtures.ts';
+import { expect, openView, runTask, VIEWS } from './fixtures.ts';
 
 /** Text or controls that reach past the window, or do not fit their own box. */
 const findClipped = (page: Page): Promise<string[]> =>
@@ -50,8 +50,7 @@ export const expectEveryViewToFit = async (page: Page, locale: 'id' | 'en'): Pro
   const conversation = await fillWithLongTexts(page, locale);
   const project = new URL(page.url()).hash;
   for (const view of [...VIEWS, conversation, project]) {
-    await page.goto(`/${view}`);
-    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await openView(page, view);
     expect(await findClipped(page), view).toEqual([]);
     const toggle = page.locator('.rail-toggle');
     if (!(await toggle.isVisible())) continue;
