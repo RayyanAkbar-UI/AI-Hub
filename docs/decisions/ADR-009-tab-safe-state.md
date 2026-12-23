@@ -1,7 +1,7 @@
 # ADR-009 — Safe shared state for several tabs
 
 Date: 2026-12-23
-Status: proposed. Implemented in the P1-R2 pull request, which may not be merged before Rayyan accepts this record. Independent verification is P1-R3.
+Status: accepted by Rayyan on 2026-12-23, before the P1-R2 merge. Independent verification is P1-R3.
 Owner: Coordinator
 
 ## Problem

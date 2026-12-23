@@ -13,54 +13,57 @@ test('the page policy blocks outbound calls without help from the script guard',
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const target = `127.0.0.1:${(server.address() as AddressInfo).port}`;
 
-  await openApp(page);
-  const result = await page.evaluate(async (host) => {
-    // A new frame has untouched browser APIs, but inherits the page's policy.
-    const frame = document.body.appendChild(document.createElement('iframe'));
-    const clean = frame.contentWindow as unknown as typeof globalThis;
-    const violations: string[] = [];
-    for (const source of [document, frame.contentDocument]) {
-      source?.addEventListener('securitypolicyviolation', (event) => {
-        violations.push(event.effectiveDirective);
-      });
-    }
-    const outcome = (action: Promise<unknown>) =>
-      action.then(
-        () => 'allowed',
-        () => 'blocked',
-      );
-    const loaded = (target: EventTarget, success: string) =>
-      new Promise((resolve, reject) => {
-        target.addEventListener(success, resolve);
-        target.addEventListener('error', () => reject(new Error('refused')));
-      });
+  try {
+    await openApp(page);
+    const result = await page.evaluate(async (host) => {
+      // A new frame has untouched browser APIs, but inherits the page's policy.
+      const frame = document.body.appendChild(document.createElement('iframe'));
+      const clean = frame.contentWindow as unknown as typeof globalThis;
+      const violations: string[] = [];
+      for (const source of [document, frame.contentDocument]) {
+        source?.addEventListener('securitypolicyviolation', (event) => {
+          violations.push(event.effectiveDirective);
+        });
+      }
+      const outcome = (action: Promise<unknown>) =>
+        action.then(
+          () => 'allowed',
+          () => 'blocked',
+        );
+      const loaded = (target: EventTarget, success: string) =>
+        new Promise((resolve, reject) => {
+          target.addEventListener(success, resolve);
+          target.addEventListener('error', () => reject(new Error('refused')));
+        });
 
-    const image = new Image();
-    const imageLoaded = loaded(image, 'load');
-    image.src = `http://${host}/pixel.png`;
-    const script = document.createElement('script');
-    script.textContent = 'globalThis.inlineScriptRan = true';
-    document.head.append(script);
+      const image = new Image();
+      const imageLoaded = loaded(image, 'load');
+      image.src = `http://${host}/pixel.png`;
+      const script = document.createElement('script');
+      script.textContent = 'globalThis.inlineScriptRan = true';
+      document.head.append(script);
 
-    return {
-      usesCleanFetch: clean.fetch !== globalThis.fetch,
-      fetch: await outcome(clean.fetch(`http://${host}/v1`)),
-      socket: await outcome(loaded(new clean.WebSocket(`ws://${host}/v1`), 'open')),
-      image: await outcome(imageLoaded),
-      inlineScriptRan: 'inlineScriptRan' in globalThis,
-      violations: violations.sort(),
-    };
-  }, target);
-  await new Promise((resolve) => server.close(resolve));
-  expect(result).toMatchObject({
-    usesCleanFetch: true,
-    fetch: 'blocked',
-    socket: 'blocked',
-    image: 'blocked',
-    inlineScriptRan: false,
-  });
-  expect(result.violations).toEqual(['connect-src', 'connect-src', 'img-src', 'script-src-elem']);
-  expect(connections).toBe(0);
+      return {
+        usesCleanFetch: clean.fetch !== globalThis.fetch,
+        fetch: await outcome(clean.fetch(`http://${host}/v1`)),
+        socket: await outcome(loaded(new clean.WebSocket(`ws://${host}/v1`), 'open')),
+        image: await outcome(imageLoaded),
+        inlineScriptRan: 'inlineScriptRan' in globalThis,
+        violations: violations.sort(),
+      };
+    }, target);
+    expect(result).toMatchObject({
+      usesCleanFetch: true,
+      fetch: 'blocked',
+      socket: 'blocked',
+      image: 'blocked',
+      inlineScriptRan: false,
+    });
+    expect(result.violations).toEqual(['connect-src', 'connect-src', 'img-src', 'script-src-elem']);
+    expect(connections).toBe(0);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });
 
 test('shows markup in a prompt as plain text, also after a reload', async ({ page }) => {
