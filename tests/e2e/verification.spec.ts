@@ -1,4 +1,4 @@
-import type { Browser, BrowserContext, Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 import { deleteData, expect, openApp, runTask, startTask, status, test } from './support.ts';
 import {
   allMessages,
@@ -11,6 +11,7 @@ import {
   switchSignalOff,
   userMessages,
 } from './tabs-support.ts';
+import { openUnmanagedTabs } from './unmanaged-tabs.ts';
 
 /* P1-R3: independent checks of QA-01 and QA-02 on the commit that contains both fixes. */
 
@@ -103,73 +104,18 @@ test('a reset while the license text is open shows on the way back, also offline
   await expect(credits(other)).toHaveText('995 kredit demo');
 });
 
-/**
- * Tabs that Playwright does not manage. It keeps its own tabs visible, and a visible tab is
- * never frozen. The outbound guard of support.ts does not see these tabs, but the policy of
- * the page still blocks every connection.
- */
-const openUnmanagedTabs = async (browser: Browser, url: string) => {
-  const session = await browser.newBrowserCDPSession();
-  const { browserContextId } = await session.send('Target.createBrowserContext');
-  const openTab = async () => {
-    const { targetId } = await session.send('Target.createTarget', { url, browserContextId });
-    const { sessionId } = await session.send('Target.attachToTarget', { targetId, flatten: false });
-    let lastId = 0;
-    const waiting = new Map<number, (reply: { result?: unknown; error?: unknown }) => void>();
-    session.on('Target.receivedMessageFromTarget', (event) => {
-      if (event.sessionId !== sessionId) return;
-      const reply = JSON.parse(event.message) as { id?: number; result?: unknown };
-      if (reply.id !== undefined) waiting.get(reply.id)?.(reply);
-    });
-    const send = async (method: string, params: object = {}): Promise<unknown> => {
-      lastId += 1;
-      const id = lastId;
-      const { promise, resolve } = Promise.withResolvers<{ result?: unknown; error?: unknown }>();
-      waiting.set(id, resolve);
-      const message = JSON.stringify({ id, method, params });
-      await session.send('Target.sendMessageToTarget', { sessionId, message });
-      const { result, error } = await promise;
-      expect(error).toBeUndefined();
-      return result;
-    };
-    const evaluate = async (expression: string): Promise<unknown> => {
-      const reply = (await send('Runtime.evaluate', {
-        expression,
-        awaitPromise: true,
-        returnByValue: true,
-      })) as { result: { value?: unknown }; exceptionDetails?: unknown };
-      expect(reply.exceptionDetails).toBeUndefined();
-      return reply.result.value;
-    };
-    const texts = (selector: string) =>
-      evaluate(`[...document.querySelectorAll('${selector}')].map((item) => item.textContent)`);
-    const press = (selector: string) => evaluate(`document.querySelector('${selector}').click()`);
-    await expect.poll(() => texts('.credits')).toEqual(['1.000 kredit demo']);
-    return {
-      evaluate,
-      texts,
-      press,
-      setLifecycle: (state: 'frozen' | 'active') => send('Page.setWebLifecycleState', { state }),
-      type: async (text: string): Promise<void> => {
-        await evaluate(`document.querySelector('textarea').focus()`);
-        await send('Input.insertText', { text });
-      },
-    };
-  };
-  return {
-    openTab,
-    close: () => session.send('Target.disposeBrowserContext', { browserContextId }),
-  };
-};
-
 test('a tab that the browser froze during its task stores and charges nothing after a reset', async ({
   browser,
   baseURL,
+  outbound,
 }) => {
-  const { openTab, close } = await openUnmanagedTabs(browser, `${baseURL}/`);
+  const { openTab, close } = await openUnmanagedTabs(browser, outbound);
   try {
-    const sleeping = await openTab();
-    const other = await openTab();
+    const sleeping = await openTab(`${baseURL}/`);
+    const other = await openTab(`${baseURL}/`);
+    for (const tab of [sleeping, other]) {
+      await expect.poll(() => tab.texts('.credits')).toEqual(['1.000 kredit demo']);
+    }
     await sleeping.evaluate(`
       globalThis.ticks = 0;
       globalThis.frozen = 0;
@@ -204,6 +150,34 @@ test('a tab that the browser froze during its task stores and charges nothing af
   } finally {
     await close();
   }
+});
+
+test('the outbound guard also refuses and records requests and sockets of unmanaged tabs', async ({
+  browser,
+  outbound,
+}) => {
+  const { openTab, close } = await openUnmanagedTabs(browser, outbound);
+  try {
+    // A blank page has neither the app's policy nor its script guard.
+    const tab = await openTab('about:blank');
+    const results = await tab.evaluate(`(async () => {
+      const request = (url) =>
+        fetch(url, { mode: 'no-cors' }).then(() => 'allowed', () => 'refused');
+      const socket = await new Promise((resolve) => {
+        const connection = new WebSocket('wss://socket.invalid/v1');
+        connection.addEventListener('open', () => resolve('allowed'));
+        connection.addEventListener('error', () => resolve('refused'));
+      });
+      return [await request('https://provider.invalid/v1'), await request('http://plain.invalid/v1'), socket];
+    })()`);
+    expect(results).toEqual(['refused', 'refused', 'refused']);
+  } finally {
+    await close();
+  }
+  // Emptied here, because anything left would rightly fail this test too.
+  expect(new Set(outbound.splice(0))).toEqual(
+    new Set(['provider.invalid', 'plain.invalid', 'socket.invalid']),
+  );
 });
 
 interface Written {
