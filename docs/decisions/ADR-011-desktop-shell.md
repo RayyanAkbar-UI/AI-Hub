@@ -25,7 +25,7 @@ The demo must also run as a downloadable Windows app, without a second interface
 | Plugins | None. There is no shell, file system, network or updater access. |
 | Page policy | The policy of the web build stays, with `connect-src 'none'`. |
 | Navigation | The windows show only the app's own files. A new window opens only for the license texts. Every other address is refused. |
-| Debugging | The program opens no debugging port and has no developer tools. The test sets a port from outside, through an environment variable that WebView2 reads. |
+| Debugging | The program opens no debugging port and has no developer tools. The test sets a port from outside, through a WebView2 setting of the test computer that needs administrator rights. |
 
 **Data.** Preferences, conversations and projects are in `%LOCALAPPDATA%\aihub.desktop.demo`, separate from the program and from any browser. The app identifier and the address `http://tauri.localhost` decide where the data is found. Changing either one makes existing data invisible, so it needs a migration. Several windows follow ADR-009, because they share one WebView2 profile.
 

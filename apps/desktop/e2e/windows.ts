@@ -18,7 +18,7 @@ export const program = join(localData, 'AI Hub Demo', 'ai-hub-demo.exe');
 const uninstaller = join(localData, 'AI Hub Demo', 'uninstall.exe');
 export const appData = join(localData, 'aihub.desktop.demo');
 
-/** The program itself never opens a debugging port. WebView2 reads it from the environment. */
+/** The program itself never opens a debugging port. See allowInspection. */
 const PORT = 9333;
 const APP = 'http://tauri.localhost/';
 
@@ -73,24 +73,18 @@ const appPages = (context: BrowserContext): Page[] =>
 
 /**
  * Lets the test look into this one program. WebView2 reads the setting from the computer, so
- * nothing in the app changes.
+ * nothing in the app changes. GitHub's machine runs everything as administrator, and WebView2
+ * then ignores the environment variable and the setting of the user.
  */
 export const allowInspection = (): void => {
   powershell(`
-    $key = 'HKCU:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments'
+    $key = 'HKLM:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments'
     New-Item -Path $key -Force | Out-Null
     Set-ItemProperty -Path $key -Name 'ai-hub-demo.exe' -Value '--remote-debugging-port=${PORT}'`);
 };
 
 const launch = (): void => {
-  const child = spawn(program, [], {
-    env: {
-      ...process.env,
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}`,
-    },
-    stdio: 'ignore',
-    detached: true,
-  });
+  const child = spawn(program, [], { stdio: 'ignore', detached: true });
   child.unref();
 };
 
