@@ -182,13 +182,18 @@ test('R2-24: a version 1 client can neither read nor change version 2 data', asy
   context,
 }) => {
   await seedV1(page);
-  // A new old tab, with a run that waits before its answer.
+  // A new old tab, with an estimate for a later start and a run that waits before its answer.
   await openV1(page);
-  const runId = await page.evaluate(async (request) => {
-    const { v1 } = globalThis as unknown as V1Globals;
-    const { estimateId } = await v1.estimate(request);
-    return (await v1.startRun({ request, estimateId })).id;
-  }, v1Request(2));
+  const { runId, unusedEstimateId } = await page.evaluate(
+    async ([request, laterRequest]) => {
+      const { v1 } = globalThis as unknown as V1Globals;
+      const unused = await v1.estimate(laterRequest);
+      const { estimateId } = await v1.estimate(request);
+      const run = await v1.startRun({ request, estimateId });
+      return { runId: run.id, unusedEstimateId: unused.estimateId };
+    },
+    [v1Request(2), v1Request(4)] as const,
+  );
 
   const app = await context.newPage();
   await openApp(app);
@@ -208,7 +213,7 @@ test('R2-24: a version 1 client can neither read nor change version 2 data', asy
           load: await outcome(v1.loadState()),
           draft: await outcome(v1.saveState({ draft })),
           messages: await outcome(v1.saveState(patch)),
-          start: await outcome(v1.estimate(request)),
+          estimate: await outcome(v1.estimate(request)),
           reset: await outcome(v1.resetState()),
         };
       },
@@ -218,7 +223,7 @@ test('R2-24: a version 1 client can neither read nor change version 2 data', asy
     load: 'VersionError',
     draft: 'VersionError',
     messages: 'VersionError',
-    start: 'VersionError',
+    estimate: 'VersionError',
     reset: 'VersionError',
   };
 
@@ -230,6 +235,21 @@ test('R2-24: a version 1 client can neither read nor change version 2 data', asy
     return kinds.at(-1);
   }, runId);
   expect(completion).toBe('run.failed');
+
+  // Its estimate is from before the upgrade, so only the start itself can be refused.
+  const start = await page.evaluate(
+    ([request, estimateId]) => {
+      const { v1 } = globalThis as unknown as V1Globals;
+      return v1.startRun({ request, estimateId }).then(
+        () => 'allowed',
+        (error: unknown) => (error as Error).name,
+      );
+    },
+    [v1Request(4), unusedEstimateId] as const,
+  );
+  expect(start).toBe('VersionError');
+  expect(await readDatabase(app)).toEqual(before);
+
   expect(await useV1()).toEqual(refused);
   await openV1(page);
   expect(await useV1()).toEqual(refused);
@@ -344,6 +364,36 @@ for (const signal of ['on', 'off'] as const) {
     await expectDefaults(app);
   });
 }
+
+test('R2-31: old code cannot change the look when the browser refused to copy its choices', async ({
+  page,
+  context,
+}) => {
+  await seedV1(page, true);
+  // Like full storage: existing keys can be read and replaced, new ones are refused.
+  await context.addInitScript(() => {
+    const setItem = localStorage.setItem.bind(localStorage);
+    Storage.prototype.setItem = (key, value) => {
+      if (localStorage.getItem(key) === null) throw new DOMException('full', 'QuotaExceededError');
+      setItem(key, value);
+    };
+  });
+  const app = await context.newPage();
+  await openApp(app);
+  await expectDefaults(app);
+  await page.evaluate(() => {
+    localStorage.setItem('ai-hub.locale', 'en');
+    localStorage.setItem('ai-hub.theme', 'light');
+  });
+  await app.reload();
+  await expect(prompt(app)).toBeVisible();
+  await expectDefaults(app);
+  const second = await context.newPage();
+  await openApp(second);
+  await expectDefaults(second);
+  // The messages were upgraded all the same.
+  await expect(allMessages(second)).toHaveText(['Pesan versi 1']);
+});
 
 test('R2-31: two first tabs keep a choice that one of them makes right after the upgrade', async ({
   page,

@@ -24,6 +24,14 @@ const FIRST: PreferenceEpoch = { epoch: '10000000-0000-4000-8000-000000000001', 
 const SECOND: PreferenceEpoch = { epoch: '10000000-0000-4000-8000-000000000002', origin: 'new' };
 const UPGRADED: PreferenceEpoch = { ...FIRST, origin: 'upgraded' };
 
+const createThemeStore = (storage: PreferenceStorage) =>
+  createPreferenceStore({
+    storage: () => storage,
+    key: 'ai-hub.theme',
+    parse: (value) => (value === 'dark' || value === 'light' ? value : undefined),
+    fallback: 'dark',
+  });
+
 const keyFor = ({ epoch }: PreferenceEpoch): string => `${LOCALE_STORAGE_KEY}.${epoch}`;
 
 /** A new session of the app on this device. */
@@ -60,7 +68,9 @@ describe('language preference', () => {
 
   it.each(['', 'EN', 'en-US', 'fr', '{"locale":"en"}'])('falls back from %j', (value) => {
     expect(open(memoryStorage({ [keyFor(FIRST)]: value })).get()).toBe('id');
-    expect(open(memoryStorage({ [LOCALE_STORAGE_KEY]: value }), UPGRADED).get()).toBe('id');
+    const storage = memoryStorage({ [LOCALE_STORAGE_KEY]: value });
+    createLocaleStore(() => storage).migrate(UPGRADED);
+    expect(open(storage, UPGRADED).get()).toBe('id');
   });
 
   it('still switches when storage is blocked, until the state is reset', () => {
@@ -136,13 +146,6 @@ describe('language preference from version 1', () => {
 
   it('never replaces a choice that another tab makes during the first adoption', () => {
     const inner = memoryStorage({ [LOCALE_STORAGE_KEY]: 'en', 'ai-hub.theme': 'light' });
-    const themes = (storage: PreferenceStorage) =>
-      createPreferenceStore({
-        storage: () => storage,
-        key: 'ai-hub.theme',
-        parse: (value) => (value === 'dark' || value === 'light' ? value : undefined),
-        fallback: 'dark',
-      });
     // Runs after any read of this tab, so between that read and whatever the tab does next.
     let interrupt = (): void => undefined;
     const interrupted: PreferenceStorage = {
@@ -163,13 +166,13 @@ describe('language preference from version 1', () => {
     expect(open(inner, UPGRADED).get()).toBe('id');
 
     interrupt = () => {
-      const other = themes(inner);
+      const other = createThemeStore(inner);
       other.adopt(UPGRADED);
       other.set('dark');
       inner.setItem('ai-hub.theme', 'light');
     };
-    themes(interrupted).adopt(UPGRADED);
-    const reloaded = themes(inner);
+    createThemeStore(interrupted).adopt(UPGRADED);
+    const reloaded = createThemeStore(inner);
     reloaded.adopt(UPGRADED);
     expect(reloaded.get()).toBe('dark');
     expect(open(inner, UPGRADED).get()).toBe('id');
@@ -184,6 +187,58 @@ describe('language preference from version 1', () => {
     storage.setItem(LOCALE_STORAGE_KEY, 'en');
     expect(open(storage, UPGRADED).get()).toBe('id');
   });
+
+  it.each([
+    {
+      setting: 'language',
+      create: (storage: PreferenceStorage) => createLocaleStore(() => storage),
+      key: LOCALE_STORAGE_KEY,
+      fallback: 'id',
+      first: 'id',
+      later: 'en',
+    },
+    {
+      setting: 'theme',
+      create: createThemeStore,
+      key: 'ai-hub.theme',
+      fallback: 'dark',
+      first: 'dark',
+      later: 'light',
+    },
+  ])(
+    'gives the default $setting if the copy was refused, whatever version 1 code saves later',
+    ({ create, key, fallback, first, later }) => {
+      const inner = memoryStorage({ [key]: first });
+      let full = true;
+      const storage: PreferenceStorage = {
+        ...inner,
+        setItem: (name, value) => {
+          if (full && inner.getItem(name) === null) {
+            throw new DOMException('full', 'QuotaExceededError');
+          }
+          inner.setItem(name, value);
+        },
+      };
+      const load = (epoch: PreferenceEpoch) => {
+        const store = create(storage);
+        store.adopt(epoch);
+        return store;
+      };
+      create(storage).migrate(UPGRADED);
+      storage.setItem(key, later);
+      const store = load(UPGRADED);
+      expect(store.get()).toBe(fallback);
+      expect(load(UPGRADED).get()).toBe(fallback);
+
+      // The person can still choose, and a reset still gives the default.
+      full = false;
+      (store.set as (value: string) => void)(later);
+      expect(load(UPGRADED).get()).toBe(later);
+      store.adopt(SECOND);
+      expect(store.get()).toBe(fallback);
+      expect(load(SECOND).get()).toBe(fallback);
+    },
+  );
 });
 
 describe('formatting', () => {

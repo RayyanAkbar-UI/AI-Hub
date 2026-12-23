@@ -16,7 +16,9 @@ export interface PreferenceStore<T> {
   readonly set: (value: T) => void;
   /**
    * Copies the version 1 choice, or the default, to an upgraded epoch. Call it only while no
-   * other tab can know that epoch. A later call could replace a newer choice.
+   * other tab can know that epoch. A later call could replace a newer choice. Nothing else
+   * reads the version 1 choice, because old code can still change it. If the browser refuses
+   * the copy, the default applies.
    */
   readonly migrate: (upgraded: PreferenceEpoch) => void;
   /** Shows the choice saved for this epoch, or the default. Adopting it again does nothing. */
@@ -60,15 +62,7 @@ export const createPreferenceStore = <T extends string>(options: {
     for (const listener of listeners) listener();
   };
 
-  const legacyChoice = (): T => options.parse(read(options.key)) ?? options.fallback;
-
-  const load = ({ epoch, origin }: PreferenceEpoch): T => {
-    const saved = read(keyFor(epoch));
-    if (saved !== null || origin === 'new') return options.parse(saved) ?? options.fallback;
-    // Only if the copy from the upgrade is missing. Writing it now could replace a choice
-    // that another tab has made since the read above.
-    return legacyChoice();
-  };
+  const load = (key: string): T => options.parse(read(key)) ?? options.fallback;
 
   return {
     get: () => current,
@@ -76,12 +70,12 @@ export const createPreferenceStore = <T extends string>(options: {
       if (adopted) write(keyFor(adopted.epoch), value);
       change(value);
     },
-    migrate: ({ epoch }) => write(keyFor(epoch), legacyChoice()),
+    migrate: ({ epoch }) => write(keyFor(epoch), load(options.key)),
     adopt: (next) => {
       const previous = adopted;
       if (previous?.epoch === next.epoch) return;
       adopted = next;
-      change(load(next));
+      change(load(keyFor(next.epoch)));
       if (!previous) return;
       // Tidying only. A key that stays behind is never read again.
       attempt((storage) => storage.removeItem(keyFor(previous.epoch)));
