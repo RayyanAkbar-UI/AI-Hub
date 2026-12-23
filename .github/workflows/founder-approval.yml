@@ -1,0 +1,24 @@
+name: Founder approval
+
+# Waits in the protected "founder-approval" environment until the founder
+# approves this commit. The job must never be conditional: GitHub reports a
+# skipped job as successful. Approval does not merge the pull request.
+on:
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: founder-approval-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  founder-approval:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: founder-approval
+    steps:
+      - name: Record the approved commit
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: echo "Founder approved commit $HEAD_SHA"
