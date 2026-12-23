@@ -1,0 +1,40 @@
+# AI Hub web demo
+
+The Phase 0 screen: one simulated task flow in Bahasa Indonesia and English. No API key, account or network connection is needed. All answers are fixed samples.
+
+## Run it
+
+Requires Node 26.15.1 or later in the 26 line, and pnpm 12.30.1 (`npm install --global pnpm@12.30.1`).
+
+```sh
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+Offline use needs the production build: `pnpm build`, then `pnpm --filter @ai-hub/web-demo preview`.
+
+## Configuration
+
+No configuration is needed. The two settings are `AI_HUB_MODE` (only `mock`) and `AI_HUB_LIVE_ENABLED` (only `false`). They can come from two places:
+
+1. Process environment variables, which win.
+2. One optional file: `.env` in the repository root. Copy `.env.example` to create it, and save it as UTF-8.
+
+Each place is checked by itself. A prohibited value in either one stops `dev`, `build` and `preview`, even when the other says `mock`. Any other `.env` file in the repository root or in this folder, such as `.env.local`, also stops them.
+
+## Check it
+
+| Command, from the repository root                                 | Purpose                                                                          |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `pnpm check`                                                      | Lint, types, unit tests, refused configurations, build, secret scan and licenses |
+| `pnpm --filter @ai-hub/web-demo exec playwright install chromium` | Download the test browser once                                                   |
+| `pnpm test:e2e`                                                   | Browser tests against the production build                                       |
+| `pnpm check:config`                                               | Run the real commands with live and unknown settings, and expect refusal         |
+| `pnpm check:env`                                                  | Report provider credentials by name only                                         |
+
+The QA folders in the repository root run with the same commands, and linting and type checks cover them:
+
+- `pnpm test` runs `*.test.ts` and `*.spec.ts` files in `tests/integration`, with outbound network access blocked. Run only that folder with `pnpm test tests/integration`.
+- `pnpm test:e2e` runs the same file names in `tests/e2e` against the production build. Run only that folder with `pnpm test:e2e --project=qa`.
+
+Both folders may be empty or missing. A file with any other name is not run as a test.

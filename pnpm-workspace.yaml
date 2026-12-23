@@ -1,0 +1,13 @@
+packages:
+  - packages/*
+  - apps/*
+
+# Exact versions only, and nothing published in the last seven days.
+savePrefix: ''
+minimumReleaseAge: 10080
+
+engineStrict: true
+
+# Dependency install scripts stay blocked unless a package is listed here.
+strictDepBuilds: true
+allowBuilds: {}

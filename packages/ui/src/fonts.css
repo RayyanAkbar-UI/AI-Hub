@@ -1,0 +1,15 @@
+/* Bundled SIL Open Font License 1.1 fonts. No runtime font CDN. See ADR-004. */
+@import '@fontsource-variable/inter/wght.css';
+@import '@fontsource-variable/space-grotesk/wght.css';
+@import '@fontsource-variable/jetbrains-mono/wght.css';
+
+/*
+ * tokens.css stays byte-identical to the Design System, which names the static
+ * families. This file maps the bundled variable families onto the same tokens.
+ */
+:root {
+  --ah-font-display:
+    'Space Grotesk Variable', 'Space Grotesk', 'Inter Variable', Inter, system-ui, sans-serif;
+  --ah-font-ui: 'Inter Variable', Inter, 'Segoe UI', system-ui, sans-serif;
+  --ah-font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+}

@@ -1,10 +1,28 @@
 # AI Hub — Development Kit
-Revision 1.1 | Planning date: 2026-12-23 | Status: specification, not implemented software
+Revision 1.1 | Planning date: 2026-12-23 | Status: specification with a mock-only Phase 0 demo
 
 ## Mission
 Build an original AI workspace that combines commercially available frontier capabilities from multiple providers with AI Hub-owned tools, shared context, and cross-model workflows. It is not an account rental service, a clone of a proprietary interface, or a claim of affiliation with any provider.
 
 Target Indonesia first, with international expansion later. English is mandatory for engineering communication, code, docs and handoffs. Product-facing UI defaults to Bahasa Indonesia (id-ID) on first launch; English is a persistent selectable alternative. Both locales are required from P1.
+
+## Run the demo
+The demo is one simulated screen in Bahasa Indonesia and English. It needs no account, API key or `.env` file.
+
+1. Install [Node.js](https://nodejs.org/) 26.15.1 or a later 26 release, and Git.
+2. Install the pinned package manager: `npm install --global pnpm@12.30.1`
+3. Download the code and its packages, then start the demo:
+
+```sh
+git clone https://github.com/RayyanAkbar-UI/AI-Hub.git
+cd AI-Hub
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+4. Open the address shown in the terminal, normally http://127.0.0.1:5173. Press Ctrl+C to stop.
+
+Until the Phase 0 pull request is merged, run `git switch p0-01-scaffold` after `cd AI-Hub`. See [apps/web-demo/README.md](apps/web-demo/README.md) for configuration, offline use and tests. These steps were tested on Linux only.
 
 ## Start here
 1. Read DEVELOPMENT-TIMELINE.md for the roadmap and financial gates.

@@ -1,0 +1,20 @@
+import type { ErrorCode } from '@ai-hub/contracts';
+import type { ParamsFor } from './params.ts';
+import type { MessageKey } from './types.ts';
+
+type PlainKey = { [K in MessageKey]: ParamsFor<K> extends undefined ? K : never }[MessageKey];
+
+/** Adding an error code without a message in both languages fails type checking. */
+export const ERROR_MESSAGE_KEYS = {
+  INVALID_INPUT: 'error.invalidInput',
+  FORBIDDEN: 'error.forbidden',
+  MODE_DISABLED: 'error.modeDisabled',
+  CAPABILITY_UNAVAILABLE: 'error.unavailable',
+  QUOTA_EXCEEDED: 'error.quotaExceeded',
+  ESTIMATE_EXPIRED: 'error.estimateExpired',
+  RATE_LIMITED: 'error.rateLimited',
+  PROVIDER_TIMEOUT: 'error.providerTimeout',
+  JOB_CANCELLED: 'error.jobCancelled',
+  VALIDATION_FAILED: 'error.validationFailed',
+  UNKNOWN_USAGE: 'error.unknownUsage',
+} as const satisfies Record<ErrorCode, PlainKey>;
