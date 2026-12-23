@@ -176,6 +176,20 @@ export const pressKeys = (keys: string): void => {
     Start-Sleep -Milliseconds 400`);
 };
 
+/** Saves what the screen shows, with the window in front. */
+export const screenPicture = (name: string): void => {
+  powershell(`
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $app = Get-Process ai-hub-demo | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+    if (-not (New-Object -ComObject WScript.Shell).AppActivate($app.Id)) { throw 'No window' }
+    Start-Sleep -Milliseconds 400
+    $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $image = New-Object System.Drawing.Bitmap $area.Width, $area.Height
+    $drawing = [System.Drawing.Graphics]::FromImage($image)
+    $drawing.CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
+    $image.Save('${join(evidence, `${name}.png`)}')`);
+};
+
 export const windowTitle = (): string =>
   powershell(
     `[Console]::OutputEncoding = [Text.Encoding]::UTF8; (Get-Process ai-hub-demo | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1).MainWindowTitle`,

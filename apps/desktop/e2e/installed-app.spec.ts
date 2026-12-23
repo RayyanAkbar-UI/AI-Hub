@@ -17,6 +17,7 @@ import {
   pressKeys,
   program,
   runningCount,
+  screenPicture,
   start,
   startAgain,
   unblockNetwork,
@@ -274,16 +275,26 @@ test('fits the window at 200% zoom in both languages', async () => {
     await expect(page.locator('html')).toHaveAttribute('lang', language);
     for (const view of VIEWS) {
       await show(page, view);
-      // A change of the address alone returns before the new view is drawn.
-      await page.reload();
-      await expect(page.locator('.credits')).toBeVisible();
+      // Changes together with the view. No reload, because the zoom must stay.
+      await expect(page.locator(`.rail-link[href="#${view}"]`)).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+      expect(await size(), `zoom of ${view}`).toEqual(zoomed);
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       );
       expect(overflow, `${view} in ${language}`).toBeLessThanOrEqual(0);
     }
     await show(page, 'chat/new');
-    await picture(page, `zoom-200-${language}`);
+    await expect(page.locator('.rail-link[href="#chat/new"]')).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    // Of the screen, because the picture of the page showed the normal size.
+    console.log(`Zoom in ${language}: ${JSON.stringify({ before, zoomed })}`);
+    screenPicture(`zoom-200-${language}`);
+    expect(await size(), 'zoom after the picture').toEqual(zoomed);
   }
   pressKeys('^0');
   await expect.poll(async () => (await size()).ratio).toBe(before.ratio);
