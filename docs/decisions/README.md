@@ -14,3 +14,12 @@ Each record needs Rayyan's acceptance at gate G0. "Authorized" marks a point tha
 | [ADR-008](ADR-008-merge-gate.md) | CI checks and founder approval before merge | proposed, direction authorized |
 
 [DEPENDENCY-INVENTORY.md](DEPENDENCY-INVENTORY.md) lists every npm package and its license.
+
+## Known defects
+
+P0-03 QA reproduced both defects. Rayyan made the fixes mandatory before gate G1. Neither is fixed yet, and the tests in `tests/e2e/regression.spec.ts` describe the current, wrong behavior.
+
+| Defect | Owner | Fixed when |
+| --- | --- | --- |
+| QA-01: once the offline worker is installed, the third-party licenses link opens the app instead of the license text | UX | The link shows the license text online and offline, and the QA-01 test checks for it |
+| QA-02: a tab can bring deleted messages back, and the last tab to save removes the other tab's messages | COORD with UX | A reset reaches every open tab, deleted messages never return, messages from both tabs are kept, and both QA-02 tests check for it |
