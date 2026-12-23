@@ -1,2 +1,11 @@
-// Runs a task over one or several models. Added in P1-01. ADR-010 describes the boundary.
-export {};
+export {
+  estimateTask,
+  planTask,
+  SILENCE_LIMIT_SECONDS,
+  simulatedCharge,
+  type PlannedAnswer,
+  type TaskPlan,
+  type ToolFlow,
+} from './plan.ts';
+export { APPROVAL_LIMIT_MS, runTask, type EventBody, type RunTaskOptions } from './run-task.ts';
+export { createTaskRecord, type RecordedAnswer, type TaskRecord } from './record.ts';

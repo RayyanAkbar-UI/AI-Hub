@@ -1,7 +1,7 @@
 # ADR-010 — Contract additions for the demo journeys
 
 Date: 2026-12-23
-Status: proposed. It needs Rayyan's acceptance before the P1-00 pull request is merged.
+Status: accepted by Rayyan on 2026-12-23, before the P1-00 merge.
 Owner: Coordinator
 
 ## Problem
