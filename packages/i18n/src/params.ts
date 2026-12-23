@@ -26,6 +26,7 @@ export const messageParams = {
   'consent.memoryStatusOn': { time: 'string' },
   'project.delete': { name: 'string' },
   'note.delete': { text: 'string' },
+  'billing.estimateChanged': { credits: 'number' },
 } as const satisfies Partial<Record<MessageKey, Readonly<Record<string, ParamType>>>>;
 
 type Declared = typeof messageParams;

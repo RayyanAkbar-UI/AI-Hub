@@ -11,6 +11,7 @@ import { ProjectsPage } from './ProjectsPage.tsx';
 import { ConversationList, newestFirst, Rail } from './Rail.tsx';
 import { navigate, onMoved, parseRoute, useHash } from './route.ts';
 import { SettingsPage } from './SettingsPage.tsx';
+import { StopBar } from './StopBar.tsx';
 import { TaskPage } from './TaskPage.tsx';
 import { viewOfTask } from './task-request.ts';
 import { useWorkspace } from './use-workspace.ts';
@@ -76,6 +77,18 @@ export const App = ({ client }: { readonly client: AiHubClient }) => {
     [clearNotice],
   );
 
+  const { stop } = workspace;
+  const running = run !== null;
+  useEffect(() => {
+    if (!running) return;
+    const stopOnEscape = (event: KeyboardEvent): void => {
+      // In a dialog, Escape belongs to the dialog.
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) stop();
+    };
+    document.addEventListener('keydown', stopOnEscape);
+    return () => document.removeEventListener('keydown', stopOnEscape);
+  }, [running, stop]);
+
   const files = useMemo(
     () => ({ samples, download, read: (id: Uuid) => client.downloadSampleArtifact(id) }),
     [samples, download, client],
@@ -123,6 +136,9 @@ export const App = ({ client }: { readonly client: AiHubClient }) => {
             {notice ? noticeText(t, notice) : run ? t('run.running') : null}
             {!state && !notice && t('app.loading')}
           </div>
+
+          {/* The views with a composer have their own stop button. */}
+          {running && !('conversation' in route) && <StopBar onStop={stop} />}
 
           {!state && (
             <>
@@ -175,7 +191,7 @@ export const App = ({ client }: { readonly client: AiHubClient }) => {
           )}
 
           {(route.view === 'chat' || route.view === 'settings') && (
-            <About running={run !== null} onReset={onReset} />
+            <About running={running} onReset={onReset} />
           )}
         </main>
       </div>

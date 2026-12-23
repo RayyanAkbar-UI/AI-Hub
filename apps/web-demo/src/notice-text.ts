@@ -8,6 +8,8 @@ export const noticeText = (t: Translate, notice: Notice): string => {
   switch (notice.kind) {
     case 'completed':
       return t('run.completed', { credits: notice.credits });
+    case 'estimate_changed':
+      return t('billing.estimateChanged', { credits: notice.credits });
     case 'cancelled':
       switch (notice.reason) {
         case 'deleted':

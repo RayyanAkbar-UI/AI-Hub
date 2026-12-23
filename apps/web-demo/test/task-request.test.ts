@@ -1,9 +1,13 @@
 import {
+  AiHubError,
   DEMO_SAMPLES,
   LocaleSchema,
   ModelDescriptorSchema,
   TaskRequestSchema,
   TaskTypeSchema,
+  simulatedCredits,
+  type Estimate,
+  type TaskRequest,
   type LocalState,
 } from '@ai-hub/contracts';
 import { describe, expect, it } from 'vitest';
@@ -12,8 +16,10 @@ import {
   buildRequest,
   findSample,
   formatsOf,
+  quoteTask,
   SAMPLE_TASK,
   samplePrompts,
+  simulatedAmount,
   VIEW_TASK,
   viewOfTask,
 } from '../src/task-request.ts';
@@ -94,6 +100,81 @@ describe('toolPolicy', () => {
       uiLocale: 'id',
     });
     expect(toolPolicy).toEqual({ allowedCapabilities: allowed, requireApproval: true });
+  });
+});
+
+describe('quoteTask', () => {
+  const task = {
+    mode: 'mock',
+    prompt: 'Halo',
+    model,
+    options: {
+      taskType: 'ask',
+      conversationId: null,
+      projectId: null,
+      additionalModelIds: [],
+      outputFormat: null,
+      attachmentId: null,
+      useNotes: false,
+    },
+    state: { simulatedCreditBalance: 1_000 } as LocalState,
+    uiLocale: 'id',
+  } as const;
+  /** Like the service: refuses a request whose limit is below its cost. */
+  const serviceAt = (credits: number, balance = 1_000) => {
+    const limits: number[] = [];
+    return {
+      limits,
+      estimate: ({ request }: { request: TaskRequest }) => {
+        const limit = simulatedAmount(request.maxCharge);
+        limits.push(limit);
+        return credits > Math.min(limit, balance)
+          ? Promise.reject(
+              new AiHubError({
+                code: 'QUOTA_EXCEEDED',
+                humanMessage: 'x',
+                requestId: id,
+                retryable: false,
+                details: {},
+              }),
+            )
+          : Promise.resolve({
+              worstCaseCharge: { kind: 'simulated', simulatedCredits: credits },
+            } as Estimate);
+      },
+    };
+  };
+  const quote = (service: ReturnType<typeof serviceAt>, accepted: number | null) =>
+    quoteTask(service, {
+      epoch: id,
+      accepted: accepted === null ? null : simulatedCredits(accepted),
+      task,
+    });
+
+  it('limits the task to the cost that was shown', async () => {
+    const service = serviceAt(5);
+    const { request, isAccepted } = await quote(service, 5);
+    expect(isAccepted).toBe(true);
+    expect(request.maxCharge).toEqual({ kind: 'simulated', simulatedCredits: 5 });
+    expect(service.limits).toEqual([5]);
+  });
+
+  it('accepts a lower cost, and never a higher one', async () => {
+    expect((await quote(serviceAt(5), 10)).isAccepted).toBe(true);
+    const { estimate, isAccepted, request } = await quote(serviceAt(25), 15);
+    expect(isAccepted).toBe(false);
+    expect(simulatedAmount(estimate.worstCaseCharge)).toBe(25);
+    expect(simulatedAmount(request.maxCharge)).toBe(15);
+  });
+
+  it('accepts nothing if no cost was shown', async () => {
+    expect((await quote(serviceAt(5), null)).isAccepted).toBe(false);
+  });
+
+  it('still reports a balance that is too low', async () => {
+    await expect(quote(serviceAt(25, 20), 15)).rejects.toMatchObject({
+      data: { code: 'QUOTA_EXCEEDED' },
+    });
   });
 });
 

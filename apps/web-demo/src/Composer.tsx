@@ -2,7 +2,7 @@ import type { Artifact, Draft, ModelDescriptor, OutputFormat, TaskType } from '@
 import { MAX_PROMPT_CHARS } from '@ai-hub/contracts';
 import { ERROR_MESSAGE_KEYS } from '@ai-hub/i18n';
 import { Play, Square } from 'lucide-react';
-import { useEffect, useId, type KeyboardEvent, type Ref } from 'react';
+import { useId, type KeyboardEvent, type Ref } from 'react';
 import { formatText } from './demo-text.ts';
 import { usePreferences } from './preferences.tsx';
 import { formatsOf, simulatedAmount } from './task-request.ts';
@@ -145,16 +145,6 @@ export const Composer = ({
   const { t } = usePreferences();
   const id = useId();
   const formats = formatsOf(taskType);
-
-  useEffect(() => {
-    if (!running) return;
-    const stopOnEscape = (event: globalThis.KeyboardEvent): void => {
-      // In a dialog, Escape belongs to the dialog.
-      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) onStop();
-    };
-    document.addEventListener('keydown', stopOnEscape);
-    return () => document.removeEventListener('keydown', stopOnEscape);
-  }, [running, onStop]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;

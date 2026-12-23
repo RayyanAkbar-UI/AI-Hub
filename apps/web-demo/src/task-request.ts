@@ -1,14 +1,19 @@
 import {
+  AiHubError,
   DEMO_SAMPLES,
   OUTPUT_FORMATS,
+  simulatedCredits,
+  type AiHubClient,
   type Capability,
   type Charge,
   type DemoSample,
+  type Estimate,
   type LocalState,
   type Locale,
   type ModelDescriptor,
   type OutputFormat,
   type RunMode,
+  type SimulatedCredits,
   type TaskRequest,
   type TaskType,
   type Uuid,
@@ -100,6 +105,7 @@ export const buildRequest = ({
   state,
   uiLocale,
   questionId,
+  maxCredits = state.simulatedCreditBalance,
 }: {
   readonly mode: RunMode;
   readonly prompt: string;
@@ -108,6 +114,8 @@ export const buildRequest = ({
   readonly state: LocalState;
   readonly uiLocale: Locale;
   readonly questionId?: Uuid;
+  /** The most that the person has accepted. Without it, everything that is left. */
+  readonly maxCredits?: SimulatedCredits;
 }): TaskRequest => {
   const { taskType, conversationId, projectId, additionalModelIds, outputFormat } = options;
   const demoSample = findSample(prompt, taskType);
@@ -127,7 +135,7 @@ export const buildRequest = ({
     attachmentIds: options.attachmentId ? [options.attachmentId] : [],
     ...(outputFormat && { outputFormat }),
     memoryScope: options.useNotes ? 'project' : 'none',
-    maxCharge: { kind: 'simulated', simulatedCredits: state.simulatedCreditBalance },
+    maxCharge: { kind: 'simulated', simulatedCredits: maxCredits },
     maxOutputTokens: Math.min(MAX_OUTPUT_TOKENS, model.maxOutputTokens),
     toolPolicy: {
       allowedCapabilities: capabilitiesOf(taskType, outputFormat),
@@ -137,5 +145,39 @@ export const buildRequest = ({
   };
 };
 
-export const simulatedAmount = (charge: Charge): number =>
-  charge.kind === 'simulated' ? charge.simulatedCredits : 0;
+export const simulatedAmount = (charge: Charge): SimulatedCredits =>
+  charge.kind === 'simulated' ? charge.simulatedCredits : simulatedCredits(0);
+
+/**
+ * The estimate for a start. The request carries the accepted cost as its limit, so the service
+ * refuses to spend more. If the task costs more, or no cost was shown, nothing is accepted yet.
+ */
+export const quoteTask = async (
+  client: Pick<AiHubClient, 'estimate'>,
+  {
+    epoch,
+    accepted,
+    task,
+  }: {
+    readonly epoch: Uuid;
+    readonly accepted: SimulatedCredits | null;
+    readonly task: Omit<Parameters<typeof buildRequest>[0], 'maxCredits'>;
+  },
+): Promise<{
+  readonly request: TaskRequest;
+  readonly estimate: Estimate;
+  readonly isAccepted: boolean;
+}> => {
+  const request = buildRequest({ ...task, ...(accepted !== null && { maxCredits: accepted }) });
+  const estimate = await client.estimate({ request, epoch }).catch((error: unknown) => {
+    // Refused at the accepted cost. Without that limit, the estimate names the real cost.
+    const isLimit = error instanceof AiHubError && error.data.code === 'QUOTA_EXCEEDED';
+    if (!isLimit || accepted === null) throw error;
+    return client.estimate({ request: buildRequest(task), epoch });
+  });
+  return {
+    request,
+    estimate,
+    isAccepted: accepted !== null && simulatedAmount(estimate.worstCaseCharge) <= accepted,
+  };
+};

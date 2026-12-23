@@ -48,6 +48,8 @@ export const en = {
   'billing.estimate':
     'Estimated usage: {credits, plural, one {{credits, number} demo credit} other {{credits, number} demo credits}}',
   'billing.estimateLoading': 'Calculating the estimate…',
+  'billing.estimateChanged':
+    'The estimate is now {credits, plural, one {{credits, number} demo credit} other {{credits, number} demo credits}}. The task has not run. Press Run task again to accept it.',
   'billing.breakdown': 'Estimate details',
   'billing.breakdownItem':
     '{part}: {credits, plural, one {{credits, number} demo credit} other {{credits, number} demo credits}}',

@@ -653,6 +653,15 @@ select {
   display: contents;
 }
 
+/* Directly below the status, and like it always in view. */
+.stop-bar {
+  position: sticky;
+  top: 64px;
+  z-index: 1;
+  width: fit-content;
+  margin-inline-start: auto;
+}
+
 .status-error {
   background: var(--ah-danger-bg);
   color: var(--ah-danger);

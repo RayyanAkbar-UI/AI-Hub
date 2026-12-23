@@ -4,17 +4,19 @@ import {
   type Artifact,
   type Draft,
   type ErrorCode,
+  type Estimate,
   type LocalState,
   type Locale,
   type ModelDescriptor,
   type RunEvent,
+  type SimulatedCredits,
   type Uuid,
 } from '@ai-hub/contracts';
 import type { PreferenceEpoch } from '@ai-hub/i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { applyRunEvent, newRun, type ActiveRun } from './run-view.ts';
-import { buildRequest, simulatedAmount, type TaskOptions } from './task-request.ts';
+import { quoteTask, simulatedAmount, type TaskOptions } from './task-request.ts';
 
 /** Stored with a consent. Change it whenever the meaning of the consent text changes. */
 const CONSENT_VERSION = 'project-memory-1';
@@ -34,7 +36,7 @@ type CancelReason = Extract<RunEvent, { kind: 'run.cancelled' }>['payload']['rea
 
 /** Codes and values only. Components turn them into text in the current language. */
 export type Notice =
-  | { readonly kind: 'completed'; readonly credits: number }
+  | { readonly kind: 'completed' | 'estimate_changed'; readonly credits: number }
   | { readonly kind: 'cancelled'; readonly reason: CancelReason }
   | { readonly kind: SimpleNotice }
   | { readonly kind: 'reset_elsewhere'; readonly taskStopped: boolean }
@@ -53,6 +55,10 @@ interface Task {
 export interface StartInput {
   readonly options: TaskOptions;
   readonly uiLocale: Locale;
+  /** The last cost on the screen, which a start accepts. Null if there was none. */
+  readonly accepted: SimulatedCredits | null;
+  /** Called with the cost of exactly this task. If it is higher, the task does not start. */
+  readonly onQuoted: (estimate: Estimate) => void;
   /** Answers this stored question again. The draft is not touched. */
   readonly again?: { readonly questionId: Uuid; readonly prompt: string };
   /** Called once the task is accepted, with the conversation that was really used. */
@@ -215,7 +221,14 @@ export const useWorkspace = (
   );
 
   const start = useCallback(
-    async ({ options, uiLocale, again, onAccepted }: StartInput): Promise<void> => {
+    async ({
+      options,
+      uiLocale,
+      accepted,
+      onQuoted,
+      again,
+      onAccepted,
+    }: StartInput): Promise<void> => {
       if (activeTask.current || resetting.current) return;
       if (readError.current) {
         setNotice(readError.current);
@@ -240,16 +253,27 @@ export const useWorkspace = (
       setNotice(null);
       setRun(newRun(model.id));
       try {
-        const request = buildRequest({
-          mode: client.mode,
-          prompt,
-          model,
-          options,
-          state: current,
-          uiLocale,
-          ...(again && { questionId: again.questionId }),
+        const { request, estimate, isAccepted } = await quoteTask(client, {
+          epoch,
+          accepted,
+          task: {
+            mode: client.mode,
+            prompt,
+            model,
+            options,
+            state: current,
+            uiLocale,
+            ...(again && { questionId: again.questionId }),
+          },
         });
-        const { estimateId } = await client.estimate({ request, epoch });
+        if (!isCurrent()) return;
+        onQuoted(estimate);
+        if (!isAccepted) {
+          const credits = simulatedAmount(estimate.worstCaseCharge);
+          setNotice({ kind: 'estimate_changed', credits });
+          return;
+        }
+        const { estimateId } = estimate;
         const job = await client.startRun({
           request,
           estimateId,

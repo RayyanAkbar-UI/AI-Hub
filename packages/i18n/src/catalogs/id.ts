@@ -49,6 +49,8 @@ export const id = {
   'billing.estimate':
     'Perkiraan penggunaan: {credits, plural, other {{credits, number} kredit demo}}',
   'billing.estimateLoading': 'Menghitung perkiraan…',
+  'billing.estimateChanged':
+    'Perkiraan sekarang {credits, plural, other {{credits, number} kredit demo}}. Tugas belum dijalankan. Tekan Jalankan tugas lagi untuk menyetujuinya.',
   'billing.breakdown': 'Rincian perkiraan',
   'billing.breakdownItem': '{part}: {credits, plural, other {{credits, number} kredit demo}}',
   'billing.lowBalance': 'Saldo kredit demo hampir habis.',

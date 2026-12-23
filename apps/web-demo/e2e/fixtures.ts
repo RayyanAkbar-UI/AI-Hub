@@ -82,3 +82,38 @@ export const skipIntroduction = async (page: Page, locale: Locale = 'id') => {
   await page.getByRole('button', { name: skip, exact: true }).click();
   await expect(page.locator('.introduction')).toHaveCount(0);
 };
+
+/** Makes every answer wait before each chunk until the test lets it go on. */
+export const holdAnswers = (page: Page) =>
+  page.addInitScript(() => {
+    const original = globalThis.setTimeout.bind(globalThis);
+    const waiting: (() => void)[] = [];
+    let holding = true;
+    Object.assign(globalThis, {
+      setTimeout: (callback: () => void, delay?: number, ...rest: unknown[]) => {
+        // The pause of the mock service before each chunk.
+        if (delay !== 120 || !holding) return original(callback, delay, ...rest);
+        waiting.push(callback);
+        return 0;
+      },
+      releaseOne: () => {
+        const next = waiting.shift();
+        next?.();
+        return next !== undefined;
+      },
+      releaseAll: () => {
+        holding = false;
+        for (const next of waiting.splice(0)) next();
+      },
+    });
+  });
+export const release = (page: Page, all = false) =>
+  page.waitForFunction((everything) => {
+    const { releaseOne, releaseAll } = globalThis as unknown as {
+      releaseOne: () => boolean;
+      releaseAll: () => void;
+    };
+    if (!everything) return releaseOne();
+    releaseAll();
+    return true;
+  }, all);

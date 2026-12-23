@@ -134,14 +134,18 @@ export const TaskPage = ({
     view === 'chat' ? isChatMode(SAMPLE_TASK[sample]) : SAMPLE_TASK[sample] === taskType,
   );
   const [titleKey, introKey] = VIEW_TEXT[view];
-  const estimate = useEstimate(
+  const {
+    shown,
+    lastCost,
+    replace: replaceEstimate,
+  } = useEstimate(
     client,
     state.epoch,
     model && !run
       ? buildRequest({
           mode: client.mode,
-          // Without a text, this only finds out what such a task costs.
-          prompt: text === '' ? view : text,
+          // Not the real text: this only finds out what such a task costs.
+          prompt: view,
           model,
           options,
           state,
@@ -150,6 +154,9 @@ export const TaskPage = ({
         })
       : null,
   );
+  // A start may have to wait for its cost. The cost of the choice before is not shown for it.
+  const [isQuoting, setIsQuoting] = useState(false);
+  const estimate = run && isQuoting ? null : shown;
   const unavailable = estimate?.error === 'CAPABILITY_UNAVAILABLE';
 
   const messages = conversation
@@ -158,11 +165,17 @@ export const TaskPage = ({
   const shownRun = visibleRun(run, state, conversationId);
 
   const begin = (again?: { questionId: Uuid; prompt: string }): void => {
+    setIsQuoting(shown === null);
     // Whoever has moved to another view or conversation in the meantime stays there.
     const from = location.hash;
     void start({
       options: again ? { ...options, attachmentId: null } : options,
       uiLocale: locale,
+      accepted: lastCost,
+      onQuoted: (quoted) => {
+        replaceEstimate(quoted);
+        setIsQuoting(false);
+      },
       ...(again && { again }),
       onAccepted: (accepted) => {
         if (location.hash !== from) return;

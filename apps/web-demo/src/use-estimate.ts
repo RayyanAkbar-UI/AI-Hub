@@ -1,6 +1,14 @@
-import { AiHubError, type AiHubClient, type ErrorCode, type Estimate } from '@ai-hub/contracts';
-import type { TaskRequest, Uuid } from '@ai-hub/contracts';
-import { useEffect, useRef, useState } from 'react';
+import {
+  AiHubError,
+  type AiHubClient,
+  type ErrorCode,
+  type Estimate,
+  type SimulatedCredits,
+  type TaskRequest,
+  type Uuid,
+} from '@ai-hub/contracts';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { simulatedAmount } from './task-request.ts';
 
 export interface ShownEstimate {
   readonly estimate: Estimate | null;
@@ -8,16 +16,26 @@ export interface ShownEstimate {
 }
 
 /**
- * Asks for a new estimate whenever the task on the screen changes, one call at a time. The last
- * result stays until the next one arrives. It is only shown: a start gets its own estimate.
+ * The estimate of the task on the screen, or null until there is one for exactly this model,
+ * these options, this balance and this stored state. An estimate of an earlier choice is never
+ * shown for another task. `lastCost` remembers it, because it is the most the person has seen.
+ *
+ * Calls run one at a time, and only for a new choice. Typing asks for nothing, because the text
+ * is left out here: every start gets an estimate with its text and is held back if that costs more.
  */
 export const useEstimate = (
   client: AiHubClient,
   epoch: Uuid | undefined,
-  /** Null while a task runs. */
+  /** Null while a task runs. The last estimate then stays. */
   request: TaskRequest | null,
-): ShownEstimate | null => {
-  const [shown, setShown] = useState<ShownEstimate | null>(null);
+): {
+  readonly shown: ShownEstimate | null;
+  /** The last cost on the screen, also of an earlier choice. */
+  readonly lastCost: SimulatedCredits | null;
+  /** Shows the estimate that a start of this task has received. */
+  readonly replace: (estimate: Estimate) => void;
+} => {
+  const [last, setLast] = useState<{ readonly key: string; readonly result: ShownEstimate }>();
   const wanted = useRef<string | null>(null);
   const busy = useRef(false);
   // The request ID is new for every render and says nothing about the task.
@@ -33,9 +51,10 @@ export const useEstimate = (
       busy.current = true;
       let done: string | null = null;
       while (wanted.current !== null && wanted.current !== done) {
-        done = wanted.current;
-        const input = JSON.parse(done) as { epoch: Uuid; request: TaskRequest };
-        const next = await client
+        const current: string = wanted.current;
+        done = current;
+        const input = JSON.parse(current) as { epoch: Uuid; request: TaskRequest };
+        const result = await client
           .estimate({
             epoch: input.epoch,
             request: { ...input.request, clientRequestId: crypto.randomUUID() },
@@ -48,12 +67,24 @@ export const useEstimate = (
               error: error instanceof AiHubError ? error.data.code : null,
             }),
           );
-        if (wanted.current === done) setShown(next);
+        if (wanted.current === current) setLast({ key: current, result });
       }
       busy.current = false;
     };
     void work();
   }, [client, key]);
 
-  return shown;
+  const replace = useCallback(
+    (estimate: Estimate): void => {
+      if (key !== null) setLast({ key, result: { estimate, error: null } });
+    },
+    [key],
+  );
+
+  const estimate = last?.result.estimate;
+  return {
+    shown: last && (key === null || last.key === key) ? last.result : null,
+    lastCost: estimate ? simulatedAmount(estimate.worstCaseCharge) : null,
+    replace,
+  };
 };
