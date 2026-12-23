@@ -5,7 +5,9 @@ import {
   ConsentRecordSchema,
   ConversationSchema,
   MessageSchema,
+  NoteSchema,
   ProjectSchema,
+  StoredConsentSchema,
 } from './content.ts';
 import { ErrorSchema } from './errors.ts';
 import { JobSchema, RunEventSchema } from './jobs.ts';
@@ -27,9 +29,11 @@ const schemas = {
   Message: MessageSchema,
   Conversation: ConversationSchema,
   Project: ProjectSchema,
+  Note: NoteSchema,
   Artifact: ArtifactSchema,
   Citation: CitationSchema,
   ConsentRecord: ConsentRecordSchema,
+  StoredConsent: StoredConsentSchema,
   Job: JobSchema,
   RunEvent: RunEventSchema,
   Error: ErrorSchema,
@@ -45,7 +49,13 @@ const crossFieldRules = {
     'unavailableReason is null exactly when enabled is true',
     'an enabled live model has a priceVersion',
   ],
-  TaskRequest: ['maxCharge is simulated exactly when mode is mock'],
+  TaskRequest: [
+    'maxCharge is simulated exactly when mode is mock',
+    'demoSample is only for mock mode',
+    'questionId needs a conversationId',
+    'additionalModelIds is only for compare, with different models, and for council',
+    'outputFormat is only for create (docx, xlsx, pptx, pdf) and studio (image, video)',
+  ],
   Estimate: [
     'worstCaseCharge is simulated exactly when mode is mock',
     'every breakdown charge has the same kind as worstCaseCharge',
@@ -54,11 +64,24 @@ const crossFieldRules = {
   Job: ['finishedAt is set exactly when status is completed, failed or cancelled'],
 } satisfies Partial<Record<keyof typeof schemas, readonly string[]>>;
 
-/** Frozen form of the contracts, committed under schema/. */
-export const contractJsonSchema = (): Record<string, unknown> => ({
-  contractVersion: CONTRACT_VERSION,
-  crossFieldRules,
-  schemas: Object.fromEntries(
-    Object.entries(schemas).map(([name, schema]) => [name, z.toJSONSchema(schema)]),
-  ),
-});
+const toJson = (io: 'input' | 'output'): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(schemas).map(([name, schema]) => [name, z.toJSONSchema(schema, { io })]),
+  );
+
+/**
+ * Frozen form of the contracts, committed under schema/. `schemas` describes values after
+ * parsing, with every default filled in. `acceptedInput` describes what parsing accepts, for
+ * the contracts where that differs, such as data stored by an earlier minor version.
+ */
+export const contractJsonSchema = (): Record<string, unknown> => {
+  const output = toJson('output');
+  const differs = ([name, input]: [string, unknown]): boolean =>
+    JSON.stringify(input) !== JSON.stringify(output[name]);
+  return {
+    contractVersion: CONTRACT_VERSION,
+    crossFieldRules,
+    schemas: output,
+    acceptedInput: Object.fromEntries(Object.entries(toJson('input')).filter(differs)),
+  };
+};

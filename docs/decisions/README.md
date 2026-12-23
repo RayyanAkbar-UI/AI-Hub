@@ -13,14 +13,15 @@ Rayyan accepted ADR-001 to ADR-008 at gate G0 on 2026-12-23, including their doc
 | [ADR-007](ADR-007-contracts-v1.md) | Contracts v1 and changes to the kit's draft | accepted |
 | [ADR-008](ADR-008-merge-gate.md) | CI checks and founder approval before merge | accepted |
 | [ADR-009](ADR-009-tab-safe-state.md) | Safe shared state for several tabs, contracts v2 | accepted |
+| [ADR-010](ADR-010-demo-journeys.md) | Contract additions for the demo journeys, version 2.1.0 | proposed |
 
 [DEPENDENCY-INVENTORY.md](DEPENDENCY-INVENTORY.md) lists every npm package and its license.
 
-## Known defects
+## Fixed defects
 
-P0-03 QA reproduced both defects. Rayyan made them the first Phase 1 tasks and mandatory before gate G1 and any distribution. The [remediation plan](../../planning/P1-REMEDIATION-PLAN.md) has the changes and tests. Both stay open until P1-R3 has verified the fixes independently. The fix for QA-02 is the P1-R2 pull request, with its tests in `tests/e2e/tabs.spec.ts`, `tests/e2e/upgrade.spec.ts` and `packages/mock-client/test`.
+P0-03 QA found both defects. P1-R3 verified the fixes independently on the integrated code, and Rayyan closed both on 2026-12-23. The [remediation plan](../../planning/P1-REMEDIATION-PLAN.md) has the acceptance criteria.
 
-| Defect | Owner | Fixed when |
+| Defect | Fixed in | Tests |
 | --- | --- | --- |
-| QA-01: once the offline worker is installed, the third-party licenses link opens the app instead of the license text | UX | The link shows the license text online and offline, and the QA-01 test checks for it |
-| QA-02: a tab can bring deleted messages back, and the last tab to save removes the other tab's messages | COORD with UX | A reset reaches every open tab, deleted messages never return, messages from both tabs are kept, a run started before a reset never charges the new balance, and tests check for all of it |
+| QA-01: once the offline worker is installed, the third-party licenses link opens the app instead of the license text | PR 8 | `tests/e2e/regression.spec.ts` |
+| QA-02: a tab can bring deleted messages back, and the last tab to save removes the other tab's messages | PR 9 | `tests/e2e/tabs.spec.ts`, `tests/e2e/upgrade.spec.ts`, `tests/e2e/verification.spec.ts`, `packages/mock-client/test` |

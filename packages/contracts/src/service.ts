@@ -1,5 +1,6 @@
-import type { Artifact } from './content.ts';
+import type { Artifact, ConsentPurpose, Project } from './content.ts';
 import type { Job, RunEvent } from './jobs.ts';
+import type { Locale } from './locale.ts';
 import type { ModelDescriptor } from './models.ts';
 import type { RunMode, Uuid } from './primitives.ts';
 import type { Draft, LocalState } from './state.ts';
@@ -15,12 +16,49 @@ export interface StartRunInput {
   readonly request: TaskRequest;
   readonly estimateId: Uuid;
   readonly epoch: Uuid;
-  /** The draft edit being submitted. A newer stored draft is left alone. */
+  /**
+   * The draft edit being submitted. A newer stored draft is left alone, and so is every
+   * draft if the request answers an earlier question again.
+   */
   readonly draftEditId: Uuid;
 }
 
 export interface SaveDraftInput {
   readonly draft: Draft;
+  readonly epoch: Uuid;
+}
+
+export interface ApprovalDecisionInput {
+  readonly runId: Uuid;
+  readonly toolCallId: Uuid;
+  readonly decision: 'approve' | 'deny';
+}
+
+/** The interface chooses new IDs, so that repeating a call changes nothing. */
+export interface CreateProjectInput {
+  readonly id: Uuid;
+  readonly title: string;
+  readonly epoch: Uuid;
+}
+
+export interface SaveNoteInput {
+  readonly id: Uuid;
+  readonly projectId: Uuid;
+  readonly text: string;
+  readonly epoch: Uuid;
+}
+
+export interface DeleteInput {
+  readonly id: Uuid;
+  readonly epoch: Uuid;
+}
+
+export interface SetConsentInput {
+  readonly purpose: ConsentPurpose;
+  readonly granted: boolean;
+  readonly consentVersion: string;
+  /** Language on the screen when the person decided. */
+  readonly displayedLocale: Locale;
   readonly epoch: Uuid;
 }
 
@@ -65,9 +103,28 @@ export interface AiHubClient {
    * was already finished, returns it as it ended.
    */
   cancel(runId: Uuid): Promise<Job>;
+  /**
+   * Answers a `tool.approval_required` event. Repeating the same decision changes nothing. A
+   * different, late or unknown one throws INVALID_INPUT. Without an approval, the action never
+   * happens.
+   */
+  decideApproval(input: ApprovalDecisionInput): Promise<Job>;
   getJob(runId: Uuid): Promise<Job>;
   loadState(): Promise<LocalState>;
   saveDraft(input: SaveDraftInput): Promise<void>;
+  createProject(input: CreateProjectInput): Promise<Project>;
+  /** Also deletes the notes and conversations of the project. */
+  deleteProject(input: DeleteInput): Promise<void>;
+  /** Adds the note, or replaces its text. FORBIDDEN without an active `project_memory` consent. */
+  saveNote(input: SaveNoteInput): Promise<void>;
+  deleteNote(input: DeleteInput): Promise<void>;
+  /**
+   * Ends unfinished runs of the conversation as cancelled, with reason `deleted` and without
+   * a charge, also in other tabs.
+   */
+  deleteConversation(input: DeleteInput): Promise<void>;
+  /** Withdrawing `project_memory` also deletes every note, in the same write. */
+  setConsent(input: SetConsentInput): Promise<void>;
   /** The interface takes state only from here. The current state follows at once. */
   subscribeState(listener: StateListener): () => void;
   /**
@@ -76,6 +133,7 @@ export interface AiHubClient {
    * `reset` and without a charge.
    */
   resetState(): Promise<LocalState>;
+  /** Sample files. `attachmentIds` and `artifact_ref` of the demo use their IDs. */
   listSampleArtifacts(): Promise<readonly Artifact[]>;
   downloadSampleArtifact(artifactId: Uuid): Promise<ArtifactDownload>;
 }

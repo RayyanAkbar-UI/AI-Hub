@@ -23,6 +23,7 @@ After an approved change, raise `CONTRACT_VERSION`, run `pnpm contracts:write` a
 | 1.0.0 | First draft, commit `3116948`. Never merged. |
 | 1.0.1 | QA correction. Every breakdown charge must match the kind of `worstCaseCharge`, and `toolCharge` must match the kind of `totalCharge`. No field changed. The frozen file now also lists cross-field rules in words. |
 | 2.0.0 | Safe state for several tabs, frozen in `contracts.v2.json`. [ADR-009](ADR-009-tab-safe-state.md) lists the changes. `contracts.v1.json` stays as it was accepted. |
+| 2.1.0 | Additions for the demo journeys. [ADR-010](ADR-010-demo-journeys.md) lists them. |
 
 ## Changes to the draft in docs/04
 
@@ -57,4 +58,4 @@ HTTP request and response bodies, database tables, consent screens, invites and 
   - The last tab to save wins for messages and drafts.
   - A reset cancels runs in its own tab only. A run in another tab can still charge the new balance, and that tab can save its old messages again. Close other tabs before a reset. Fixing this needs a message between tabs and belongs to P1.
   - These three points describe version 1. Version 2 replaces them.
-  - Tracked as QA-02 in the [decision list](README.md#known-defects). The fix is mandatory before G1. [ADR-009](ADR-009-tab-safe-state.md) has the design.
+  - Tracked as QA-02 in the [decision list](README.md#fixed-defects). It is fixed and closed. [ADR-009](ADR-009-tab-safe-state.md) has the design.

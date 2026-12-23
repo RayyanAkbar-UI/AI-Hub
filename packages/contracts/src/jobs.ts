@@ -1,9 +1,10 @@
 import { z } from 'zod';
-import { ArtifactSchema } from './content.ts';
+import { ArtifactSchema, CitationSchema } from './content.ts';
 import { ErrorSchema } from './errors.ts';
 import { ChargeSchema } from './money.ts';
 import {
   CapabilitySchema,
+  CouncilStageSchema,
   CountSchema,
   ModelIdSchema,
   RunModeSchema,
@@ -55,6 +56,8 @@ export const JobSchema = z
     estimateId: UuidSchema,
     /** The state this job belongs to. It never changes, not even after a reset. */
     epoch: UuidSchema,
+    /** Where the question and its answers are. New if the request named no stored one. */
+    conversationId: UuidSchema.optional(),
     reservationId: UuidSchema.optional(),
     resultRefs: z.array(
       z.discriminatedUnion('type', [
@@ -70,6 +73,9 @@ export const JobSchema = z
     path: ['finishedAt'],
   });
 export type Job = z.infer<typeof JobSchema>;
+
+/** Stable code that the interface maps to localized text. */
+const CodeSchema = z.string().regex(/^[a-z][a-z0-9_]*$/);
 
 const envelope = {
   runId: UuidSchema,
@@ -89,6 +95,33 @@ export const RunEventSchema = z.discriminatedUnion('kind', [
     kind: z.literal('text.delta'),
     payload: z.strictObject({ messageId: UuidSchema, text: z.string().min(1) }),
   }),
+  /** The next three are sent only by runs with several answers: compare and council. */
+  z.strictObject({
+    ...envelope,
+    kind: z.literal('answer.started'),
+    payload: z.strictObject({
+      messageId: UuidSchema,
+      modelId: ModelIdSchema,
+      stage: CouncilStageSchema.nullable(),
+    }),
+  }),
+  z.strictObject({
+    ...envelope,
+    kind: z.literal('answer.completed'),
+    /** The part of the total charge that belongs to this answer. */
+    payload: z.strictObject({ messageId: UuidSchema, charge: ChargeSchema }),
+  }),
+  /** One answer failed. The run goes on if others can still finish. */
+  z.strictObject({
+    ...envelope,
+    kind: z.literal('answer.failed'),
+    payload: z.strictObject({ messageId: UuidSchema, error: ErrorSchema }),
+  }),
+  z.strictObject({
+    ...envelope,
+    kind: z.literal('citation.added'),
+    payload: z.strictObject({ citation: CitationSchema }),
+  }),
   z.strictObject({
     ...envelope,
     kind: z.literal('tool.requested'),
@@ -101,9 +134,20 @@ export const RunEventSchema = z.discriminatedUnion('kind', [
       toolCallId: UuidSchema,
       /** Exact action and destination shown to the person who decides. */
       action: z.string().min(1).max(500),
+      /** Known actions are shown in the current language. Others show `action` as it is. */
+      actionCode: CodeSchema.optional(),
       destination: z.string().max(500).nullable(),
       worstCaseCharge: ChargeSchema.nullable(),
       expiresAt: TimestampSchema,
+    }),
+  }),
+  z.strictObject({
+    ...envelope,
+    kind: z.literal('tool.decided'),
+    /** Nobody decided before `expiresAt`: `expired`, which has the effect of a denial. */
+    payload: z.strictObject({
+      toolCallId: UuidSchema,
+      outcome: z.enum(['approved', 'denied', 'expired']),
     }),
   }),
   z.strictObject({
@@ -112,7 +156,7 @@ export const RunEventSchema = z.discriminatedUnion('kind', [
     payload: z.strictObject({
       toolCallId: UuidSchema,
       /** Stable code mapped to localized text by the interface. */
-      stage: z.string().regex(/^[a-z][a-z0-9_]*$/),
+      stage: CodeSchema,
       completedSteps: CountSchema.nullable(),
       totalSteps: z.int().positive().nullable(),
     }),
@@ -130,6 +174,7 @@ export const RunEventSchema = z.discriminatedUnion('kind', [
   z.strictObject({
     ...envelope,
     kind: z.literal('run.completed'),
+    /** The answer, or the synthesis of a council. Null for a comparison. */
     payload: z.strictObject({ messageId: UuidSchema.nullable() }),
   }),
   z.strictObject({
@@ -140,7 +185,8 @@ export const RunEventSchema = z.discriminatedUnion('kind', [
   z.strictObject({
     ...envelope,
     kind: z.literal('run.cancelled'),
-    payload: z.strictObject({ reason: z.enum(['user', 'timeout', 'budget', 'reset']) }),
+    /** `deleted`: the conversation of this run was deleted, maybe in another tab. */
+    payload: z.strictObject({ reason: z.enum(['user', 'timeout', 'budget', 'reset', 'deleted']) }),
   }),
 ]);
 export type RunEvent = z.infer<typeof RunEventSchema>;

@@ -34,12 +34,10 @@ export default defineConfig(
       'no-restricted-imports': [
         'error',
         {
-          paths: [
-            {
-              name: '@ai-hub/mock-client',
-              message: 'Only src/main.tsx may choose a client. Use the AiHubClient interface.',
-            },
-          ],
+          paths: ['mock-client', 'providers', 'orchestrator', 'fixtures'].map((name) => ({
+            name: `@ai-hub/${name}`,
+            message: 'Only src/main.tsx may choose a client. Use the AiHubClient interface.',
+          })),
         },
       ],
     },

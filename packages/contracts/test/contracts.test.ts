@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import {
   canTransitionJob,
+  DEMO_ACTIONS,
+  DEMO_STAGES,
   EstimateSchema,
   UsageSchema,
   idempotencyPayload,
@@ -87,6 +90,46 @@ describe('TaskRequest', () => {
   it('cannot switch approval off', () => {
     const toolPolicy = { allowedCapabilities: ['computer'], requireApproval: false };
     expect(TaskRequestSchema.safeParse({ ...request, toolPolicy }).success).toBe(false);
+  });
+
+  it('allows several models only for a comparison of different models or a council', () => {
+    const accepts = (taskType: string, additionalModelIds: string[]) =>
+      TaskRequestSchema.safeParse({ ...request, taskType, additionalModelIds }).success;
+    expect(accepts('compare', ['mock-model-b'])).toBe(true);
+    expect(accepts('compare', ['mock-model-a'])).toBe(false);
+    expect(accepts('compare', ['b', 'b'])).toBe(false);
+    expect(accepts('council', ['mock-model-a', 'mock-model-b'])).toBe(true);
+    expect(accepts('council', ['a', 'b', 'c'])).toBe(false);
+    expect(accepts('council', [])).toBe(false);
+    expect(accepts('ask', ['mock-model-b'])).toBe(false);
+  });
+
+  it('allows an output format only for a task type that can produce it', () => {
+    const accepts = (taskType: string, outputFormat: string) =>
+      TaskRequestSchema.safeParse({ ...request, taskType, outputFormat }).success;
+    expect(accepts('create', 'pdf')).toBe(true);
+    expect(accepts('studio', 'video')).toBe(true);
+    expect(accepts('create', 'video')).toBe(false);
+    expect(accepts('studio', 'pdf')).toBe(false);
+    expect(accepts('ask', 'pdf')).toBe(false);
+  });
+
+  it('allows a prepared demo task only in mock mode', () => {
+    const accepts = (changes: object) =>
+      TaskRequestSchema.safeParse({ ...request, demoSample: 'study_plan', ...changes }).success;
+    const maxCharge = { kind: 'real', currency: 'IDR', amountMicroIdr: microIdr(1) };
+    expect(accepts({})).toBe(true);
+    expect(accepts({ demoSample: 'other' })).toBe(false);
+    expect(accepts({ mode: 'local', maxCharge })).toBe(false);
+  });
+
+  it('needs the conversation of a question that is answered again', () => {
+    const questionId = uuid(7);
+    expect(TaskRequestSchema.safeParse({ ...request, questionId }).success).toBe(false);
+    const conversationId = uuid(8);
+    expect(TaskRequestSchema.safeParse({ ...request, questionId, conversationId }).success).toBe(
+      true,
+    );
   });
 
   it('ignores interface language and key order for idempotency, but not the task itself', () => {
@@ -214,13 +257,38 @@ describe('jobs and events', () => {
 
   it('validates the payload for each event kind', () => {
     const event = { runId: uuid(2), seq: 1, timestamp: at, kind: 'run.cancelled' };
-    for (const reason of ['user', 'reset']) {
+    for (const reason of ['user', 'reset', 'deleted']) {
       expect(RunEventSchema.safeParse({ ...event, payload: { reason } }).success).toBe(true);
     }
     expect(RunEventSchema.safeParse({ ...event, payload: { text: 'x' } }).success).toBe(false);
     expect(
       RunEventSchema.safeParse({ ...event, seq: 0, payload: { reason: 'user' } }).success,
     ).toBe(false);
+  });
+});
+
+describe('demo codes', () => {
+  it('are valid in the events that carry them', () => {
+    const event = { runId: uuid(2), seq: 1, timestamp: at };
+    const toolCallId = uuid(9);
+    for (const stage of DEMO_STAGES) {
+      const payload = { toolCallId, stage, completedSteps: null, totalSteps: null };
+      expect(RunEventSchema.safeParse({ ...event, kind: 'tool.progress', payload }).success).toBe(
+        true,
+      );
+    }
+    for (const actionCode of DEMO_ACTIONS) {
+      const payload = {
+        toolCallId,
+        action: 'x',
+        actionCode,
+        destination: null,
+        worstCaseCharge: null,
+        expiresAt: at,
+      };
+      const kind = 'tool.approval_required';
+      expect(RunEventSchema.safeParse({ ...event, kind, payload }).success).toBe(true);
+    }
   });
 });
 
@@ -250,7 +318,25 @@ describe('preferences and state', () => {
       draft: { text: '', taskType: 'ask', modelId: null, editId: uuid(5) },
       simulatedCreditBalance: 1_000,
     };
-    expect(LocalStateSchema.safeParse(state).success).toBe(true);
+    // Data stored under contract 2.0.0 has none of the lists that 2.1.0 added.
+    expect(LocalStateSchema.parse(state)).toEqual({
+      ...state,
+      notes: [],
+      citations: [],
+      consents: [],
+    });
+    // The frozen file keeps the two forms apart in the same way.
+    const { acceptedInput, schemas } = contractJsonSchema() as Record<
+      'acceptedInput' | 'schemas',
+      { LocalState: { required: string[] } }
+    >;
+    const accepted = z.fromJSONSchema(acceptedInput.LocalState);
+    expect(accepted.safeParse(state).success).toBe(true);
+    expect(accepted.safeParse({ ...state, epoch: undefined }).success).toBe(false);
+    expect([...acceptedInput.LocalState.required].sort()).toEqual(Object.keys(state).sort());
+    expect([...schemas.LocalState.required].sort()).toEqual(
+      Object.keys(LocalStateSchema.parse(state)).sort(),
+    );
     for (const wrong of [{ epoch: undefined }, { origin: undefined }, { schemaVersion: 1 }]) {
       expect(LocalStateSchema.safeParse({ ...state, ...wrong }).success).toBe(false);
     }

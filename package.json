@@ -27,8 +27,11 @@
   "devDependencies": {
     "@ai-hub/config": "workspace:*",
     "@ai-hub/contracts": "workspace:*",
+    "@ai-hub/fixtures": "workspace:*",
     "@ai-hub/i18n": "workspace:*",
     "@ai-hub/mock-client": "workspace:*",
+    "@ai-hub/orchestrator": "workspace:*",
+    "@ai-hub/providers": "workspace:*",
     "@ai-hub/ui": "workspace:*",
     "@axe-core/playwright": "4.14.1",
     "@eslint/js": "10.0.1",
