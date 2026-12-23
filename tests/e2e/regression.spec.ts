@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import type { Page } from '@playwright/test';
 import { expect, openApp, runTask, startTask, status, test } from './support.ts';
 
 const setBalance = (credits: number) =>
@@ -59,17 +61,96 @@ for (const [name, width, height, deviceScaleFactor] of [
   });
 }
 
-/*
- * Known defects, described as they behave today. Fixing one turns its last check red. Then
- * replace that check with the correct behavior named in the comment above it.
- */
-test('known defect QA-01: the license link opens the app once the offline worker is ready', async ({
-  page,
-}) => {
+const licenses = readFileSync(
+  new URL('../../apps/web-demo/public/third-party-notices.txt', import.meta.url),
+  'utf8',
+);
+
+/** From here on, the offline worker answers every navigation. */
+const openAppWithWorker = async (page: Page): Promise<void> => {
   await openApp(page);
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
-  await page.getByRole('link', { name: 'Lisensi pihak ketiga' }).click();
-  await expect(page).toHaveURL(/third-party-notices\.txt$/);
-  // Correct: the page shows "Third-party software and fonts included in AI Hub".
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Apa yang ingin Anda kerjakan?');
+};
+
+const expectLicenses = async (page: Page): Promise<void> => {
+  await expect(page).toHaveURL(/\/third-party-notices\.txt(?:[?#].*)?$/);
+  await page.waitForLoadState();
+  expect(await page.evaluate(() => document.body.textContent)).toBe(licenses);
+};
+
+// QA-01: the offline worker used to answer every navigation with the app.
+for (const { language, link, title, theme } of [
+  {
+    language: 'Bahasa Indonesia',
+    link: 'Lisensi pihak ketiga',
+    title: 'Apa yang ingin Anda kerjakan?',
+    theme: 'Terang',
+  },
+  {
+    language: 'English',
+    link: 'Third-party licenses',
+    title: 'What would you like to work on?',
+    theme: 'Light',
+  },
+]) {
+  for (const offline of [false, true]) {
+    test(`the license link shows the licenses and back restores the app, ${language}, ${offline ? 'offline' : 'online'}`, async ({
+      page,
+      context,
+    }) => {
+      await openAppWithWorker(page);
+      await page.getByRole('radio', { name: language }).check();
+      await page.getByRole('radio', { name: theme }).check();
+      await runTask(page, 'Tugas pertama');
+      const messages = await page.locator('.message-text').allTextContents();
+      expect(messages).toHaveLength(2);
+      await page.getByRole('textbox').fill('Draf berikutnya');
+      await context.setOffline(offline);
+
+      await page.getByRole('link', { name: link }).click();
+      await expectLicenses(page);
+
+      await page.goBack();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
+      await expect(page.getByRole('radio', { name: language })).toBeChecked();
+      await expect(page.getByRole('radio', { name: theme })).toBeChecked();
+      await expect(page.locator('.message-text')).toHaveText(messages);
+      await expect(page.getByRole('textbox')).toHaveValue('Draf berikutnya');
+    });
+  }
+}
+
+test('the license address opens directly without a network, also with a query and a fragment', async ({
+  page,
+  context,
+}) => {
+  await openAppWithWorker(page);
+  await context.setOffline(true);
+  for (const suffix of ['', '?a=1', '#b', '?a=1#b']) {
+    // A new page each time, because a change of fragment alone would not navigate.
+    const direct = await context.newPage();
+    const response = await direct.goto(`/third-party-notices.txt${suffix}`);
+    expect(response?.fromServiceWorker()).toBe(true);
+    await expectLicenses(direct);
+    await direct.close();
+  }
 });
+
+for (const address of ['/', '/?a=1#b', '/index.html', '/unknown', '/a/b/c', '/a/b/c/?d=1']) {
+  test(`the app works without a network when opened at ${address}`, async ({ page, context }) => {
+    await openAppWithWorker(page);
+    await context.setOffline(true);
+    await page.goto(address);
+    expect(new URL(page.url()).pathname).toBe('/');
+    await runTask(page, 'Tugas tanpa jaringan');
+    await expect(page.locator('.message-text')).toHaveCount(2);
+    const loaded = await page.evaluate(async () => ({
+      fonts: (await document.fonts.load('16px "Inter Variable"')).length,
+      // Reading the rules throws if a stylesheet did not load.
+      styles: [...document.styleSheets].map((sheet) => sheet.cssRules.length > 0),
+    }));
+    expect(loaded.fonts).toBeGreaterThan(0);
+    expect(loaded.styles).toContain(true);
+    expect(loaded.styles).not.toContain(false);
+  });
+}

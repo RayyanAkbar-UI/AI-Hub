@@ -60,7 +60,18 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
-  const key = request.mode === 'navigate' ? scoped('./') : request.url;
+  let key = request.url;
+  if (request.mode === 'navigate') {
+    const address = new URL(request.url);
+    address.search = '';
+    address.hash = '';
+    key = address.href;
+    // The app loads its files by relative path, so it can't start from another address.
+    if (!FILES.some((file) => scoped(file) === key)) {
+      event.respondWith(Response.redirect(scoped('./')));
+      return;
+    }
+  }
   event.respondWith(
     caches.open(CACHE).then(async (cache) => (await cache.match(key)) ?? fetch(request)),
   );
@@ -69,6 +80,7 @@ self.addEventListener('fetch', (event) => {
 
 /**
  * Writes sw.js, which keeps the app usable without a network after the first visit.
+ * Opening one of the build's own files shows that file. Any other address leads to the app.
  * A new build gets a new cache and takes over once every open tab is closed.
  */
 export const offlineWorker = (): Plugin => {
