@@ -1,0 +1,22 @@
+[package]
+name = "ai-hub-demo"
+version = "0.1.0"
+description = "AI Hub Demo"
+edition = "2024"
+rust-version = "1.97"
+license = "LicenseRef-UNLICENSED"
+publish = false
+
+# Exact versions only. Cargo.lock pins everything below them.
+[build-dependencies]
+tauri-build = { version = "=2.8.1", default-features = false , features = [] }
+
+[dependencies]
+tauri = { version = "=2.13.1", default-features = false, features = ["compression", "wry"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

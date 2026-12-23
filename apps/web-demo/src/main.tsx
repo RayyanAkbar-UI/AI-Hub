@@ -14,6 +14,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
 import './app.css';
+import { isDesktopApp } from './desktop.ts';
 import {
   adoptPreferences,
   INTRO_STORAGE_KEY,
@@ -81,7 +82,8 @@ const start = async (root: HTMLElement): Promise<void> => {
     </StrictMode>,
   );
 
-  if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  // The Windows app has all files on disk and would only keep an old copy of them.
+  if (import.meta.env.PROD && 'serviceWorker' in navigator && !isDesktopApp()) {
     // Offline support is optional: the app works without it while the page is open.
     navigator.serviceWorker.register('./sw.js').catch(() => undefined);
   }

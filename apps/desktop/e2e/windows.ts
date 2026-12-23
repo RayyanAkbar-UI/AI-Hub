@@ -1,0 +1,167 @@
+import { chromium, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+const required = (name: string): string => {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is not set. These tests run in the Windows workflow.`);
+  return value;
+};
+
+export const installer = required('AI_HUB_INSTALLER');
+export const evidence = required('AI_HUB_EVIDENCE');
+const localData = required('LOCALAPPDATA');
+export const downloads = join(required('USERPROFILE'), 'Downloads');
+export const program = join(localData, 'AI Hub Demo', 'ai-hub-demo.exe');
+const uninstaller = join(localData, 'AI Hub Demo', 'uninstall.exe');
+export const appData = join(localData, 'aihub.desktop.demo');
+
+/** The program itself never opens a debugging port. WebView2 reads it from the environment. */
+const PORT = 9333;
+const APP = 'http://tauri.localhost/';
+
+export const powershell = (script: string): string =>
+  execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+    encoding: 'utf8',
+    timeout: 60_000,
+  }).trim();
+
+export const until = async (what: string, isDone: () => boolean): Promise<void> => {
+  for (let tries = 0; tries < 120; tries += 1) {
+    if (isDone()) return;
+    await sleep(250);
+  }
+  throw new Error(`Timed out: ${what}`);
+};
+
+export const install = async (): Promise<void> => {
+  execFileSync(installer, ['/S'], { timeout: 80_000 });
+  await until('the program is installed', () => existsSync(program));
+};
+
+export const uninstall = async (...options: readonly string[]): Promise<void> => {
+  // The uninstaller copies itself elsewhere and returns early, so wait for the result.
+  execFileSync(uninstaller, ['/S', ...options], { timeout: 80_000 });
+  await until('the program is removed', () => !existsSync(program) && !existsSync(uninstaller));
+};
+
+export const runningCount = (): number =>
+  spawnSync('tasklist', ['/FI', 'IMAGENAME eq ai-hub-demo.exe', '/NH'], { encoding: 'utf8' })
+    .stdout.split('\n')
+    .filter((line) => line.includes('ai-hub-demo.exe')).length;
+
+export interface App {
+  readonly browser: Browser;
+  readonly context: BrowserContext;
+  readonly page: Page;
+}
+
+const appPages = (context: BrowserContext): Page[] =>
+  context.pages().filter((page) => page.url().startsWith(APP));
+
+const launch = (): void => {
+  const child = spawn(program, [], {
+    env: {
+      ...process.env,
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}`,
+    },
+    stdio: 'ignore',
+    detached: true,
+  });
+  child.unref();
+};
+
+export const start = async (): Promise<App> => {
+  launch();
+  const address = `http://127.0.0.1:${PORT}`;
+  let isReady = false;
+  for (let tries = 0; tries < 120 && !isReady; tries += 1) {
+    await sleep(250);
+    isReady = await fetch(`${address}/json/version`).then(
+      ({ ok }) => ok,
+      () => false,
+    );
+  }
+  expect(isReady, 'WebView2 answers').toBe(true);
+  // Without its defaults, Playwright leaves downloads and theme to WebView2.
+  const browser = await chromium.connectOverCDP(address, { noDefaults: true });
+  const [context] = browser.contexts();
+  if (!context) throw new Error('WebView2 has no context');
+  await expect.poll(() => appPages(context).length).toBe(1);
+  const [page] = appPages(context);
+  if (!page) throw new Error('The app shows no page');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  return { browser, context, page };
+};
+
+/** Starts the program again while it is open, and returns the second window's page. */
+export const startAgain = async ({ context, page }: App): Promise<Page> => {
+  launch();
+  await expect.poll(() => appPages(context).length).toBe(2);
+  const second = appPages(context).find((item) => item !== page);
+  if (!second) throw new Error('No second window');
+  await expect(second.getByRole('heading', { level: 1 })).toBeVisible();
+  return second;
+};
+
+/** Closes the windows as a person would. */
+export const close = async ({ browser }: App): Promise<void> => {
+  await browser.close();
+  spawnSync('taskkill', ['/IM', 'ai-hub-demo.exe']);
+  await until('the app has closed', () => runningCount() === 0);
+  // The WebView2 processes write the last data and end shortly after the window.
+  await until(
+    'WebView2 has closed',
+    () =>
+      powershell(
+        `@(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -like '*aihub.desktop.demo*' }).Count`,
+      ) === '0',
+  );
+};
+
+/** Types keys into the app's window, as the keyboard would. */
+export const pressKeys = (keys: string): void => {
+  powershell(`
+    Add-Type -AssemblyName System.Windows.Forms
+    $app = Get-Process ai-hub-demo | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+    if (-not (New-Object -ComObject WScript.Shell).AppActivate($app.Id)) { throw 'No window' }
+    Start-Sleep -Milliseconds 400
+    [System.Windows.Forms.SendKeys]::SendWait('${keys}')
+    Start-Sleep -Milliseconds 400`);
+};
+
+export const windowTitle = (): string =>
+  powershell(
+    `[Console]::OutputEncoding = [Text.Encoding]::UTF8; (Get-Process ai-hub-demo | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1).MainWindowTitle`,
+  );
+
+const RULES = 'AI Hub offline test';
+
+/** Blocks the app, its WebView2 processes and curl. The failing curl proves that it works. */
+export const blockNetwork = (): void => {
+  powershell(`
+    $ErrorActionPreference = 'Stop'
+    $files = @('${program}', "$env:SystemRoot\\System32\\curl.exe")
+    $files += Get-ChildItem "\${env:ProgramFiles(x86)}\\Microsoft\\EdgeWebView\\Application\\*\\msedgewebview2.exe" | ForEach-Object FullName
+    if ($files.Count -lt 3) { throw 'WebView2 was not found' }
+    foreach ($file in $files) {
+      New-NetFirewallRule -DisplayName '${RULES}' -Direction Outbound -Action Block -Program $file | Out-Null
+    }
+    Set-NetFirewallProfile -All -Enabled True`);
+};
+
+export const unblockNetwork = (): void => {
+  powershell(`Remove-NetFirewallRule -DisplayName '${RULES}' -ErrorAction SilentlyContinue`);
+};
+
+export const canReachInternet = (): boolean =>
+  spawnSync('C:\\Windows\\System32\\curl.exe', [
+    '-sS',
+    '-m',
+    '10',
+    '-o',
+    'NUL',
+    'https://github.com',
+  ]).status === 0;

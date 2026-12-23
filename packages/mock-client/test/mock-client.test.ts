@@ -291,6 +291,29 @@ describe('refusals', () => {
     time = new Date(START.getTime() + 5 * 60_000);
     expect(await codeOf(client.startRun(input))).toBe('ESTIMATE_EXPIRED');
   });
+
+  it('forgets expired estimates when a new one is made', async () => {
+    let time = START;
+    const { client } = setup({ now: () => time });
+    const minutes = (count: number) => new Date(START.getTime() + count * 60_000);
+    const unused: StartRunInput[] = [];
+    for (let count = 0; count < 50; count += 1) unused.push(await quote(client));
+    time = minutes(4);
+    const valid = await quote(client);
+
+    time = minutes(5);
+    // Still known, so the answer names the real reason.
+    for (const input of unused) {
+      expect(await codeOf(client.startRun(input))).toBe('ESTIMATE_EXPIRED');
+    }
+    const newest = await quote(client);
+    // Now unknown. An estimate that is still valid stays, whatever happens to the others.
+    for (const input of unused) {
+      expect(await codeOf(client.startRun(input))).toBe('INVALID_INPUT');
+    }
+    expect((await client.startRun(valid)).status).toBe('queued');
+    expect((await client.startRun(newest)).status).toBe('queued');
+  });
 });
 
 describe.each([

@@ -6,7 +6,7 @@ import tseslint from 'typescript-eslint';
 import { noHardcodedUiText } from './scripts/eslint/no-hardcoded-ui-text.ts';
 
 export default defineConfig(
-  globalIgnores(['**/dist/', '**/playwright-report/', '**/test-results/', 'docs/']),
+  globalIgnores(['**/dist/', '**/target/', '**/playwright-report/', '**/test-results/', 'docs/']),
   js.configs.recommended,
   {
     files: ['**/*.{ts,tsx}'],
