@@ -186,6 +186,19 @@ interface Written {
   readonly messages: readonly { readonly id: string; readonly text: string }[];
 }
 
+/** What a tab shows while a task runs, as the composer has one button for both actions. */
+const STOP = 'Hentikan';
+
+/** No task runs, no click of this test is on its way, and every edit is stored. */
+const isQuiet = (tab: Page): Promise<boolean> =>
+  tab.evaluate(
+    (stop) =>
+      document.querySelector('form button[type=submit]')?.textContent !== stop &&
+      !document.documentElement.hasAttribute('data-unsaved') &&
+      !(globalThis as unknown as { clicksOnTheirWay?: number }).clicksOnTheirWay,
+    STOP,
+  );
+
 /** Keeps a copy of every state that this tab has committed. */
 const recordCommits = async (context: BrowserContext): Promise<void> => {
   await context.addInitScript(() => {
@@ -241,7 +254,8 @@ for (const signal of ['on', 'off'] as const) {
         }
         // In the page, so that a click hits whatever the screen shows at that moment.
         await tab.evaluate(
-          ([kind, text]) => {
+          ([kind, text, stop]) => {
+            const page = globalThis as unknown as { clicksOnTheirWay?: number };
             const field = document.querySelector('textarea');
             const button = document.querySelector<HTMLButtonElement>('form button:last-of-type');
             if (!field) return;
@@ -257,28 +271,41 @@ for (const signal of ['on', 'off'] as const) {
               document.querySelector<HTMLButtonElement>('.about button')?.click();
               document.querySelector<HTMLButtonElement>('dialog button:last-of-type')?.click();
             } else if (kind === 'stop') {
-              if (button?.type === 'button') button.click();
+              if (button?.textContent === stop) button.click();
             } else {
               write();
               if (kind === 'start' && button?.type === 'submit') {
                 // After React has shown the text.
-                setTimeout(() => button.click(), 0);
+                page.clicksOnTheirWay = (page.clicksOnTheirWay ?? 0) + 1;
+                setTimeout(() => {
+                  page.clicksOnTheirWay = (page.clicksOnTheirWay ?? 1) - 1;
+                  button.click();
+                }, 0);
               }
             }
           },
           [
             choice < 50 ? 'start' : choice < 65 ? 'stop' : choice < 92 ? 'edit' : 'reset',
             `Langkah ${step}`,
+            STOP,
           ] as const,
         );
         await tab.waitForTimeout(below(160));
       }
 
-      for (const tab of tabs) {
-        await expect(tab.locator('form button[type=submit]')).toBeVisible();
-        await tab.waitForTimeout(200);
-      }
-      const stored = (await readDatabase(tabs[0] as Page)).state as unknown as {
+      // All tabs at the same moment, because a task in one of them still writes.
+      await expect
+        .poll(async () => (await Promise.all(tabs.map(isQuiet))).every(Boolean), {
+          message: 'every tab has finished',
+          timeout: 20_000,
+        })
+        .toBe(true);
+      const { state: finished } = await readDatabase(tabs[0] as Page);
+      // Longer than the pause between two parts of an answer, so a task that goes on is noticed.
+      await (tabs[0] as Page).waitForTimeout(500);
+      const { state: later } = await readDatabase(tabs[0] as Page);
+      expect(later, 'a tab that shows no task writes nothing').toEqual(finished);
+      const stored = later as unknown as {
         epoch: string;
         simulatedCreditBalance: number;
         messages: { id: string; role: string; contentParts: { text: string }[] }[];

@@ -1,7 +1,7 @@
 # ADR-011 — Windows app
 
 Date: 2026-12-23
-Status: proposed. Rayyan's acceptance is needed before the P1-04 merge, above all for the two license additions.
+Status: accepted by Rayyan on 2026-12-23, before the P1-04 merge, with the licenses Unicode-3.0 and MPL-2.0 (only for `option-ext`)
 Owner: Frontend (P1-04), reviewed by the Coordinator and QA
 
 ## Problem
@@ -51,7 +51,7 @@ The demo must also run as a downloadable Windows app, without a second interface
 
 **Supply chain.** All versions are exact, `Cargo.lock` is committed, and builds use `--locked`. No locked package was younger than seven days on 2026-12-23. Cargo has no setting for that rule, so check it again at each update. Cargo also cannot block code that packages run during the build. [RUST-DEPENDENCIES.md](../../apps/desktop/RUST-DEPENDENCIES.md) names those packages. The workflow has no secrets and a read-only token. It compares `Cargo.lock` with the RustSec advisories in the public OSV database, and fails on a known vulnerability or an incomplete database.
 
-## License additions that need acceptance
+## License additions, accepted with this record
 
 ADR-001 says that a new license needs a review. These are new for shipped code:
 
