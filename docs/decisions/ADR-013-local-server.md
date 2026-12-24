@@ -36,7 +36,7 @@ These are 5 direct and 32 indirect packages that the project does not have yet. 
 - Nobody can register without an invite. Better Auth's own registration and its other routes are not reachable.
 - Only the SHA-256 hash of an invite is stored. The invite itself is random, 256 bits long and shown once.
 - Redeeming locks the invite and then creates the account, the allowance and the credit grant in one transaction. Better Auth supplies the password hash and checks it at sign-in.
-- Only addresses under the reserved ending `.test` are accepted, so no real address can be stored. No email is sent.
+- Only addresses under the reserved ending `.test` are accepted, so no real address can be stored. Sign-in refuses any other address before it stores anything about it. No email is sent.
 - Better Auth's telemetry is switched off in the code. That alone is not enough, because its environment variables win over the code, and one of them could also replace the cookie secret. The server therefore refuses to start if any variable beginning with `BETTER_AUTH_` is set.
 - A session lasts 24 hours. Attempts to redeem an invite or to sign in are counted in the database, so a restart does not reset them.
 
@@ -66,7 +66,7 @@ Row security compares each row with the signed-in person, whom the server sets f
 
 ### Deleting an account
 
-`DELETE /me/data` works once no run of the person is unfinished.
+`DELETE /me/data` works once no run of the person is unfinished. It and every request that adds data lock the account, so one waits for the other. Data stored before the deletion is deleted with the rest, and a request that comes after it is refused.
 
 | Deleted | Kept |
 | --- | --- |
@@ -74,7 +74,7 @@ Row security compares each row with the signed-in person, whom the server sets f
 | Runs with all their events and answers | The version, language and times of the consent, marked as withdrawn |
 | Estimates | Audit records: which kind of action happened and when |
 | | The used invite: its hash, role, credits and times, and the random ID of the account |
-| | The counter of sign-in attempts: a hash of the address, removed at the first attempt after one day |
+| | The counter of sign-in attempts: a hash of the `.test` address, removed at the first attempt after one day |
 
 What is kept in the first four rows carries only the random ID of the account. Nothing links that ID to a person any more. The hash of an invite only shows that somebody who still has the invite once used it.
 

@@ -185,7 +185,11 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
   ): Promise<void> => {
     const { signal } = controller;
     let seq = 0;
-    const start = { wasRefused: false };
+    const state: {
+      wasRefused: boolean;
+      wasGivenUp: boolean;
+      steps?: ReturnType<RunExecutor['run']>;
+    } = { wasRefused: false, wasGivenUp: false };
     const results = new Map<Uuid, Job['resultRefs'][number]>();
     const unknown = { kind: 'unknown' } as const;
     /** False if the run has ended in the meantime, or if the event is not valid. */
@@ -201,11 +205,14 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
       const cancelled = { status: 'cancelled', usage: { kind: 'none' } } as const;
       if (signal.aborted) return cancelled;
       if (!(await markDispatched(app, ownerId, runId))) {
-        start.wasRefused = true;
+        state.wasRefused = true;
         return cancelled;
       }
-      await add({ kind: 'run.started', payload: { modelId: request.modelId, mode: 'mock' } });
+      const { modelId } = request;
+      const isOpen = await add({ kind: 'run.started', payload: { modelId, mode: 'mock' } });
+      if (!isOpen || state.wasGivenUp) return cancelled;
       const steps = executor.run({ runId, request, signal });
+      state.steps = steps;
       for (;;) {
         const step = await steps.next();
         if (step.done) return step.value;
@@ -234,7 +241,17 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
       signal.addEventListener('abort', () => resolve(undefined), { once: true });
       await promise;
       await sleep(graceMs, undefined, { ref: false });
+      state.wasGivenUp = true;
       return { status: 'cancelled', usage: unknown };
+    };
+
+    /** Lets the executor clean up, which it can only do once it is no longer waiting itself. */
+    const close = async (): Promise<void> => {
+      try {
+        await state.steps?.return({ status: 'cancelled', usage: unknown });
+      } catch (error) {
+        log('run.executor_failed', { runId, ...describeError(error) });
+      }
     };
 
     const result = await Promise.race([execute(), giveUp()]).catch(
@@ -244,13 +261,16 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
         return { status: 'failed', code, usage: unknown };
       },
     );
-    const cause = readCause() ?? (start.wasRefused ? 'user' : undefined);
+    const cause = readCause() ?? (state.wasRefused ? 'user' : undefined);
     // After an error, the executor may still be working.
     controller.abort();
+    const closed = close();
     await finish(ownerId, runId, result, {
       ...(cause && { cause }),
       resultRefs: [...results.values()],
     });
+    // The result is stored and does not depend on this. Whoever was given up had its time.
+    if (!state.wasGivenUp) await Promise.race([closed, sleep(graceMs, undefined, { ref: false })]);
   };
 
   return {

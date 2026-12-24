@@ -1,5 +1,5 @@
 import { simulatedCredits as credits, type RunEvent } from '@ai-hub/contracts';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   appendEvent,
@@ -21,7 +21,9 @@ import {
   readMigrations,
   redeemInvite,
   requestCancel,
+  reserveRun,
   resolveUsage,
+  saveEstimate,
   takeAttempt,
   type NewRun,
 } from '../src/index.ts';
@@ -31,6 +33,7 @@ import {
   createTestDatabase,
   findImbalance,
   newInvite,
+  prepareRun,
   redemption,
   startRun,
   type TestDatabase,
@@ -314,6 +317,89 @@ describe.skipIf(!canRunPostgres)('access to the database', () => {
     expect(await findImbalance(database)).toBeUndefined();
     // The data of everybody else is still there.
     expect(await findRun(database.app, victim.id, run.id)).toMatchObject({ id: run.id });
+  });
+
+  describe('a deletion at the same time as another request', () => {
+    const waiting = async (): Promise<number> => {
+      const { rowCount } = await database.owner.query(
+        "SELECT FROM pg_stat_activity WHERE wait_event_type = 'Lock'",
+      );
+      return rowCount ?? 0;
+    };
+    const expectNothingLeft = async (person: TestPerson) => {
+      const { rows } = await database.owner.query(
+        `SELECT FROM estimates WHERE owner_id = $1 UNION ALL SELECT FROM runs WHERE owner_id = $1
+         UNION ALL SELECT FROM run_events WHERE owner_id = $1
+         UNION ALL SELECT FROM auth."user" WHERE id = $1`,
+        [person.id],
+      );
+      expect(rows).toEqual([]);
+      expect(await findAccount(database.app, person.id)).toBeUndefined();
+      expect(await findImbalance(database)).toBeUndefined();
+      await expect(prepareRun(database, person, 10)).rejects.toEqual(refusal('epoch_replaced'));
+    };
+
+    it('also deletes an estimate that is being stored', async () => {
+      const person = await addPerson(database, 100);
+      const id = randomUUID();
+      const blocker = await database.owner.connect();
+      await blocker.query('BEGIN');
+      // The same ID, not yet stored, holds the estimate back just before its last step.
+      await blocker.query(
+        `INSERT INTO estimates (id, owner_id, epoch, payload_hash, worst_case, price_version,
+           timeout_seconds, expires_at)
+         VALUES ($1, $2, $3, repeat('a', 64), 1, 'test-1', 60, now() + interval '1 hour')`,
+        [id, victim.id, victim.epoch],
+      );
+      const estimate = saveEstimate(database.app, {
+        id,
+        ownerId: person.id,
+        epoch: person.epoch,
+        payloadHash: 'b'.repeat(64),
+        worstCase: credits(10),
+        priceVersion: 'test-1',
+        timeoutSeconds: 60,
+        lifetimeSeconds: 300,
+      });
+      await expect.poll(waiting).toBe(1);
+      const deletion = deleteAccountData(database.app, person.id);
+      await expect.poll(waiting).toBe(2);
+      await blocker.query('ROLLBACK');
+      blocker.release();
+      await Promise.all([estimate, deletion]);
+      await expectNothingLeft(person);
+    });
+
+    it('refuses an estimate and a run that come after it', async () => {
+      const person = await addPerson(database, 100);
+      const prepared = await prepareRun(database, person, 10);
+      const blocker = await database.owner.connect();
+      await blocker.query('BEGIN');
+      // Holds the deletion back in the middle.
+      await blocker.query('SELECT FROM estimates WHERE id = $1 FOR UPDATE', [prepared.estimateId]);
+      const deletion = deleteAccountData(database.app, person.id);
+      await expect.poll(waiting).toBe(1);
+      const late = Promise.allSettled([
+        prepareRun(database, person, 10),
+        reserveRun(database.app, prepared),
+        deleteAccountData(database.app, person.id),
+      ]);
+      await expect.poll(waiting).toBe(4);
+      await blocker.query('ROLLBACK');
+      blocker.release();
+      await deletion;
+      expect(await late).toEqual([
+        { status: 'rejected', reason: refusal('epoch_replaced') },
+        { status: 'rejected', reason: refusal('epoch_replaced') },
+        { status: 'fulfilled', value: undefined },
+      ]);
+      await expectNothingLeft(person);
+      const { rowCount } = await database.owner.query(
+        "SELECT FROM audit_events WHERE actor_id = $1 AND action = 'account.deleted'",
+        [person.id],
+      );
+      expect(rowCount).toBe(1);
+    });
   });
 
   describe('start of the server', () => {

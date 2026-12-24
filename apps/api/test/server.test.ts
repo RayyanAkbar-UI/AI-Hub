@@ -162,6 +162,20 @@ describe.skipIf(!canRunPostgres)('local server', () => {
       expect(await refusalOf(await attempt('nobody@example.test'))).toEqual(WRONG_SIGN_IN);
     });
 
+    it('stores nothing about an address that cannot have an account', async () => {
+      const attempt = (email: string) =>
+        server.browser().send('POST', '/auth/sign-in', { email, password: 'wrong password 1' });
+      const counters = await server.countAttempts();
+      expect(await refusalOf(await attempt('person@example.com'))).toEqual(WRONG_SIGN_IN);
+      // The one counter for everybody still counts it.
+      expect(await server.countAttempts()).toEqual({ ...counters, total: counters.total + 1 });
+      expect(await refusalOf(await attempt('Somebody@Example.TEST'))).toEqual(WRONG_SIGN_IN);
+      expect(await server.countAttempts()).toEqual({
+        subjects: counters.subjects + 1,
+        total: counters.total + 3,
+      });
+    });
+
     it('ends the session on the server as well', async () => {
       const person = await server.addPerson();
       const { cookie } = person;
@@ -300,6 +314,65 @@ describe.skipIf(!canRunPostgres)('local server', () => {
       await new Promise((resolve) => setTimeout(resolve, 100));
       expect(await person.events(id)).toEqual(before);
       expect((await credits(person)).balance).toMatchObject({ reserved: 10, settled: 0 });
+    });
+
+    const expectOneEnd = async (person: Person, id: Uuid, reserved: number) => {
+      const kinds = (await person.events(id)).map(({ kind }) => kind);
+      expect(kinds.filter((kind) => /^run\.(completed|failed|cancelled)$/.test(kind))).toEqual([
+        kinds.at(-1),
+      ]);
+      expect((await credits(person)).balance).toMatchObject({ reserved });
+    };
+    const cleanups = (id: Uuid) => server.executor.cleaned.filter((cleaned) => cleaned === id);
+
+    it.each([
+      ['answer', 0],
+      ['crash', 10],
+      ['refuse', 0],
+      ['wait', 0],
+      ['bad-event', 10],
+    ] as const)('let the executor clean up once after "%s"', async (script, reserved) => {
+      const person = await server.addPerson(100);
+      const { id } = await runScript(person, script);
+      await expect.poll(() => cleanups(id)).toEqual([id]);
+      await expectOneEnd(person, id, reserved);
+    });
+
+    it('let the executor clean up if an event cannot be stored', async () => {
+      const person = await server.addPerson(100);
+      server.breakNextCommit('text.delta', 'before');
+      const { id, status } = await runScript(person, 'answer');
+      expect(status).toBe('failed');
+      await expect.poll(() => cleanups(id)).toEqual([id]);
+      await expectOneEnd(person, id, 10);
+    });
+
+    it.each(['cancel', 'timeout'] as const)(
+      'do not wait after a %s for an executor that is stuck, and let it clean up later',
+      async (cause) => {
+        const person = await server.addPerson(100);
+        const { id } = await start(person, taskRequest('ignore-stop'));
+        await expect.poll(() => server.executor.started).toContain(id);
+        if (cause === 'cancel') await person.json('POST', `/runs/${id}/cancel`);
+        await expectOneEnd(person, id, 10);
+        expect(cleanups(id)).toEqual([]);
+        const before = await person.events(id);
+        server.executor.releaseAll();
+        await expect.poll(() => cleanups(id)).toEqual([id]);
+        expect(await person.events(id)).toEqual(before);
+        await expectOneEnd(person, id, 10);
+      },
+    );
+
+    it('end although the cleanup is stuck', async () => {
+      const person = await server.addPerson(100);
+      const { id, status } = await runScript(person, 'slow-cleanup');
+      expect(status).toBe('failed');
+      expect(cleanups(id)).toEqual([]);
+      await expectOneEnd(person, id, 10);
+      server.executor.releaseAll();
+      await expect.poll(() => cleanups(id)).toEqual([id]);
+      await expectOneEnd(person, id, 10);
     });
 
     it('that take too long are stopped', async () => {

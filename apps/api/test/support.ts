@@ -47,10 +47,13 @@ export type Script =
   | 'too-expensive'
   | 'bad-event'
   | 'no-usage'
-  | 'late-answer';
+  | 'late-answer'
+  | 'slow-cleanup';
 
 export interface TestExecutor extends RunExecutor {
   readonly started: Uuid[];
+  /** Runs whose `finally` has ended. */
+  readonly cleaned: Uuid[];
   /** Ends the runs that are still waiting, also those that ignored a stop. */
   readonly releaseAll: () => void;
 }
@@ -58,10 +61,15 @@ export interface TestExecutor extends RunExecutor {
 /** Stands in for the orchestrator. It has no model and only follows a script. */
 export const createTestExecutor = (): TestExecutor => {
   const started: Uuid[] = [];
-  const released = Promise.withResolvers<undefined>();
+  const cleaned: Uuid[] = [];
+  let released = Promise.withResolvers<undefined>();
   return {
     started,
-    releaseAll: () => released.resolve(undefined),
+    cleaned,
+    releaseAll: () => {
+      released.resolve(undefined);
+      released = Promise.withResolvers();
+    },
     listModels: async () => ({
       models: [],
       sources: [{ name: 'Stand-in', mode: 'mock', unavailableReason: 'not_installed' }],
@@ -76,6 +84,7 @@ export const createTestExecutor = (): TestExecutor => {
     }),
     run: async function* ({ runId, request, signal }): AsyncGenerator<never, ExecutionResult> {
       started.push(runId);
+      const release = released.promise;
       const [script] = request.prompt.split(' ') as [Script];
       const messageId: Uuid = randomUUID();
       const text = { kind: 'text.delta', payload: { messageId, text: request.prompt } } as never;
@@ -88,33 +97,39 @@ export const createTestExecutor = (): TestExecutor => {
         messageId,
         usage: { kind: 'confirmed', usage: usage(credits) },
       });
-      switch (script) {
-        case 'answer':
-          yield text;
-          return done(4);
-        case 'wait':
-          yield text;
-          await stopped;
-          return { status: 'cancelled', usage: { kind: 'none' } };
-        case 'ignore-stop':
-          yield text;
-          await released.promise;
-          yield text;
-          return done(4);
-        case 'late-answer':
-          await stopped;
-          return done(4);
-        case 'crash':
-          throw new Error(`Unexpected: ${request.prompt}`);
-        case 'refuse':
-          return { status: 'failed', code: 'PROVIDER_FAILED', usage: { kind: 'none' } };
-        case 'too-expensive':
-          return done(WORST_CASE + 1);
-        case 'bad-event':
-          yield { kind: 'text.delta', payload: { messageId, text: '' } } as never;
-          return done(4);
-        case 'no-usage':
-          return { status: 'completed', messageId, usage: { kind: 'unknown' } };
+      try {
+        switch (script) {
+          case 'answer':
+            yield text;
+            return done(4);
+          case 'wait':
+            yield text;
+            await stopped;
+            return { status: 'cancelled', usage: { kind: 'none' } };
+          case 'ignore-stop':
+            yield text;
+            await release;
+            yield text;
+            return done(4);
+          case 'late-answer':
+            await stopped;
+            return done(4);
+          case 'crash':
+            throw new Error(`Unexpected: ${request.prompt}`);
+          case 'refuse':
+            return { status: 'failed', code: 'PROVIDER_FAILED', usage: { kind: 'none' } };
+          case 'too-expensive':
+            return done(WORST_CASE + 1);
+          case 'bad-event':
+          case 'slow-cleanup':
+            yield { kind: 'text.delta', payload: { messageId, text: '' } } as never;
+            return done(4);
+          case 'no-usage':
+            return { status: 'completed', messageId, usage: { kind: 'unknown' } };
+        }
+      } finally {
+        if (script === 'slow-cleanup') await release;
+        cleaned.push(runId);
       }
     },
   };
@@ -205,6 +220,8 @@ export interface TestServer {
   readonly log: string[];
   /** Counts rows with the rights of the owner, so that nothing stays hidden. */
   readonly count: (table: 'estimates' | 'reservations' | 'runs', person: Person) => Promise<number>;
+  /** How many subjects have a counter of attempts, and the sum of all counters. */
+  readonly countAttempts: () => Promise<{ readonly subjects: number; readonly total: number }>;
   readonly browser: () => Browser;
   readonly admin: Person;
   readonly addPerson: (credits?: number) => Promise<Person>;
@@ -355,6 +372,12 @@ export const createTestServer = async (
       log,
       count: async (table, { account }) =>
         (await owner.query(`SELECT FROM ${table} WHERE owner_id = $1`, [account.id])).rowCount ?? 0,
+      countAttempts: async () => {
+        const { rows } = await owner.query<{ subjects: number; total: number }>(
+          'SELECT count(*)::int AS subjects, coalesce(sum(attempts), 0)::int AS total FROM auth.rate_limits',
+        );
+        return rows[0] ?? { subjects: 0, total: 0 };
+      },
       browser,
       admin,
       invite,

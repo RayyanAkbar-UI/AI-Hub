@@ -208,11 +208,18 @@ export const listConsents = (app: Pool, accountId: Uuid): Promise<StoredConsent[
 /**
  * Deletes the name, address, password, sessions, estimates and runs with their events. The
  * ledger, reservations, consents and audit records stay under an ID that leads to nobody.
+ * Repeating it changes nothing.
  */
 export const deleteAccountData = (app: Pool, accountId: Uuid): Promise<void> =>
   asAccount(app, accountId, async (client) => {
-    // The same first lock as a new reservation takes, so no run can start in between.
+    // The same locks in the same order as a new reservation. An estimate takes the second one.
+    // So whatever adds data is either stored before this, or sees an account that is deleted.
     await client.query('SELECT FROM budget_periods ORDER BY id FOR UPDATE');
+    const { rowCount: active } = await client.query(
+      "SELECT FROM accounts WHERE id = $1 AND status = 'active' FOR UPDATE",
+      [accountId],
+    );
+    if (active !== 1) return;
     const { rowCount: unfinished } = await client.query(
       'SELECT FROM runs WHERE owner_id = $1 AND finished_at IS NULL LIMIT 1',
       [accountId],
@@ -226,7 +233,7 @@ export const deleteAccountData = (app: Pool, accountId: Uuid): Promise<void> =>
     );
     await client.query(
       `UPDATE accounts SET status = 'deleted', deleted_at = now(), epoch = gen_random_uuid()
-       WHERE id = $1 AND status = 'active'`,
+       WHERE id = $1`,
       [accountId],
     );
     await client.query(

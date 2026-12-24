@@ -46,6 +46,10 @@ export interface RunExecutor {
   readonly listModels: () => Promise<ModelList>;
   /** Throws AiHubError if the task cannot be carried out or its cost has no upper limit. */
   readonly quote: (request: TaskRequest) => Promise<Quote>;
+  /**
+   * The server ends the generator early after an error, an invalid event or a stop, so it has to
+   * release what it uses in `finally`. The server waits for that only for a short time.
+   */
   readonly run: (input: {
     readonly runId: Uuid;
     readonly request: TaskRequest;

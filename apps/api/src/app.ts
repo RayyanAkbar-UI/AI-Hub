@@ -310,6 +310,8 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
   routes.post('/auth/sign-in', async (c) => {
     const { email, password } = await readBody(c, SignInRequestSchema);
     await limitAttempts(LIMITS.signIn, ANYONE);
+    // No account can have another address, so nothing about it is stored, not even its hash.
+    if (!isSyntheticAddress(email.toLowerCase())) throw new Refusal('INVALID_INPUT');
     await limitAttempts(LIMITS.signInAddress, email.toLowerCase());
     return signIn(c, email, password);
   });
