@@ -1,0 +1,333 @@
+import {
+  AiHubError,
+  isTerminalJobStatus,
+  RunEventSchema,
+  UsageSchema,
+  type Job,
+  type RunEvent,
+  type TaskRequest,
+  type Uuid,
+} from '@ai-hub/contracts';
+import type { UsageOutcome } from '@ai-hub/ledger';
+import {
+  appendEvent,
+  finishRun,
+  findRun,
+  listEvents,
+  listUnfinishedRuns,
+  markDispatched,
+  requestCancel,
+  setRunStatus,
+  type Pool,
+  type RunResult,
+  type StoredRun,
+} from '@ai-hub/storage';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { errorData, toContractCode } from './errors.ts';
+import type { ExecutionResult, ExecutionUsage, RunExecutor } from './executor.ts';
+import { describeError, type Log } from './log.ts';
+
+type StopCause = 'user' | 'timeout' | 'shutdown';
+
+interface ActiveRun {
+  readonly stop: (cause: StopCause) => void;
+  readonly ended: Promise<void>;
+}
+
+export interface RunnerOptions {
+  readonly app: Pool;
+  readonly executor: RunExecutor;
+  readonly log: Log;
+  /** How long a stopped executor may take to say what it used. */
+  readonly graceMs?: number;
+}
+
+export interface Runner {
+  /** Starts a run that has just been reserved. Returns before the work begins. */
+  readonly start: (ownerId: Uuid, run: StoredRun, request: TaskRequest, seconds: number) => void;
+  /** Idempotent. Resolves once the run has ended. */
+  readonly cancel: (ownerId: Uuid, runId: Uuid) => Promise<StoredRun>;
+  /** All events after `afterSeq`, then new ones until the run ends. Null: nothing new for a while. */
+  readonly follow: (
+    ownerId: Uuid,
+    runId: Uuid,
+    afterSeq: number,
+    signal: AbortSignal,
+  ) => AsyncGenerator<RunEvent | null>;
+  /** Ends what an earlier server has left behind. Must run before the first request. */
+  readonly recover: () => Promise<void>;
+  readonly shutDown: () => Promise<void>;
+}
+
+const HEARTBEAT_MS = 15_000;
+const STORE_ATTEMPTS = 3;
+
+type NewEvent = {
+  [K in RunEvent['kind']]: Pick<Extract<RunEvent, { kind: K }>, 'kind' | 'payload'>;
+}[RunEvent['kind']];
+
+const isTerminal = (kind: RunEvent['kind']): boolean =>
+  kind === 'run.completed' || kind === 'run.failed' || kind === 'run.cancelled';
+
+const numbered = (runId: Uuid, seq: number, body: NewEvent): RunEvent => ({
+  ...body,
+  runId,
+  seq,
+  timestamp: new Date().toISOString(),
+});
+
+/** The only usage that can be booked: confirmed and in simulated credits. */
+const readUsage = (reported: ExecutionUsage): UsageOutcome => {
+  if (reported.kind !== 'confirmed') return reported;
+  const usage = UsageSchema.safeParse(reported.usage);
+  return usage.success &&
+    usage.data.status === 'confirmed' &&
+    usage.data.totalCharge.kind === 'simulated'
+    ? { kind: 'confirmed', credits: usage.data.totalCharge.simulatedCredits }
+    : { kind: 'unknown' };
+};
+
+export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOptions): Runner => {
+  const active = new Map<Uuid, ActiveRun>();
+  const waiting = new Map<Uuid, Set<() => void>>();
+
+  const wake = (runId: Uuid): void => {
+    for (const resolve of waiting.get(runId) ?? []) resolve();
+  };
+
+  /** Repeating is safe, because only the first stored result counts. */
+  const store = async (ownerId: Uuid, runId: Uuid, results: [RunResult, RunResult]) => {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        const { run } = await finishRun(app, ownerId, runId, ...results);
+        log('run.finished', { runId, code: run.errorCode ?? run.status });
+        return;
+      } catch (error) {
+        if (attempt < STORE_ATTEMPTS) {
+          await sleep(200 * attempt);
+          continue;
+        }
+        // The credits stay reserved. The next start of the server ends the run.
+        log('run.not_stored', { runId, ...describeError(error) });
+        return;
+      }
+    }
+  };
+
+  const finish = async (
+    ownerId: Uuid,
+    runId: Uuid,
+    result: ExecutionResult,
+    options: { readonly cause?: StopCause; readonly resultRefs?: Job['resultRefs'] } = {},
+  ): Promise<void> => {
+    const usage = readUsage(result.usage);
+    /** The database gives the last events their number, after whatever was stored before. */
+    const last = (body: NewEvent): RunEvent => numbered(runId, 1, body);
+    const failed = (
+      code: Parameters<typeof toContractCode>[0],
+      booked: UsageOutcome,
+    ): RunResult => ({
+      status: 'failed',
+      usage: booked,
+      errorCode: toContractCode(code),
+      events: [
+        last({
+          kind: 'run.failed',
+          payload: { error: errorData(code, runId) },
+        }),
+      ],
+    });
+    const decide = (): RunResult => {
+      if (result.status === 'failed') return failed(result.code, usage);
+      if (result.status === 'cancelled') {
+        if (options.cause === 'timeout') return failed('PROVIDER_TIMEOUT', usage);
+        if (options.cause !== 'user') return failed('SERVER_FAILED', usage);
+        return {
+          status: 'cancelled',
+          usage,
+          events: [last({ kind: 'run.cancelled', payload: { reason: 'user' } })],
+        };
+      }
+      // Without a confirmed usage, an answer is not a success.
+      if (usage.kind !== 'confirmed' || result.usage.kind !== 'confirmed') {
+        return failed('UNKNOWN_USAGE', { kind: 'unknown' });
+      }
+      return {
+        status: 'completed',
+        usage,
+        resultRefs: options.resultRefs ?? [],
+        events: [
+          last({
+            kind: 'usage.reported',
+            payload: { usage: result.usage.usage },
+          }),
+          last({
+            kind: 'run.completed',
+            payload: { messageId: result.messageId },
+          }),
+        ],
+      };
+    };
+    const overrun = failed('PROVIDER_INVALID_RESPONSE', { kind: 'unknown' });
+    await store(ownerId, runId, [decide(), overrun]);
+    wake(runId);
+  };
+
+  const work = async (
+    ownerId: Uuid,
+    runId: Uuid,
+    request: TaskRequest,
+    controller: AbortController,
+    readCause: () => StopCause | undefined,
+  ): Promise<void> => {
+    const { signal } = controller;
+    let seq = 0;
+    const start = { wasRefused: false };
+    const results = new Map<Uuid, Job['resultRefs'][number]>();
+    const unknown = { kind: 'unknown' } as const;
+    /** False if the run has ended in the meantime, or if the event is not valid. */
+    const add = async (body: NewEvent): Promise<boolean> => {
+      const event = RunEventSchema.safeParse(numbered(runId, seq + 1, body));
+      if (!event.success || !(await appendEvent(app, ownerId, event.data))) return false;
+      seq += 1;
+      wake(runId);
+      return true;
+    };
+
+    const execute = async (): Promise<ExecutionResult> => {
+      const cancelled = { status: 'cancelled', usage: { kind: 'none' } } as const;
+      if (signal.aborted) return cancelled;
+      if (!(await markDispatched(app, ownerId, runId))) {
+        start.wasRefused = true;
+        return cancelled;
+      }
+      await add({ kind: 'run.started', payload: { modelId: request.modelId, mode: 'mock' } });
+      const steps = executor.run({ runId, request, signal });
+      for (;;) {
+        const step = await steps.next();
+        if (step.done) return step.value;
+        const body = step.value;
+        if (!(await add(body))) {
+          return { status: 'failed', code: 'PROVIDER_INVALID_RESPONSE', usage: unknown };
+        }
+        if (body.kind === 'tool.approval_required') {
+          await setRunStatus(app, ownerId, runId, 'waiting_approval');
+        } else if (body.kind === 'tool.decided') {
+          await setRunStatus(app, ownerId, runId, 'running');
+        } else if (body.kind === 'text.delta') {
+          const { messageId } = body.payload;
+          results.set(messageId, { type: 'message', messageId });
+        } else if (body.kind === 'artifact.ready') {
+          const artifactId = body.payload.artifact.id;
+          results.set(artifactId, { type: 'artifact', artifactId });
+        }
+      }
+    };
+
+    /** An executor that ignores the stop does not keep the run open. What it used is unknown. */
+    const giveUp = async (): Promise<ExecutionResult> => {
+      const { promise, resolve } = Promise.withResolvers<undefined>();
+      if (signal.aborted) resolve(undefined);
+      signal.addEventListener('abort', () => resolve(undefined), { once: true });
+      await promise;
+      await sleep(graceMs, undefined, { ref: false });
+      return { status: 'cancelled', usage: unknown };
+    };
+
+    const result = await Promise.race([execute(), giveUp()]).catch(
+      (error: unknown): ExecutionResult => {
+        log('run.executor_failed', { runId, ...describeError(error) });
+        const code = error instanceof AiHubError ? error.data.code : 'PROVIDER_FAILED';
+        return { status: 'failed', code, usage: unknown };
+      },
+    );
+    const cause = readCause() ?? (start.wasRefused ? 'user' : undefined);
+    // After an error, the executor may still be working.
+    controller.abort();
+    await finish(ownerId, runId, result, {
+      ...(cause && { cause }),
+      resultRefs: [...results.values()],
+    });
+  };
+
+  return {
+    start: (ownerId, { id: runId }, request, seconds) => {
+      const controller = new AbortController();
+      let cause: StopCause | undefined;
+      const stop = (reason: StopCause): void => {
+        cause ??= reason;
+        controller.abort();
+      };
+      const timer = setTimeout(() => stop('timeout'), seconds * 1_000);
+      const ended = work(ownerId, runId, request, controller, () => cause)
+        .catch((error: unknown) => log('run.not_stored', { runId, ...describeError(error) }))
+        .finally(() => {
+          clearTimeout(timer);
+          active.delete(runId);
+          wake(runId);
+        });
+      active.set(runId, { stop, ended });
+    },
+
+    cancel: async (ownerId, runId) => {
+      // Also checks the owner, before anything is stopped.
+      const run = await requestCancel(app, ownerId, runId);
+      if (isTerminalJobStatus(run.status)) return run;
+      const found = active.get(runId);
+      found?.stop('user');
+      await found?.ended;
+      return findRun(app, ownerId, runId);
+    },
+
+    follow: async function* (ownerId, runId, afterSeq, signal) {
+      let seq = afterSeq;
+      const { status } = await findRun(app, ownerId, runId);
+      let isOver = isTerminalJobStatus(status);
+      while (!signal.aborted) {
+        // Waits from before the query, so that an event stored during it is not missed.
+        const { promise, resolve } = Promise.withResolvers<boolean>();
+        const wakeUp = (): void => resolve(true);
+        const others = waiting.get(runId) ?? new Set();
+        waiting.set(runId, others.add(wakeUp));
+        signal.addEventListener('abort', wakeUp, { once: true });
+        const timer = setTimeout(() => resolve(false), HEARTBEAT_MS);
+        try {
+          const events = await listEvents(app, ownerId, runId, seq);
+          for (const event of events) {
+            seq = event.seq;
+            yield event;
+            isOver ||= isTerminal(event.kind);
+          }
+          if (isOver) return;
+          if (events.length === 0 && !(await promise)) yield null;
+        } finally {
+          clearTimeout(timer);
+          signal.removeEventListener('abort', wakeUp);
+          others.delete(wakeUp);
+          if (others.size === 0 && waiting.get(runId) === others) waiting.delete(runId);
+        }
+      }
+    },
+
+    recover: async () => {
+      const found = await listUnfinishedRuns(app);
+      for (const { runId, ownerId, wasDispatched } of found) {
+        await finish(
+          ownerId,
+          runId,
+          wasDispatched
+            ? { status: 'failed', code: 'UNKNOWN_USAGE', usage: { kind: 'unknown' } }
+            : { status: 'cancelled', usage: { kind: 'none' } },
+          { cause: 'shutdown' },
+        );
+      }
+      if (found.length > 0) log('runs.recovered', { count: found.length });
+    },
+
+    shutDown: async () => {
+      const runs = [...active.values()];
+      for (const { stop } of runs) stop('shutdown');
+      await Promise.all(runs.map(({ ended }) => ended));
+    },
+  };
+};

@@ -38,7 +38,7 @@ export const createTestDatabase = async (periodLimit = 1_000_000): Promise<TestD
   const appUrl = cluster.url('aihub_app', passwords.app);
   const authUrl = cluster.url('aihub_auth', passwords.auth);
   const app = createPool({ url: appUrl, maxConnections: 32 });
-  const auth = createPool({ url: authUrl, maxConnections: 32 });
+  const auth = createPool({ url: authUrl, maxConnections: 32, searchPath: 'auth,public' });
   return {
     cluster,
     owner,
@@ -65,7 +65,7 @@ export const newInvite = (credits: number, role: Role = 'tester', lifetimeSecond
     tokenHash: hashInvite(token),
     role,
     credits: simulatedCredits(credits),
-    lifetimeSeconds,
+    expiresAt: new Date(Date.now() + lifetimeSeconds * 1_000),
   };
   return { token, invite };
 };
@@ -112,6 +112,7 @@ export const prepareRun = async (
     payloadHash,
     worstCase: simulatedCredits(worstCase),
     priceVersion: 'test-1',
+    timeoutSeconds: 60,
     lifetimeSeconds,
   });
   return {

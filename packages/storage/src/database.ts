@@ -50,7 +50,8 @@ const types: pg.CustomTypesConfig = {
 export interface PoolOptions {
   readonly url: string;
   readonly maxConnections?: number;
-  readonly searchPath?: 'auth' | 'public';
+  /** Better Auth names its tables without a schema. */
+  readonly searchPath?: 'auth,public' | 'public';
 }
 
 /** Refuses a database on another computer, and every setting that the address could add. */

@@ -34,7 +34,7 @@ CREATE TABLE auth."user" (
 );
 
 CREATE TABLE auth.session (
-  id uuid PRIMARY KEY,
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   "userId" uuid NOT NULL REFERENCES auth."user" (id) ON DELETE CASCADE,
   token text NOT NULL UNIQUE,
   "expiresAt" timestamptz NOT NULL,
@@ -46,7 +46,7 @@ CREATE TABLE auth.session (
 CREATE INDEX ON auth.session ("userId");
 
 CREATE TABLE auth.account (
-  id uuid PRIMARY KEY,
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   "userId" uuid NOT NULL REFERENCES auth."user" (id) ON DELETE CASCADE,
   "accountId" text NOT NULL,
   "providerId" text NOT NULL,
@@ -64,7 +64,7 @@ CREATE TABLE auth.account (
 CREATE INDEX ON auth.account ("userId");
 
 CREATE TABLE auth.verification (
-  id uuid PRIMARY KEY,
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   identifier text NOT NULL,
   value text NOT NULL,
   "expiresAt" timestamptz NOT NULL,
@@ -163,6 +163,7 @@ CREATE TABLE estimates (
   payload_hash text NOT NULL CHECK (payload_hash ~ '^[0-9a-f]{64}$'),
   worst_case credit_amount NOT NULL,
   price_version text NOT NULL,
+  timeout_seconds integer NOT NULL CHECK (timeout_seconds > 0),
   expires_at timestamptz NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now()
 );
@@ -179,6 +180,9 @@ CREATE TABLE runs (
   status text NOT NULL DEFAULT 'queued'
     CHECK (status IN ('queued', 'running', 'waiting_approval', 'completed', 'failed', 'cancelled')),
   error_code text,
+  -- IDs of the answers and files of the run. The server does not store the texts themselves
+  -- anywhere but in run_events.
+  result_refs jsonb NOT NULL DEFAULT '[]',
   cancel_requested boolean NOT NULL DEFAULT false,
   -- Set and committed before any work starts. After a crash it says whether work may have begun.
   dispatched_at timestamptz,

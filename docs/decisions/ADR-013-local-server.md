@@ -22,10 +22,13 @@ These are 5 direct and 32 indirect packages that the project does not have yet. 
 
 ### Server
 
-- It listens on 127.0.0.1 only. The address is not a setting.
+- It listens on 127.0.0.1 only. A setting for any other address stops the start.
 - It reads the mode through `parseRuntimeConfig`, so a live flag, an unknown mode and local mode all stop the start. It also refuses a database on another computer.
 - Every request must name a loopback host. Every change must come from an allowed origin. This stops other websites from using the server through the browser.
 - The session is an `HttpOnly`, `SameSite=Strict` cookie.
+- The secret of the cookie and the database passwords come from environment variables or the ignored `.env` file. The server does not start if the secret is missing or shorter than 32 characters. Tests create random ones.
+- Only one server can use a database at a time.
+- Logs have fixed fields without any text from a request, an answer or an error message.
 - A run is carried out by a component that is passed in. This server contains no provider and no provider address.
 
 ### Sign-in and invites
@@ -34,7 +37,8 @@ These are 5 direct and 32 indirect packages that the project does not have yet. 
 - Only the SHA-256 hash of an invite is stored. The invite itself is random, 256 bits long and shown once.
 - Redeeming locks the invite and then creates the account, the allowance and the credit grant in one transaction. Better Auth supplies the password hash and checks it at sign-in.
 - Only addresses under the reserved ending `.test` are accepted, so no real address can be stored. No email is sent.
-- Better Auth's optional telemetry is switched off in the code.
+- Better Auth's telemetry is switched off in the code. That alone is not enough, because its environment variables win over the code, and one of them could also replace the cookie secret. The server therefore refuses to start if any variable beginning with `BETTER_AUTH_` is set.
+- A session lasts 24 hours. Attempts to redeem an invite or to sign in are counted in the database, so a restart does not reset them.
 
 ### Database
 
@@ -44,7 +48,9 @@ Three roles keep faults apart. None of the server's two roles owns a table or ca
 | --- | --- | --- |
 | Owner | migrations | everything |
 | `aihub_auth` | sign-in and redeeming invites | accounts, sessions, invites, and adding a first grant |
-| `aihub_app` | everything else | runs, credits, consent; no password, session or invite hash |
+| `aihub_app` | everything else | runs, credits, consent; no password, session or invite hash. It cannot raise a limit, a grant or a role. |
+
+Two small database functions run with the rights of the owner. One lists the IDs of unfinished runs after a restart, and the other deletes the sign-in of the person who asks for it.
 
 Row security compares each row with the signed-in person, whom the server sets for one transaction only. Without a person, no row is visible. The server also filters by owner in every query, so one mistake alone does not show another person's data.
 
@@ -57,9 +63,21 @@ Row security compares each row with the signed-in person, whom the server sets f
 - If the usage is unknown, the reservation stays. After a crash, a run that never started is released, and a run that may have started keeps its reservation until an administrator settles it.
 - A charge above the reservation is not booked. The reservation stays and new runs are paused, as `docs/06` asks.
 
+### Deleting an account
+
+`DELETE /me/data` works once no run of the person is unfinished.
+
+| Deleted | Kept |
+| --- | --- |
+| Name, address, password and sessions | Ledger entries and reservations, because the totals must stay correct |
+| Runs with all their events and answers | The version, language and times of the consent, marked as withdrawn |
+| Estimates | Audit records: which kind of action happened and when |
+
+What is kept carries only the random ID of the account. Nothing links that ID to a person any more.
+
 ## Tests
 
-The tests start a temporary PostgreSQL on 127.0.0.1 with the programs already on the computer, and delete it afterwards. If PostgreSQL is missing, these tests fail on GitHub and are reported as skipped elsewhere. Nothing is downloaded and no hosted database is used.
+The tests start a temporary PostgreSQL on 127.0.0.1 with the programs already on the computer, and delete it afterwards. If PostgreSQL is missing, these tests fail on GitHub and are reported as skipped elsewhere. Nothing is downloaded and no hosted database is used. PostgreSQL refuses to run as root, so in a container whose user is root the tests start it as the system user `postgres`.
 
 ## Rejected
 
@@ -73,6 +91,10 @@ The tests start a temporary PostgreSQL on 127.0.0.1 with the programs already on
 
 ## Limits
 
+- No model is connected yet. The orchestrator follows after P2-01, and until then every estimate is refused.
+- There is no route yet to approve or deny an action during a run. An action that needs approval has to expire.
+- Credits of a run with unknown usage stay reserved. The function that settles them exists and is tested, but no route offers it yet.
+- All callers on one computer share the limit for sign-in attempts. Hosting would need a limit for each address.
 - This is a local development server. It has no HTTPS, so the session cookie is not marked `Secure`. Hosting needs its own decision and review.
 - Better Auth stores session identifiers unhashed. A copy of the database alone is not enough to sign in, because the cookie is also signed with a secret that is not in the database.
 - Better Auth brings adapters for other databases that stay unused.

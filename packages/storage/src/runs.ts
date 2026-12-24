@@ -1,5 +1,6 @@
 import type {
   ErrorCode,
+  Job,
   JobStatus,
   RunEvent,
   SimulatedCredits,
@@ -26,6 +27,7 @@ export interface StoredRun {
   readonly taskType: TaskType;
   readonly status: JobStatus;
   readonly errorCode: ErrorCode | null;
+  readonly resultRefs: Job['resultRefs'];
   readonly cancelRequested: boolean;
   readonly createdAt: Date;
   readonly updatedAt: Date;
@@ -34,7 +36,7 @@ export interface StoredRun {
 
 const RUN = `SELECT runs.id, runs.epoch, estimate_id AS "estimateId",
   reservations.id AS "reservationId", task_type AS "taskType", runs.status,
-  error_code AS "errorCode", cancel_requested AS "cancelRequested",
+  error_code AS "errorCode", result_refs AS "resultRefs", cancel_requested AS "cancelRequested",
   runs.created_at AS "createdAt", runs.updated_at AS "updatedAt", finished_at AS "finishedAt"
   FROM runs JOIN reservations ON reservations.run_id = runs.id`;
 
@@ -74,6 +76,8 @@ export interface NewEstimate {
   readonly payloadHash: string;
   readonly worstCase: SimulatedCredits;
   readonly priceVersion: string;
+  /** The run is stopped after this time. */
+  readonly timeoutSeconds: number;
   readonly lifetimeSeconds: number;
 }
 
@@ -86,8 +90,9 @@ export const saveEstimate = (app: Pool, estimate: NewEstimate): Promise<Date> =>
     ]);
     const { rows } = await client.query<{ expires_at: Date }>(
       `INSERT INTO estimates
-         (id, owner_id, epoch, payload_hash, worst_case, price_version, expires_at)
-       VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(secs => $7)) RETURNING expires_at`,
+         (id, owner_id, epoch, payload_hash, worst_case, price_version, timeout_seconds,
+          expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(secs => $8)) RETURNING expires_at`,
       [
         estimate.id,
         estimate.ownerId,
@@ -95,6 +100,7 @@ export const saveEstimate = (app: Pool, estimate: NewEstimate): Promise<Date> =>
         estimate.payloadHash,
         estimate.worstCase,
         estimate.priceVersion,
+        estimate.timeoutSeconds,
         estimate.lifetimeSeconds,
       ],
     );
@@ -143,7 +149,7 @@ export interface NewRun {
 export const reserveRun = (
   app: Pool,
   run: NewRun,
-): Promise<{ readonly run: StoredRun; readonly isNew: boolean }> =>
+): Promise<{ readonly run: StoredRun; readonly isNew: boolean; readonly timeoutSeconds: number }> =>
   asAccount(app, run.ownerId, async (client) => {
     const { ownerId } = run;
     const { rows: periods } = await client.query<CreditAccount & { id: Uuid }>(
@@ -161,15 +167,20 @@ export const reserveRun = (
       if (earlier[0].payload_hash !== run.payloadHash) {
         throw new StorageError('same_key_other_content');
       }
-      return { run: await readRun(client, ownerId, earlier[0].id), isNew: false };
+      return {
+        run: await readRun(client, ownerId, earlier[0].id),
+        isNew: false,
+        timeoutSeconds: 0,
+      };
     }
 
     const { rows: estimates } = await client.query<{
       worst_case: SimulatedCredits;
+      timeout_seconds: number;
       is_expired: boolean;
     }>(
       // clock_timestamp(), because this transaction may have waited for the locks above.
-      `SELECT worst_case, expires_at <= clock_timestamp() AS is_expired FROM estimates
+      `SELECT worst_case, timeout_seconds, expires_at <= clock_timestamp() AS is_expired FROM estimates
        WHERE id = $1 AND owner_id = $2 AND epoch = $3 AND payload_hash = $4`,
       [run.estimateId, ownerId, run.epoch, run.payloadHash],
     );
@@ -216,7 +227,11 @@ export const reserveRun = (
       [run.reservationId, ownerId, period.id, run.id, amount],
     );
     await addEntry(client, ownerId, 'reserve', run.reservationId, amount);
-    return { run: await readRun(client, ownerId, run.id), isNew: true };
+    return {
+      run: await readRun(client, ownerId, run.id),
+      isNew: true,
+      timeoutSeconds: estimate.timeout_seconds,
+    };
   });
 
 /**
@@ -331,7 +346,8 @@ export interface RunResult {
   readonly status: 'completed' | 'failed' | 'cancelled';
   readonly usage: UsageOutcome;
   readonly errorCode?: ErrorCode;
-  /** The last events of the run, stored together with its result. */
+  readonly resultRefs?: Job['resultRefs'];
+  /** The last events of the run, stored together with its result. They get their numbers here. */
   readonly events: readonly RunEvent[];
 }
 
@@ -357,13 +373,21 @@ export const finishRun = (
       return { run: await readRun(client, ownerId, runId), isFirst: false };
     }
     const booking = await book(client, ownerId, reservation, result.usage);
-    const { status, errorCode, events } = booking === 'overrun' ? overrun : result;
+    const { status, errorCode, resultRefs = [], events } = booking === 'overrun' ? overrun : result;
     await client.query(
-      `UPDATE runs SET status = $3, error_code = $4, finished_at = now(), updated_at = now()
+      `UPDATE runs SET status = $3, error_code = $4, result_refs = $5, finished_at = now(), updated_at = now()
        WHERE owner_id = $1 AND id = $2`,
-      [ownerId, runId, status, errorCode ?? null],
+      [ownerId, runId, status, errorCode ?? null, JSON.stringify(resultRefs)],
     );
-    for (const event of events) await insertEvent(client, ownerId, event);
+    const { rows: earlier } = await client.query<{ last: number }>(
+      'SELECT coalesce(max(seq), 0) AS last FROM run_events WHERE run_id = $1',
+      [runId],
+    );
+    let { last: seq } = single(earlier);
+    for (const event of events) {
+      seq += 1;
+      await insertEvent(client, ownerId, { ...event, seq });
+    }
     return { run: await readRun(client, ownerId, runId), isFirst: true };
   });
 
@@ -428,7 +452,6 @@ export interface UnfinishedRun {
   readonly ownerId: Uuid;
   /** Work may have begun, so it is not known what it used. */
   readonly wasDispatched: boolean;
-  readonly lastSeq: number;
 }
 
 /** Runs of everybody that a stopped server has left behind. */
@@ -439,10 +462,8 @@ export const listUnfinishedRuns = async (app: Pool): Promise<UnfinishedRun[]> =>
   const found: UnfinishedRun[] = [];
   for (const { run_id: runId, owner_id: ownerId } of rows) {
     const details = await asAccount(app, ownerId, async (client) => {
-      const { rows: states } = await client.query<{ wasDispatched: boolean; lastSeq: number }>(
-        `SELECT dispatched_at IS NOT NULL AS "wasDispatched",
-           (SELECT coalesce(max(seq), 0) FROM run_events WHERE run_id = runs.id) AS "lastSeq"
-         FROM runs WHERE owner_id = $1 AND id = $2`,
+      const { rows: states } = await client.query<{ wasDispatched: boolean }>(
+        `SELECT dispatched_at IS NOT NULL AS "wasDispatched" FROM runs WHERE owner_id = $1 AND id = $2`,
         [ownerId, runId],
       );
       return single(states);
@@ -464,8 +485,8 @@ export interface CreditOverview {
   }[];
 }
 
-/** The newest entries first. */
-export const readCredits = (app: Pool, ownerId: Uuid, limit = 100): Promise<CreditOverview> =>
+/** The newest entries first. Without a limit, all of them. */
+export const readCredits = (app: Pool, ownerId: Uuid, limit?: number): Promise<CreditOverview> =>
   asAccount(app, ownerId, async (client) => {
     const balance = await readAllowance(client, ownerId);
     const { rows: states } = await client.query<{ is_paused: boolean }>(
@@ -476,7 +497,7 @@ export const readCredits = (app: Pool, ownerId: Uuid, limit = 100): Promise<Cred
          ledger_entries.created_at AS "createdAt"
        FROM ledger_entries LEFT JOIN reservations ON reservations.id = reservation_id
        WHERE ledger_entries.owner_id = $1 ORDER BY position DESC LIMIT $2`,
-      [ownerId, limit],
+      [ownerId, limit ?? null],
     );
     return {
       balance: { ...balance, available: availableCredits(balance) },

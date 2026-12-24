@@ -273,7 +273,8 @@ describe.skipIf(!canRunPostgres)('access to the database', () => {
       await expect(createInvite(database.auth, victim.id, invite)).rejects.toEqual(
         refusal('not_an_admin'),
       );
-      expect(await createInvite(database.auth, admin.id, invite)).toBeInstanceOf(Date);
+      await createInvite(database.auth, admin.id, invite);
+      await redeemInvite(database.auth, redemption(invite.tokenHash));
     });
   });
 

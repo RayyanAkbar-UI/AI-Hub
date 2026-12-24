@@ -28,47 +28,45 @@ export interface NewInvite {
   readonly tokenHash: string;
   readonly role: Role;
   readonly credits: SimulatedCredits;
-  readonly lifetimeSeconds: number;
+  readonly expiresAt: Date;
 }
 
 const insertInvite = `INSERT INTO invites
   (id, token_hash, role, simulated_credits, created_by, expires_at)
-  VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6)) RETURNING expires_at`;
+  VALUES ($1, $2, $3, $4, $5, $6)`;
 
 /** `auth` is the pool of the role aihub_auth. The app role cannot see invites. */
-export const createInvite = (auth: Pool, adminId: Uuid, invite: NewInvite): Promise<Date> =>
+export const createInvite = (auth: Pool, adminId: Uuid, invite: NewInvite): Promise<void> =>
   asAccount(auth, adminId, async (client) => {
     const { rowCount } = await client.query(
       "SELECT FROM accounts WHERE id = $1 AND role = 'admin' AND status = 'active'",
       [adminId],
     );
     if (rowCount !== 1) throw new StorageError('not_an_admin');
-    const { rows } = await client.query<{ expires_at: Date }>(insertInvite, [
+    await client.query(insertInvite, [
       invite.id,
       invite.tokenHash,
       invite.role,
       invite.credits,
       adminId,
-      invite.lifetimeSeconds,
+      invite.expiresAt,
     ]);
     await client.query(
       "INSERT INTO audit_events (actor_id, action, resource_id) VALUES ($1, 'invite.created', $2)",
       [adminId, invite.id],
     );
-    return single(rows).expires_at;
   });
 
 /** Only for the setup command, which has the rights of the owner. */
-export const createFirstInvite = async (owner: Pool, invite: NewInvite): Promise<Date> => {
-  const { rows } = await owner.query<{ expires_at: Date }>(insertInvite, [
+export const createFirstInvite = async (owner: Pool, invite: NewInvite): Promise<void> => {
+  await owner.query(insertInvite, [
     invite.id,
     invite.tokenHash,
     invite.role,
     invite.credits,
     null,
-    invite.lifetimeSeconds,
+    invite.expiresAt,
   ]);
-  return single(rows).expires_at;
 };
 
 export interface Redemption {
