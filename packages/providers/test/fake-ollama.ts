@@ -51,6 +51,8 @@ export interface FakeOllama {
   readonly requests: readonly { readonly path: string; readonly body: unknown }[];
   behavior: FakeBehavior;
   models: readonly FakeModel[];
+  /** Connections of answers that are not closed yet. */
+  readonly openAnswers: number;
   /** Resolves when the client has closed the connection of an unfinished answer. */
   readonly closed: Promise<undefined>;
   close(): Promise<void>;
@@ -72,6 +74,7 @@ const readBody = async (request: http.IncomingMessage): Promise<unknown> => {
 
 export const startFakeOllama = async (): Promise<FakeOllama> => {
   const requests: { path: string; body: unknown }[] = [];
+  const answers = new Set<http.ServerResponse>();
   const closed = Promise.withResolvers<undefined>();
 
   const answer = async (response: http.ServerResponse, model: string): Promise<void> => {
@@ -185,7 +188,9 @@ export const startFakeOllama = async (): Promise<FakeOllama> => {
         });
       } else if (path === '/api/show' && model && model.show !== null) json(showOf(model));
       else if (path === '/api/chat' && model) {
+        answers.add(response);
         response.on('close', () => {
+          answers.delete(response);
           if (!response.writableFinished) closed.resolve(undefined);
         });
         await answer(response, name);
@@ -199,6 +204,9 @@ export const startFakeOllama = async (): Promise<FakeOllama> => {
     requests,
     behavior: 'normal',
     models: [{ name: LOCAL_MODEL }, { name: SECOND_MODEL }],
+    get openAnswers() {
+      return answers.size;
+    },
     closed: closed.promise,
     close: () =>
       new Promise((resolve) => {

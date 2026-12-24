@@ -56,6 +56,8 @@ export interface RunTaskOptions {
 
 export const APPROVAL_LIMIT_MS = 2 * 60_000;
 const PAUSES_PER_STAGE = 4;
+/** An adapter gets this long to clean up after a call. Then the task goes on without it. */
+const CLEANUP_LIMIT_MS = 1_000;
 
 /**
  * The price of an answer is agreed before it starts, so anything else is an error: another
@@ -114,6 +116,22 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
     }
   };
 
+  /**
+   * Runs the cleanup of an adapter, which only happens when its iterator ends. The call was
+   * already aborted, so a waiting adapter wakes up first. Never throws, because the result of
+   * the call is known by now, and a broken cleanup must not replace it.
+   */
+  const closeCall = async (events: AsyncIterator<RunEvent>): Promise<void> => {
+    const timer = new AbortController();
+    try {
+      await Promise.race([events.return?.(), options.wait(CLEANUP_LIMIT_MS, timer.signal)]);
+    } catch {
+      // Nothing to report: the answer and its charge do not depend on it.
+    } finally {
+      timer.abort();
+    }
+  };
+
   /** One model call. Returns nothing if the run was aborted. */
   async function* callModel(
     answer: Answer,
@@ -121,6 +139,7 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
   ): AsyncGenerator<EventBody, Settled | undefined> {
     const { additionalModelIds: _others, ...shared } = request;
     const stopCall = new AbortController();
+    let events: AsyncIterator<RunEvent> | undefined;
     try {
       const stream = options.provider.stream(
         { ...shared, modelId: answer.modelId },
@@ -131,7 +150,7 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
           ...context,
         },
       );
-      const events = stream[Symbol.asyncIterator]();
+      events = stream[Symbol.asyncIterator]();
       // An adapter chooses its own IDs. They must stay the same, and never leave this function.
       let runId: Uuid | undefined;
       let messageId: Uuid | undefined;
@@ -180,6 +199,7 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
       };
     } finally {
       stopCall.abort();
+      if (events) await closeCall(events);
     }
   }
 
@@ -202,15 +222,20 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
   async function* compare(): AsyncGenerator<EventBody> {
     const open = new Set(answers.map((answer) => callOneOfSeveral(answer)));
     const results: (Settled | undefined)[] = [];
-    while (open.size > 0) {
-      for (const calls of [...open]) {
-        const next = await calls.next();
-        if (signal.aborted) return;
-        if (next.done) {
-          results.push(next.value);
-          open.delete(calls);
-        } else yield next.value;
+    try {
+      while (open.size > 0) {
+        for (const calls of [...open]) {
+          const next = await calls.next();
+          if (signal.aborted) return;
+          if (next.done) {
+            results.push(next.value);
+            open.delete(calls);
+          } else yield next.value;
+        }
       }
+    } finally {
+      // After a stop, or if the caller no longer reads, the other answers are still open.
+      await Promise.allSettled([...open].map((calls) => calls.return(undefined)));
     }
     const [first] = results;
     if (first && 'error' in first && results.every((result) => result && 'error' in result)) {

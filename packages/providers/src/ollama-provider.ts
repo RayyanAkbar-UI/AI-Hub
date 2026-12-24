@@ -366,6 +366,7 @@ export const createOllamaProvider = (options: OllamaProviderOptions = {}): Model
       const { silenceMs, answerMs: totalMs, answerBytes: bytes } = limits;
       const pieces = send('/api/chat', body, signal, { silenceMs, totalMs, bytes });
       let hasText = false;
+      let last: Json | undefined;
       for await (const line of readLines(pieces)) {
         if (isStopped()) return;
         if (line.error !== undefined)
@@ -387,34 +388,36 @@ export const createOllamaProvider = (options: OllamaProviderOptions = {}): Model
           yield event('text.delta', { messageId, text: message.content });
         }
         if (!done) continue;
-        if (!hasText) throw invalid('an answer without text');
-        if (line.done_reason === 'length') {
-          // No event can say yet that an answer was cut off. Until then it must not look complete.
-          throw fail('PROVIDER_FAILED', 'The answer reached the output limit', true);
-        }
-        const { prompt_eval_count: input = null, eval_count: output = null } = line;
-        if (![input, output].every((count) => count === null || isCount(count))) {
-          throw invalid('an impossible number of tokens');
-        }
-        yield event('usage.reported', {
-          usage: {
-            providerRequestId: null,
-            reportedAt: now().toISOString(),
-            // Null if Ollama does not say. The price is known either way, because it is zero.
-            inputTokens: input as number | null,
-            outputTokens: output as number | null,
-            reasoningTokens: null,
-            cachedInputTokens: null,
-            toolCharge: null,
-            totalCharge: LOCAL_ANSWER_PRICE.charge,
-            priceVersion: LOCAL_ANSWER_PRICE.priceVersion,
-            status: 'confirmed',
-          },
-        });
-        yield event('run.completed', { messageId });
-        return;
+        last = line;
+        break;
       }
-      throw invalid('an answer without an end');
+      // The connection and its timers are gone by now, whether or not the caller reads on.
+      if (!last) throw invalid('an answer without an end');
+      if (!hasText) throw invalid('an answer without text');
+      if (last.done_reason === 'length') {
+        // No event can say yet that an answer was cut off. Until then it must not look complete.
+        throw fail('PROVIDER_FAILED', 'The answer reached the output limit', true);
+      }
+      const { prompt_eval_count: input = null, eval_count: output = null } = last;
+      if (![input, output].every((count) => count === null || isCount(count))) {
+        throw invalid('an impossible number of tokens');
+      }
+      yield event('usage.reported', {
+        usage: {
+          providerRequestId: null,
+          reportedAt: now().toISOString(),
+          // Null if Ollama does not say. The price is known either way, because it is zero.
+          inputTokens: input as number | null,
+          outputTokens: output as number | null,
+          reasoningTokens: null,
+          cachedInputTokens: null,
+          toolCharge: null,
+          totalCharge: LOCAL_ANSWER_PRICE.charge,
+          priceVersion: LOCAL_ANSWER_PRICE.priceVersion,
+          status: 'confirmed',
+        },
+      });
+      yield event('run.completed', { messageId });
     } catch (error) {
       if (isStopped()) return;
       const known =
