@@ -139,6 +139,30 @@ export const createTestExecutor = (): TestExecutor => {
   };
 };
 
+/**
+ * Learns the decision about an action and then does nothing until it is stopped, so that a test
+ * can end the server between the decision and everything that follows from it.
+ */
+export const stuckAfterDecision = (engine: RunExecutor): RunExecutor => ({
+  ...engine,
+  run: async function* (input) {
+    const steps = engine.run(input);
+    try {
+      for (;;) {
+        const step = await steps.next();
+        if (step.done) return step.value;
+        if (step.value.kind === 'tool.decided') {
+          await new Promise((resolve) => input.signal.addEventListener('abort', resolve));
+          return { status: 'cancelled', usage: { kind: 'none' } };
+        }
+        yield step.value;
+      }
+    } finally {
+      await steps.return({ status: 'cancelled', usage: { kind: 'unknown' } });
+    }
+  },
+});
+
 export const taskRequest = (prompt: string, changes: Partial<TaskRequest> = {}): TaskRequest => ({
   clientRequestId: randomUUID(),
   modelId: 'test-model',
@@ -243,7 +267,7 @@ export interface TestServer {
    */
   /** Breaks the next transaction of the app role that sends `marker`, at its commit. */
   readonly breakNextCommit: (marker: string, moment: CommitFault) => void;
-  readonly crashDuring: (work: () => Promise<void>) => Promise<void>;
+  readonly crashDuring: (work: () => Promise<void>, executor?: 'stuck-engine') => Promise<void>;
   readonly stop: () => Promise<void>;
 }
 
@@ -416,10 +440,15 @@ export const createTestServer = async (
         server = await start();
       },
       breakNextCommit: route.arm,
-      crashDuring: async (work) => {
+      crashDuring: async (work, separateExecutor) => {
         await server.stop();
         const child = spawn(process.execPath, [join(import.meta.dirname, 'separate-server.ts')], {
-          env: { PATH: process.env.PATH, ...env, AI_HUB_API_PORT: String(port) },
+          env: {
+            PATH: process.env.PATH,
+            ...env,
+            AI_HUB_API_PORT: String(port),
+            ...(separateExecutor && { TEST_EXECUTOR: separateExecutor }),
+          },
           stdio: ['ignore', 'pipe', 'inherit'],
         });
         const exited = once(child, 'exit');

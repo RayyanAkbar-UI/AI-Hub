@@ -5,6 +5,7 @@ import {
   JobSchema,
   ModelListSchema,
   RunEventSchema,
+  type AccountExport,
   type CreditBalance,
   type Estimate,
   type Job,
@@ -342,10 +343,11 @@ describe.skipIf(!canRunPostgres)('the engine in the server', () => {
     const waiting = async (prompt = 'ok') => {
       const person = await server.addPerson(100);
       const { id } = await start(person, agent(prompt));
-      const { toolCallId } = (await eventOf(person, id, 'tool.approval_required')).payload;
+      const asked = (await eventOf(person, id, 'tool.approval_required')).payload;
+      const { toolCallId } = asked;
       const decide = (decision: 'approve' | 'deny', call = toolCallId) =>
         person.send('POST', `/runs/${id}/decision`, { toolCallId: call, decision });
-      return { person, id, toolCallId, decide };
+      return { person, id, toolCallId, expiresAt: Date.parse(asked.expiresAt), decide };
     };
     const refusalOf = async (response: Response) => [
       response.status,
@@ -416,6 +418,162 @@ describe.skipIf(!canRunPostgres)('the engine in the server', () => {
       expect(await refusalOf(await decide('approve'))).toEqual(REFUSED);
       expect(outcomesOf(await person.events(id))).toEqual([]);
       expect(await balance(person)).toMatchObject({ reserved: 0, settled: 0 });
+    });
+
+    const FAILED = [500, 'SERVER_FAILED'];
+
+    it('waits on if its approval could not be stored, and confirms nothing', async () => {
+      const { person, id, decide } = await waiting();
+      server.breakNextCommit('tool.decided', 'before');
+      expect(await refusalOf(await decide('approve'))).toEqual(FAILED);
+      // Time enough for the form to be sent, if anything had been approved.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      const { runs } = await person.json<AccountExport>('GET', '/me/data');
+      expect(outcomesOf(runs[0]?.events ?? [])).toEqual([]);
+      expect((await jobOf(person, id)).status).toBe('waiting_approval');
+      // Nothing was decided, so the person is still free to choose.
+      expect((await decide('deny')).status).toBe(200);
+      expect(await refusalOf(await decide('approve'))).toEqual(REFUSED);
+      const events = await person.events(id);
+      expect(outcomesOf(events)).toEqual(['denied']);
+      expect(stagesOf(events)).not.toContain('submitting_form');
+    });
+
+    it('keeps an approval that was stored although nobody was told', async () => {
+      const { person, id, decide } = await waiting();
+      server.breakNextCommit('tool.decided', 'after');
+      expect(await refusalOf(await decide('approve'))).toEqual(FAILED);
+      expect(await refusalOf(await decide('deny'))).toEqual(REFUSED);
+      expect((await decide('approve')).status).toBe(200);
+      const events = await person.events(id);
+      expect(outcomesOf(events)).toEqual(['approved']);
+      expect(stagesOf(events)).toContain('submitting_form');
+      expect(events.map(({ seq }) => seq)).toEqual(events.map((_, index) => index + 1));
+      expect(await balance(person)).toMatchObject({ reserved: 0, settled: 10 });
+    });
+
+    it.each(['before', 'after'] as const)(
+      'expires also with a fault %s the commit',
+      async (moment) => {
+        const { person, id } = await waiting('ok soon');
+        server.breakNextCommit('tool.decided', moment);
+        const events = await person.events(id);
+        expect(outcomesOf(events)).toEqual(['expired']);
+        expect(stagesOf(events)).not.toContain('submitting_form');
+        expect((await jobOf(person, id)).status).toBe('completed');
+      },
+    );
+
+    it('goes on at its time if an approval was stored and nobody repeats it', async () => {
+      const { person, id, decide } = await waiting('ok soon');
+      server.breakNextCommit('tool.decided', 'after');
+      expect(await refusalOf(await decide('approve'))).toEqual(FAILED);
+      const events = await person.events(id);
+      expect(outcomesOf(events)).toEqual(['approved']);
+      expect(stagesOf(events)).toContain('submitting_form');
+      expect((await jobOf(person, id)).status).toBe('completed');
+    });
+
+    it('stores one outcome if approval, denial, expiry and stop meet', async () => {
+      await Promise.all(
+        [-30, -10, -3, 0, 3, 10].map(async (offset) => {
+          const { person, id, expiresAt, decide } = await waiting('ok soon');
+          await new Promise((resolve) => setTimeout(resolve, expiresAt + offset - Date.now()));
+          const [approval, denial] = await Promise.all([
+            decide('approve'),
+            decide('deny'),
+            person.json('POST', `/runs/${id}/cancel`),
+          ]);
+          const events = await person.events(id);
+          const outcomes = outcomesOf(events);
+          expect(outcomes.length).toBeLessThanOrEqual(1);
+          // Whoever was told yes is the one whose decision is stored.
+          expect(approval.status === 200).toBe(outcomes[0] === 'approved');
+          expect(denial.status === 200).toBe(outcomes[0] === 'denied');
+          if (outcomes[0] !== 'approved') expect(stagesOf(events)).not.toContain('submitting_form');
+          expect(events.map(({ seq }) => seq)).toEqual(events.map((_, index) => index + 1));
+        }),
+      );
+    });
+
+    it('stops at its time if a stop was stored but its answer was lost', async () => {
+      const { person, id, decide } = await waiting('ok soon');
+      server.breakNextCommit('cancel_requested = true', 'after');
+      const stop = await person.send('POST', `/runs/${id}/cancel`);
+      expect(await refusalOf(stop)).toEqual(FAILED);
+      expect(await refusalOf(await decide('approve'))).toEqual(REFUSED);
+      const events = await person.events(id);
+      expect(outcomesOf(events)).toEqual([]);
+      expect(events.at(-1)?.kind).toBe('run.cancelled');
+      expect(await balance(person)).toMatchObject({ reserved: 0, settled: 0 });
+    });
+
+    it('is either decided or stopped if both come at the same time', async () => {
+      const seen = new Set<string>();
+      for (let round = 0; round < 10; round += 1) {
+        const { person, id, decide } = await waiting();
+        const stop = () => person.json<Job>('POST', `/runs/${id}/cancel`);
+        // Either one can be sent first.
+        const [decision] =
+          round % 2 === 0
+            ? await Promise.all([decide('approve'), stop()])
+            : (await Promise.all([stop(), decide('approve')])).toReversed();
+        const { status } = decision as Response;
+        seen.add(String(status));
+        const events = await person.events(id);
+        expect(outcomesOf(events)).toEqual(status === 200 ? ['approved'] : []);
+        expect((await decide('approve')).status).toBe(status);
+        expect(await refusalOf(await decide('deny'))).toEqual(REFUSED);
+      }
+      expect([...seen].every((status) => ['200', '409'].includes(status))).toBe(true);
+    });
+
+    describe('when the server is killed', () => {
+      const waitAndCrash = async (
+        work: (send: (decision: string) => Promise<Response>) => Promise<void>,
+      ) => {
+        const person = await server.addPerson(100);
+        let id: Uuid = '';
+        let toolCallId: Uuid = '';
+        const send = (decision: string) =>
+          person.send('POST', `/runs/${id}/decision`, { toolCallId, decision });
+        await server.crashDuring(async () => {
+          ({ id } = await start(person, agent('ok')));
+          ({ toolCallId } = (await eventOf(person, id, 'tool.approval_required')).payload);
+          await work(send);
+        }, 'stuck-engine');
+        return { person, id, send };
+      };
+
+      it.each(['approve', 'deny'] as const)(
+        'right after it confirmed "%s", the decision is still known',
+        async (decision) => {
+          const { person, id, send } = await waitAndCrash(async (decide) => {
+            expect((await decide(decision)).status).toBe(200);
+          });
+          expect(await jobOf(person, id)).toMatchObject({
+            status: 'failed',
+            error: { code: 'UNKNOWN_USAGE' },
+          });
+          const again = await send(decision);
+          expect(again.status).toBe(200);
+          expect(JobSchema.parse(await again.json()).status).toBe('failed');
+          const other = decision === 'approve' ? 'deny' : 'approve';
+          expect(await refusalOf(await send(other))).toEqual(REFUSED);
+          const events = await person.events(id);
+          expect(outcomesOf(events)).toEqual([decision === 'approve' ? 'approved' : 'denied']);
+          expect(stagesOf(events)).not.toContain('submitting_form');
+        },
+        30_000,
+      );
+
+      it('before anybody decided, nothing can be approved later', async () => {
+        const { person, id, send } = await waitAndCrash(async () => undefined);
+        expect(await refusalOf(await send('approve'))).toEqual(REFUSED);
+        const events = await person.events(id);
+        expect(outcomesOf(events)).toEqual([]);
+        expect(stagesOf(events)).not.toContain('submitting_form');
+      }, 30_000);
     });
 
     it('keeps its decision after a restart', async () => {

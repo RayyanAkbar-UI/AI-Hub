@@ -100,7 +100,8 @@ The tests start a temporary PostgreSQL on 127.0.0.1 with the programs already on
 - That a simulated call costs nothing unless it completes is true only because it has no provider outside. A real provider has to confirm what a stopped or failed call used, as `docs/06` asks. This has to change before any other mode is switched on.
 - The demo charges nothing for a stopped run. The server charges the answers that were complete by then, because it has already reported their charge.
 - A run that ends early closes the engine and waits for its cleanup for at most 5 seconds. The engine itself allows one model call one second, so its own cleanup fits into that.
-- A decision about an action is kept in the memory of the server until the run stores it as an event. If the server stops in between, the run ends and the action does not happen.
+- A decision about an action is confirmed, and the action continues, only after its `tool.decided` event is stored. One transaction locks the run, checks owner, stop, end and expiry, and stores the event. If that fails, nothing is confirmed and the person can repeat it. The first stored decision counts, also after a crash. A stop that is stored first wins over a later approval.
+- A run does not survive a crash. If the server stops after an approval, the approval stays known, but the run ends as failed and the action is not repeated.
 - Credits of a run with unknown usage stay reserved. The function that settles them exists and is tested, but no route offers it yet.
 - All callers on one computer share the limit for sign-in attempts. Hosting would need a limit for each address.
 - This is a local development server. It has no HTTPS, so the session cookie is not marked `Secure`. Hosting needs its own decision and review.
