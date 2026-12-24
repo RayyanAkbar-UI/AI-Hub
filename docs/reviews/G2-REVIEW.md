@@ -4,7 +4,7 @@
 - **Checked commits:** first `dc416a9850be44d2369d0f650262c321474ed9e0`, then `b6b431a90b96af53b836891d6f1e74ee03453301`, which adds only the fixes of the findings below (PR 28). The pull request of this document adds tests, records and this review. It changes no product code.
 - **Approved baseline:** `e083119e2056f0937445bd5f3388a179973e8fe3` (Phase 1)
 - **Founder approval for this phase:** given on 2026-12-24 in the project chat, for simulated mode on one computer only
-- **Gate recommendation:** @@REC@@
+- **Gate recommendation:** **CONDITIONAL**. Every criterion that could be tested here passes at the final commit. Excluded are the environments in the last row of the criteria, a real Ollama, and any use beyond simulated mode on one computer.
 - **Founder decision:** pending. This review approves nothing.
 
 ## Tasks
@@ -15,7 +15,7 @@
 | P2-01 model layer and switched-off Ollama adapter | Accepted | 20 | `3a3dae7` |
 | P2-02 local server, invites and simulated ledger | Accepted | 19, 21 | `1fc388e`, `075ce8f` |
 | P2-03 editing and versions, engine on the server, page for the server | Accepted | 22, 23, 24, 25, 26, 28 | `176a0c9`, `07da186`, `13d08c9`, `0e835b4`, `dc416a9`, `b6b431a` |
-| P2-04 this check | In review | @@PR@@ | none yet |
+| P2-04 this check | In review | this one | none yet |
 
 From the baseline to `dc416a9`, 161 files changed. The pull requests describe the implementation.
 
@@ -27,7 +27,7 @@ From the baseline to `dc416a9`, 161 files changed. The pull requests describe th
 
 | Criterion | Evidence | Result |
 | --- | --- | --- |
-| G2-1 Everything at one commit | Commands below, at `b6b431a` | @@R1@@ |
+| G2-1 Everything at one commit | Commands below, at `b6b431a` | PASS. One unit test needed a repetition, see QA-G2-03. |
 | G2-2 R04: new, edit, versions, answer again, continue in a branch | Scripted walk with screenshots, demo and page, both languages. The page keeps everything after a restart of the server, the demo after a reload. Deleting removes every version from the storage. | PASS |
 | G2-3 R05: estimate, reservation, charge, returned and held credits, too few, pause | The page and the ledger show the same numbers after each step, both languages. New in `tests/e2e/server-page.spec.ts`. | PASS |
 | G2-4 Ledger under load | Eight people start, repeat and stop at once. The server is killed at ten moments, then the same requests come again. Eight separate SQL checks add up the entries. No double reservation or charge, no limit exceeded. The new tests noticed 5 of 5 faults planted in the ledger code. New in `tests/integration/ledger-load.test.ts`. | PASS |
@@ -46,14 +46,14 @@ Screenshots of the page: [Bahasa Indonesia](g2/g2-server-page-id.webp) and [Engl
 
 Clean clone, Linux, Node 26.15.1, pnpm 12.30.1, PostgreSQL 16.
 
-| Command | `dc416a9` | `b6b431a` |
+| Command | `dc416a9` | `b6b431a` with the tests of this pull request |
 | --- | --- | --- |
 | `pnpm lint`, `typecheck`, `check:config`, `build`, `build:server`, `check:licenses`, `scan:secrets` | exit 0 | exit 0 |
 | `pnpm check:env` without the two AWS names | not run in this form | exit 0 |
-| `pnpm test` | 1,972 passed in 45 files | 1,977 passed |
+| `pnpm test` | 1,972 passed in 45 files | 1,993 of 1,994 passed in the complete run. The last one, QA-G2-03, passed when repeated. |
 | `pnpm audit --audit-level high` | exit 0 | exit 0 |
-| `pnpm test:e2e` | 240 of 240 passed | 250 of 250 passed |
-| GitHub, CI and Windows app | passed, 14 of 14 steps with the installed app on Windows Server | @@GH@@ |
+| `pnpm test:e2e` | 240 of 240 passed | 264 of 264 passed |
+| GitHub, CI and Windows app | passed, 14 of 14 steps with the installed app on Windows Server | passed ([CI](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/51654386421), [Windows app](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/51654386515)) |
 
 `check:env` fails in this cloud workspace because the workspace itself sets two AWS variable names. The check is right to refuse them. It passes with both left out, and on GitHub.
 
@@ -66,6 +66,7 @@ Clean clone, Linux, Node 26.15.1, pnpm 12.30.1, PostgreSQL 16.
 | QA-C3-04 | Low | Language, theme or introduction setting could stay in the browser after an account was deleted, if the stored state could not be read or another tab reset it. The page said "deleted". | Fixed in PR 28, verified here |
 | QA-G2-01, new | Medium | Another tab of the same account that was in use during the deletion created its database again. The page said "deleted". The database was empty or held only a draft typed at that moment. No older conversation was seen in it. | Fixed in PR 28, verified here |
 | QA-G2-02, new | Low | A control that has the focus in the first moment after loading can lose it, and one key press goes nowhere. Demo: the language switch moved, fixed in PR 28. Page for the server: the top bar is built twice within 0.1 seconds. | Demo fixed. The page stays as a limit. |
+| QA-G2-03, new | Low, test only | "is either decided or stopped if both come at the same time" in `apps/api/test/engine.test.ts` does ten rounds within a limit of 5 seconds. Here they took about 4 seconds on a quiet computer and 7 on a busy one, so the test timed out in the final run. With a longer limit it passed 3 of 3 times on a busy computer. GitHub needed 2.5 seconds. | Open. Its owner should give it more time. |
 
 **How the fixes were checked:** six new browser tests failed before the fix and pass after it, in both languages: unreadable state, a reset in another tab, and another tab in use. In repeated runs with a tab in use, 23 of 26 left a database behind before the fix without any added delay, and 0 of 23 after it, with and without one. A tab that is stopped as by a debugger leads to the message that not everything is deleted, never to "deleted", and the next visit deletes the rest.
 
@@ -79,6 +80,7 @@ Rayyan closes a finding. No Critical, High or Medium finding is open.
 
 | Limit | Effect |
 | --- | --- |
+| The top bar of the page for the server is built twice right after loading (QA-G2-02) | One key press in the first moment can be lost. |
 | Credits of a run with unknown usage stay held | The person sees and understands them, but nobody can release them yet. Needed before any live beta. |
 | Conversations stay in the browser after signing out, and are not encrypted | Someone who uses the same browser profile can read them with developer tools. The page says so. |
 | Conversations do not move to another browser | They exist only where they were written. Deleting the account does not reach other browsers. |
