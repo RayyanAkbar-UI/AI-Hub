@@ -27,7 +27,7 @@ From the baseline to `dc416a9`, 161 files changed. The pull requests describe th
 
 | Criterion | Evidence | Result |
 | --- | --- | --- |
-| G2-1 Everything at one commit | Commands below, at `b6b431a` | PASS. One unit test needed a repetition, see QA-G2-03. |
+| G2-1 Everything at one commit | Commands below, at `b6b431a` | PASS, after one unit test got more time, see QA-G2-03 |
 | G2-2 R04: new, edit, versions, answer again, continue in a branch | Scripted walk with screenshots, demo and page, both languages. The page keeps everything after a restart of the server, the demo after a reload. Deleting removes every version from the storage. | PASS |
 | G2-3 R05: estimate, reservation, charge, returned and held credits, too few, pause | The page and the ledger show the same numbers after each step, both languages. New in `tests/e2e/server-page.spec.ts`. | PASS |
 | G2-4 Ledger under load | Eight people start, repeat and stop at once. The server is killed at ten moments, then the same requests come again. Eight separate SQL checks add up the entries. No double reservation or charge, no limit exceeded. The new tests noticed 5 of 5 faults planted in the ledger code. New in `tests/integration/ledger-load.test.ts`. | PASS |
@@ -38,7 +38,8 @@ From the baseline to `dc416a9`, 161 files changed. The pull requests describe th
 | G2-9 No outbound request, no secret stored | System calls of the server: connections to 127.0.0.1 only. Page: its own address only. Planted question, password, invite and session: none in the log. Password, invite and session are not in the files of the browser profile, except the session in its cookie. The database holds the session identifier, as ADR-013 says, but not the signed cookie. | PASS on Linux |
 | G2-10 Simulation is visible | The label is on all 14 screens in every layout below. No raw text key. | PASS |
 | G2-11 Layout and keyboard | 280 layouts: 14 screens, 5 widths, 2 languages, 2 themes. 28 more at real 200% zoom. 112 axe runs without a violation. The path from the invite to an approval by keyboard, both languages. | PASS, with one low limit, QA-G2-02 |
-| Windows 11 with a Phase 2 build, server on Windows, Firefox, Safari, phones, real screen reader, independent Indonesian proofread | None available or approved | NOT RUN |
+| G2-12 This packet | Follows `templates/PHASE-REVIEW.md` and the handoff list for the end of a phase. Every criterion has its evidence, and what was not run is named. | PASS |
+| Environments that were not available or not approved: Windows 11 with a Phase 2 build, server on Windows, Firefox, Safari, phones, real screen reader, independent Indonesian proofread | None available or approved | NOT RUN |
 
 Screenshots of the page: [Bahasa Indonesia](g2/g2-server-page-id.webp) and [English](g2/g2-server-page-en.webp). They are taken from the full page, so the status line can cover some text in them. On the screen it stays at the edge.
 
@@ -50,10 +51,12 @@ Clean clone, Linux, Node 26.15.1, pnpm 12.30.1, PostgreSQL 16.
 | --- | --- | --- |
 | `pnpm lint`, `typecheck`, `check:config`, `build`, `build:server`, `check:licenses`, `scan:secrets` | exit 0 | exit 0 |
 | `pnpm check:env` without the two AWS names | not run in this form | exit 0 |
-| `pnpm test` | 1,972 passed in 45 files | 1,993 of 1,994 passed in the complete run. The last one, QA-G2-03, passed when repeated, and with its new limit 3 of 3 times on a busy computer. |
+| `pnpm test` | 1,972 passed in 45 files | 1,993 of 1,994 passed in the complete run. The last one, QA-G2-03, timed out at 5 seconds. Repeated alone, it passed 7 of 8 times, and 0 of 3 times on a computer made busy. With its new limit it passed 3 of 3 times on a busy one. |
 | `pnpm audit --audit-level high` | exit 0 | exit 0 |
 | `pnpm test:e2e` | 240 of 240 passed | 264 of 264 passed |
 | GitHub, CI and Windows app | passed, 14 of 14 steps with the installed app on Windows Server | passed ([CI](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/51654386421), [Windows app](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/51654386515)) |
+
+The complete run was made at `3fce668`, this pull request on top of `b6b431a`. After it, only the review, the time limit of QA-G2-03 and stricter checks in `account-and-modes.test.ts` changed. Those test files ran again here, and GitHub runs everything at the head.
 
 `check:env` fails in this cloud workspace because the workspace itself sets two AWS variable names. The check is right to refuse them. It passes with both left out, and on GitHub.
 

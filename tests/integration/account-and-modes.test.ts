@@ -14,6 +14,12 @@ import type { Pool } from '../../packages/storage/src/index.ts';
 import { canRunPostgres } from '../../packages/storage/test/cluster.ts';
 import { openAsOwner } from './ledger-audit.ts';
 
+/** Status and code, so that a refusal for another reason does not count. */
+const refusalOf = async (response: Response): Promise<readonly [status: number, code: string]> => {
+  const { code } = (await response.json()) as { code: string };
+  return [response.status, code];
+};
+
 /** G2-6 and G2-7 by the QA role (P2-04). */
 describe.skipIf(!canRunPostgres)('accounts and modes', { timeout: 60_000 }, () => {
   let server: TestServer;
@@ -56,7 +62,12 @@ describe.skipIf(!canRunPostgres)('accounts and modes', { timeout: 60_000 }, () =
     const id = rows[0]?.id ?? '';
     const run = await start(person, taskRequest('Halo', { modelId: 'mock-model-a' }));
     await person.events(run.id);
+    const { cookie, email, password } = person;
+    const signIn = () => server.browser().send('POST', '/auth/sign-in', { email, password });
+    // Control: the password opens the account as long as it exists.
+    expect((await signIn()).ok).toBe(true);
     const before = await rowsWith([id, person.email]);
+    expect(JSON.stringify(before)).toContain(person.account.displayName);
     // Control: the search does find the rows that must go.
     expect(Object.keys(before)).toEqual(
       expect.arrayContaining(['public.runs', 'auth."user"', 'auth.session']),
@@ -78,12 +89,9 @@ describe.skipIf(!canRunPostgres)('accounts and modes', { timeout: 60_000 }, () =
     expect(kept).not.toContain(person.account.epoch);
     expect(kept).not.toContain(person.account.displayName);
     // The old cookie and the old password open nothing.
-    expect((await person.send('GET', '/me')).status).toBe(401);
-    const again = await person.send('POST', '/auth/sign-in/email', {
-      email: person.email,
-      password: person.password,
-    });
-    expect(again.ok).toBe(false);
+    person.cookie = cookie;
+    expect(await refusalOf(await person.send('GET', '/me'))).toEqual([401, 'NOT_SIGNED_IN']);
+    expect(await refusalOf(await signIn())).toEqual([400, 'INVALID_INPUT']);
   });
 
   it('accepts an invite once, and never after its end', async () => {
@@ -93,16 +101,12 @@ describe.skipIf(!canRunPostgres)('accounts and modes', { timeout: 60_000 }, () =
       "UPDATE invites SET created_at = now() - interval '2 days', expires_at = now() - interval '1 day' WHERE id = $1",
       [expired.id],
     );
-    const statuses: number[] = [];
-    for (const code of [invite, invite, expired.invite]) {
-      statuses.push(
-        (await server.browser().send('POST', '/auth/invite/redeem', redeemBody(code))).status,
-      );
-    }
-    expect(statuses[0]).toBeLessThan(300);
-    expect(statuses[1]).toBeGreaterThanOrEqual(400);
+    const redeem = (code: string) =>
+      server.browser().send('POST', '/auth/invite/redeem', redeemBody(code));
+    expect((await redeem(invite)).ok).toBe(true);
     // One who guesses cannot tell a used invite from an expired one.
-    expect(statuses[2]).toBe(statuses[1]);
+    expect(await refusalOf(await redeem(invite))).toEqual([400, 'INVALID_INPUT']);
+    expect(await refusalOf(await redeem(expired.invite))).toEqual([400, 'INVALID_INPUT']);
   });
 
   it('refuses the modes local and live in a request, and never replaces a model', async () => {
@@ -115,12 +119,10 @@ describe.skipIf(!canRunPostgres)('accounts and modes', { timeout: 60_000 }, () =
       });
     expect((await ask({})).ok).toBe(true);
     for (const mode of ['local', 'live']) {
-      const response = await ask({ mode });
-      expect(response.ok, mode).toBe(false);
+      expect(await refusalOf(await ask({ mode })), mode).toEqual([403, 'MODE_DISABLED']);
     }
     const unknown = await ask({ modelId: 'model-that-does-not-exist' });
-    expect(unknown.ok).toBe(false);
-    expect(await unknown.json()).toMatchObject({ code: expect.any(String) as string });
+    expect(await refusalOf(unknown)).toEqual([422, 'CAPABILITY_UNAVAILABLE']);
     const run: Job = await start(person, taskRequest('Halo', { modelId: 'mock-model-b' }));
     const events = JSON.stringify(await person.events(run.id));
     expect(events).toContain('mock-model-b');
