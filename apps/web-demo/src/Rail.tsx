@@ -19,6 +19,7 @@ import {
 import { useState } from 'react';
 import { Modal, ConfirmDialog } from './Modal.tsx';
 import { usePreferences } from './preferences.tsx';
+import type { ExtraPage } from './extension.ts';
 import { newTaskHref, routeHref, type Route, type TaskView } from './route.ts';
 
 const TOOLS = [
@@ -156,12 +157,14 @@ export const Rail = ({
   conversationId,
   state,
   open,
+  extraPages,
   onDelete,
 }: {
   readonly route: Route;
   readonly conversationId: Uuid | null;
   readonly state: LocalState | null;
   readonly open: boolean;
+  readonly extraPages: readonly ExtraPage[];
   readonly onDelete: (id: Uuid) => void;
 }) => {
   const { t } = usePreferences();
@@ -197,6 +200,15 @@ export const Rail = ({
         />
       ))}
       <hr className="rail-separator" />
+      {extraPages.map(({ view, icon, label }) => (
+        <RailLink
+          key={view}
+          href={routeHref({ view })}
+          icon={icon}
+          label={t(label)}
+          current={route.view === view}
+        />
+      ))}
       <RailLink
         href="#settings"
         icon={Settings}

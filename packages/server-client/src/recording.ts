@@ -1,0 +1,80 @@
+import type { ContentPart, Locale, RunEvent, TaskRequest, Uuid } from '@ai-hub/contracts';
+import { toolSummary } from '@ai-hub/fixtures';
+import { createTranslator } from '@ai-hub/i18n';
+import { createTaskRecord, planTask, type TaskRecord } from '@ai-hub/orchestrator';
+
+/** An action that the person approved, but that never happened because the run ended first. */
+const missedAction = (events: readonly RunEvent[], locale: Locale): ContentPart | undefined => {
+  const approved = events.find(
+    ({ kind, payload }) => kind === 'tool.decided' && payload.outcome === 'approved',
+  );
+  if (approved?.kind !== 'tool.decided') return undefined;
+  const { toolCallId } = approved.payload;
+  const isDone = events.some(
+    ({ kind, payload }) =>
+      kind === 'tool.progress' &&
+      payload.toolCallId === toolCallId &&
+      payload.completedSteps !== null &&
+      payload.completedSteps === payload.totalSteps,
+  );
+  if (isDone) return undefined;
+  const summary = createTranslator(locale)('server.actionMissed');
+  return { type: 'tool_call_result', toolCallId, outcome: 'denied', summary };
+};
+
+/**
+ * What a finished run wrote, in the form in which the demo stores it. The server chooses the IDs
+ * of the answers, so they are read from its events. Its credits are not used: they come from the
+ * server alone.
+ */
+export const recordRun = (
+  request: TaskRequest,
+  events: readonly RunEvent[],
+  locale: Locale,
+  newId: () => Uuid,
+): Pick<TaskRecord, 'answers' | 'citations'> => {
+  const plan = planTask(request);
+  const known = new Set<Uuid>();
+  const answerIds = plan.answers.map(({ modelId, stage }) => {
+    const id = events.flatMap(({ kind, payload }) => {
+      if (plan.answers.length === 1) return kind === 'text.delta' ? [payload.messageId] : [];
+      const isIt =
+        kind === 'answer.started' && payload.modelId === modelId && payload.stage === stage;
+      return isIt && !known.has(payload.messageId) ? [payload.messageId] : [];
+    })[0];
+    // Without an event, the answer has no content and is not stored.
+    const answerId = id ?? newId();
+    known.add(answerId);
+    return answerId;
+  });
+  const record = createTaskRecord(plan, answerIds, (outcome) => toolSummary(outcome, locale));
+  for (const event of events) {
+    switch (event.kind) {
+      case 'run.started':
+      case 'usage.reported':
+      case 'run.cancelled':
+        break;
+      case 'run.completed':
+        record.finish('completed');
+        break;
+      case 'run.failed':
+        record.finish('failed');
+        break;
+      default:
+        record.apply(event);
+    }
+  }
+  const missed = missedAction(events, locale);
+  if (!missed) return record;
+  return {
+    citations: () => record.citations(),
+    answers: () => {
+      const [first, ...others] = record.answers();
+      if (first) return [{ ...first, contentParts: [...first.contentParts, missed] }, ...others];
+      // The run was stopped before it wrote anything else.
+      const { modelId } = request;
+      const id = answerIds[0] ?? newId();
+      return [{ id, modelId, stage: null, contentParts: [missed], ending: 'stopped' }];
+    },
+  };
+};

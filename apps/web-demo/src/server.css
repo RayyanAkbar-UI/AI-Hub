@@ -1,0 +1,60 @@
+/* Only what the page for the local server adds to app.css. */
+.gate {
+  max-width: 720px;
+  margin-inline: auto;
+}
+
+.gate h3 {
+  margin: 0;
+  font: inherit;
+  font-weight: 600;
+}
+
+input[type='email'],
+input[type='password'] {
+  width: 100%;
+  padding: var(--ah-space-3) var(--ah-space-4);
+  border: 1px solid var(--ah-control-border);
+  border-radius: var(--ah-radius-medium);
+  background: var(--ah-surface);
+}
+
+input[aria-invalid='true'] {
+  border-color: var(--ah-danger);
+}
+
+.field-error {
+  display: flex;
+  gap: var(--ah-space-2);
+  color: var(--ah-danger);
+  font-weight: 400;
+}
+
+.field-error svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.field .helper {
+  font-weight: 400;
+}
+
+.form-failure:empty,
+.service-state:empty {
+  display: contents;
+}
+
+.service-state {
+  display: grid;
+  gap: var(--ah-space-3);
+}
+
+.consent {
+  display: grid;
+  gap: var(--ah-space-2);
+}
+
+.amount {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}

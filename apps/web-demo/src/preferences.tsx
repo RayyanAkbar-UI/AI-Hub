@@ -1,6 +1,8 @@
 import type { Locale } from '@ai-hub/contracts';
 import {
   createTranslator,
+  type MessageKey,
+  type ParamsFor,
   type PreferenceEpoch,
   type PreferenceStore,
   type Translate,
@@ -40,6 +42,15 @@ export const adoptPreferences = (stores: PreferenceStores, epoch: PreferenceEpoc
   document.documentElement.dataset.theme = stores.theme.get();
 };
 
+/** Other texts for the same places. Both need the same parameters. */
+export type Replacements = {
+  readonly [K in MessageKey]?: {
+    [R in MessageKey]: ParamsFor<K> extends ParamsFor<R> ? R : never;
+  }[MessageKey];
+};
+
+const NO_REPLACEMENTS: Replacements = {};
+
 interface Preferences {
   readonly locale: Locale;
   readonly theme: Theme;
@@ -55,9 +66,12 @@ const PreferencesContext = createContext<Preferences | null>(null);
 
 export const PreferencesProvider = ({
   stores,
+  replacements = NO_REPLACEMENTS,
   children,
 }: {
   readonly stores: PreferenceStores;
+  /** Must not change while it is shown. */
+  readonly replacements?: Replacements;
   readonly children: ReactNode;
 }) => {
   const locale = useSyncExternalStore(
@@ -73,18 +87,25 @@ export const PreferencesProvider = ({
     [stores],
   );
 
+  const t = useMemo((): Translate => {
+    const translate = createTranslator(locale);
+    return (key, ...args) =>
+      // The type of `Replacements` makes sure that the parameters fit.
+      translate((replacements[key] ?? key) as typeof key, ...args);
+  }, [locale, replacements]);
+
   const value = useMemo<Preferences>(
     () => ({
       locale,
       theme,
       intro,
-      t: createTranslator(locale),
+      t,
       setLocale: stores.locale.set,
       setTheme: stores.theme.set,
       setIntro: stores.intro.set,
       adoptEpoch,
     }),
-    [locale, theme, intro, stores, adoptEpoch],
+    [locale, theme, intro, t, stores, adoptEpoch],
   );
 
   useLayoutEffect(() => {

@@ -1,0 +1,502 @@
+import {
+  AccountExportSchema,
+  AccountSchema,
+  AiHubError,
+  type Account,
+  type AccountExport,
+  type LocalState,
+  type RedeemInviteRequest,
+  type SignInRequest,
+  type Uuid,
+} from '@ai-hub/contracts';
+import type { StateStore, TabSignal } from '@ai-hub/mock-client/local-state';
+import { z } from 'zod';
+import { createServerClient, type ConnectionState, type ServerClient } from './client.ts';
+import {
+  createHttp,
+  defaultWait,
+  delayBefore,
+  hasCode,
+  isFault,
+  NoAnswerError,
+  type Wait,
+} from './http.ts';
+import { createObservable, type Observable } from './observable.ts';
+
+export type SignedOutReason =
+  | 'signed_out'
+  /** The session is over, or somebody else has signed out in another tab. */
+  | 'ended'
+  | 'deleted'
+  /** The person asked for the deletion, but the server never confirmed it. */
+  | 'deletion_unconfirmed'
+  /** The person deleted the data in this browser, whatever became of the account. */
+  | 'local_deleted';
+
+const DeletionSchema = z.strictObject({
+  /** The one of the account. */
+  epoch: z.uuid(),
+  /** The one of the browser, which names the settings outside the database. Null if unknown. */
+  stateEpoch: z.uuid().nullable(),
+  at: z.iso.datetime(),
+  /** Only the answer of the server to this deletion makes it true. */
+  isConfirmed: z.boolean(),
+});
+/** A deletion that is not finished in this browser. */
+export type PendingDeletion = Readonly<z.infer<typeof DeletionSchema>>;
+
+/**
+ * This browser cannot keep the note about a deletion. Nothing was sent to the server, because an
+ * interrupted deletion could leave data here that nobody would know about.
+ */
+export class DeletionNotNotedError extends Error {
+  override readonly name = 'DeletionNotNotedError';
+}
+
+export type SessionView =
+  | { readonly status: 'loading' }
+  /** Nobody knows yet whether somebody is signed in. */
+  | { readonly status: 'unreachable' }
+  | {
+      readonly status: 'signed_out';
+      readonly reason: SignedOutReason | null;
+    }
+  | { readonly status: 'signed_in'; readonly account: Account; readonly client: ServerClient };
+
+/** What `exportData` returns. The credits are only in the part of the server. */
+export interface FullExport {
+  readonly server: AccountExport;
+  readonly browser: Omit<LocalState, 'simulatedCreditBalance'>;
+}
+
+export interface ServerSession {
+  readonly view: Observable<SessionView>;
+  readonly connection: Observable<ConnectionState>;
+  /**
+   * Deletions of any account that left data in this browser, the oldest first. Without the
+   * unconfirmed one of the person who is signed in, because that account still exists.
+   */
+  readonly pending: Observable<readonly PendingDeletion[]>;
+  /** Asks who is signed in. Call it once. */
+  readonly start: () => void;
+  readonly redeem: (input: RedeemInviteRequest) => Promise<void>;
+  readonly signIn: (input: SignInRequest) => Promise<void>;
+  readonly signOut: () => Promise<void>;
+  readonly exportData: () => Promise<FullExport>;
+  /**
+   * Deletes the account on the server, and only after its answer the data in this browser. Without
+   * an answer, the data stays and the deletion is `pending`. Fails before it asks the server if
+   * the browser cannot note the deletion.
+   */
+  readonly deleteAccount: () => Promise<void>;
+  /** Deletes the data of a `pending` account in this browser. Says nothing to the server. */
+  readonly deleteLeftovers: (epoch: Uuid) => Promise<void>;
+  readonly close: () => Promise<void>;
+}
+
+export interface SessionOptions {
+  readonly fetch: typeof fetch;
+  readonly base?: string;
+  readonly locks: Pick<LockManager, 'request'>;
+  /** Each account has data of its own in this browser, named after its epoch. */
+  readonly openStore: (epoch: Uuid) => { readonly store: StateStore; readonly tabs?: TabSignal };
+  /** Deletes all data of this account in the browser. Fails if anything of it may be left. */
+  readonly deleteStore: (epoch: Uuid, stateEpoch: Uuid | null) => Promise<void>;
+  /** Tells the other tabs that the session or the credits have changed. */
+  readonly tabs?: TabSignal | undefined;
+  /** For notes about deletions. Never for a password, an invite or a session. */
+  readonly storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> & {
+    readonly keys: () => readonly string[];
+  };
+  readonly wait?: Wait;
+  readonly now?: () => Date;
+  readonly newId?: () => Uuid;
+}
+
+/** One note for each account, so that no deletion can replace the note of another. */
+const DELETION_KEY = 'ai-hub.server.deletion.';
+
+const parseJson = (text: string | null): unknown => {
+  try {
+    return JSON.parse(text ?? 'null');
+  } catch {
+    return null;
+  }
+};
+
+const LOCK = 'ai-hub-server-session';
+const ATTEMPTS = 3;
+
+/**
+ * Who is signed in, for every tab of this browser. The session itself is a cookie that no script
+ * can read, so the server is always asked. A lock makes the tabs take turns: nobody signs in or
+ * out between the question who is signed in and the use of its answer.
+ */
+export const createServerSession = (options: SessionOptions): ServerSession => {
+  const { locks, storage, tabs } = options;
+  const wait = options.wait ?? defaultWait;
+  const view = createObservable<SessionView>({ status: 'loading' });
+  const connection = createObservable<ConnectionState>('ok');
+  const pending = createObservable<readonly PendingDeletion[]>([]);
+  const closing = new AbortController();
+  const isClosed = (): boolean => closing.signal.aborted;
+
+  let isProbing = false;
+  /** Asks again until the server answers, so that the page recovers without a click. */
+  const probe = async (): Promise<void> => {
+    if (isProbing) return;
+    isProbing = true;
+    for (let attempt = 1; !isClosed(); attempt += 1) {
+      await wait(delayBefore(attempt), closing.signal);
+      if (isClosed() || (await check())) break;
+    }
+    isProbing = false;
+  };
+
+  const http = createHttp({
+    fetch: options.fetch,
+    ...(options.base !== undefined && { base: options.base }),
+    wait,
+    onReached: (isReached) => {
+      connection.set(isReached ? 'ok' : 'lost');
+      if (!isReached) void probe();
+    },
+  });
+
+  const locked = <T>(mode: LockMode, work: () => Promise<T>): Promise<T> =>
+    locks.request(LOCK, { mode }, work);
+
+  const repeat = async <T>(work: (attempt: number) => Promise<T>): Promise<T> => {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await work(attempt);
+      } catch (error) {
+        if (!isFault(error) || attempt >= ATTEMPTS) throw told(error);
+        await wait(delayBefore(attempt), closing.signal);
+      }
+    }
+  };
+
+  const refusal = (code: 'NOT_SIGNED_IN' | 'SERVER_FAILED', humanMessage: string): AiHubError =>
+    new AiHubError({
+      code,
+      humanMessage,
+      requestId: options.newId?.() ?? crypto.randomUUID(),
+      retryable: code === 'SERVER_FAILED',
+      details: {},
+    });
+  /** For the interface, which knows only the errors of the contract. */
+  const told = (error: unknown): unknown =>
+    error instanceof NoAnswerError ? refusal('SERVER_FAILED', error.message) : error;
+
+  const readAccount = async (): Promise<Account | null> => {
+    try {
+      return await http.send('GET', '/me', { schema: AccountSchema });
+    } catch (error) {
+      if (hasCode(error, 'NOT_SIGNED_IN')) return null;
+      throw error;
+    }
+  };
+
+  /**
+   * Confirmations that the browser refused to store. After the page is closed, the stored note
+   * counts again, which calls the deletion unconfirmed and leaves the rest to the person.
+   */
+  const unstored = new Map<Uuid, PendingDeletion>();
+  const readNotes = (): readonly PendingDeletion[] => {
+    try {
+      return storage.keys().flatMap((key) => {
+        if (!key.startsWith(DELETION_KEY)) return [];
+        const { data } = DeletionSchema.safeParse(parseJson(storage.getItem(key)));
+        return data && key === DELETION_KEY + data.epoch ? [data] : [];
+      });
+    } catch {
+      return [];
+    }
+  };
+  const readDeletions = (): readonly PendingDeletion[] => {
+    const found = new Map(readNotes().map((deletion) => [deletion.epoch, deletion]));
+    for (const deletion of unstored.values()) found.set(deletion.epoch, deletion);
+    return [...found.values()].sort((a, b) => a.at.localeCompare(b.at));
+  };
+  /** True if a note about this account is really stored, also if it is an older one. */
+  const noteDeletion = (deletion: PendingDeletion): boolean => {
+    try {
+      storage.setItem(DELETION_KEY + deletion.epoch, JSON.stringify(deletion));
+    } catch {
+      // Read below, because not every browser says that it has stored nothing.
+    }
+    return readNotes().some(({ epoch }) => epoch === deletion.epoch);
+  };
+  const confirmDeletion = (deletion: PendingDeletion): void => {
+    noteDeletion(deletion);
+    const isStored = readNotes().some((one) => one.epoch === deletion.epoch && one.isConfirmed);
+    if (!isStored) unstored.set(deletion.epoch, deletion);
+  };
+  const forgetDeletion = (epoch: Uuid): void => {
+    unstored.delete(epoch);
+    try {
+      storage.removeItem(DELETION_KEY + epoch);
+    } catch {
+      // It is shown again. To delete the same data twice does no harm.
+    }
+  };
+  /** This account answers, so nothing was deleted. */
+  const accountExists = ({ epoch }: Account): void => {
+    if (readDeletions().some((one) => one.epoch === epoch && !one.isConfirmed)) {
+      forgetDeletion(epoch);
+    }
+  };
+
+  const publishPending = (account: Account | null): void => {
+    const next = readDeletions().filter(
+      ({ epoch, isConfirmed }) => isConfirmed || epoch !== account?.epoch,
+    );
+    if (JSON.stringify(next) !== JSON.stringify(pending.get())) pending.set(next);
+  };
+
+  const deleteLocal = async ({ epoch, stateEpoch }: PendingDeletion): Promise<boolean> => {
+    try {
+      await options.deleteStore(epoch, stateEpoch);
+      forgetDeletion(epoch);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const clientOf = (): ServerClient | undefined => {
+    const current = view.get();
+    return current.status === 'signed_in' ? current.client : undefined;
+  };
+
+  /**
+   * Only with the lock. Shows the workspace of this account, or the entrance. Finishes deletions
+   * that the server has confirmed. All others wait for the person: an account that is no longer
+   * signed in may be deleted, but its session may just as well have expired.
+   */
+  const apply = async (account: Account | null, reason: SignedOutReason): Promise<void> => {
+    if (isClosed()) return;
+    const { status } = view.get();
+    const client = clientOf();
+    const isSame = account ? client?.account.epoch === account.epoch : status === 'signed_out';
+    if (isSame) {
+      publishPending(account);
+      return;
+    }
+    // Off the screen first. Then nothing of the first person can be stored any more.
+    if (client) view.set({ status: 'loading' });
+    await client?.close();
+    const deletions = readDeletions();
+    const confirmed = deletions.filter(({ isConfirmed }) => isConfirmed);
+    await Promise.all(confirmed.map(deleteLocal));
+    publishPending(account);
+    if (account) {
+      view.set({ status: 'signed_in', account, client: openClient(account) });
+      return;
+    }
+    const own = deletions.find(({ epoch }) => epoch === client?.account.epoch);
+    view.set({
+      status: 'signed_out',
+      reason: ((): SignedOutReason | null => {
+        if (own) return own.isConfirmed ? 'deleted' : 'deletion_unconfirmed';
+        if (client) return reason;
+        // The page was closed between the two parts of a deletion.
+        return confirmed.length > 0 ? 'deleted' : null;
+      })(),
+    });
+  };
+
+  let checking: Promise<boolean> | undefined;
+  /** Compares this tab with the session of the browser. False if the server does not answer. */
+  const check = (): Promise<boolean> => {
+    const ask = async (): Promise<boolean> => {
+      // A change after this point needs a check of its own.
+      checking = undefined;
+      try {
+        await apply(await readAccount(), 'ended');
+        return true;
+      } catch {
+        if (view.get().status === 'loading') view.set({ status: 'unreachable' });
+        return false;
+      }
+    };
+    // A free lock can call `ask` at once, so this waits until `checking` is set.
+    checking ??= Promise.resolve().then(() => locked('shared', ask));
+    return checking;
+  };
+
+  const openClient = (account: Account): ServerClient =>
+    createServerClient({
+      http,
+      account,
+      ...options.openStore(account.epoch),
+      locks,
+      withAccount: (work) => withAccount(account, 'shared', work),
+      checkAccount: async () => {
+        await check();
+      },
+      tellTabs: () => tabs?.post(),
+      ...(options.now && { now: options.now }),
+      ...(options.newId && { newId: options.newId }),
+      wait,
+    });
+
+  /** Runs `work` only if the browser is still signed in to this account, and stays so. */
+  const withAccount = async <T>(
+    { epoch }: Account,
+    mode: LockMode,
+    work: () => Promise<T>,
+  ): Promise<T> => {
+    try {
+      return await locked(mode, async () => {
+        if ((await readAccount())?.epoch !== epoch) {
+          throw refusal('NOT_SIGNED_IN', 'This account is no longer signed in');
+        }
+        return work();
+      });
+    } catch (error) {
+      if (hasCode(error, 'NOT_SIGNED_IN')) void check();
+      throw error;
+    }
+  };
+
+  const requireClient = (): ServerClient => {
+    const client = clientOf();
+    if (!client) throw refusal('NOT_SIGNED_IN', 'Nobody is signed in');
+    return client;
+  };
+
+  const signIn = ({ email, password }: SignInRequest): Promise<Account> =>
+    http.send('POST', '/auth/sign-in', { body: { email, password }, schema: AccountSchema });
+
+  const enter = async (work: () => Promise<Account>): Promise<void> => {
+    await locked('exclusive', async () => {
+      const account = await work();
+      accountExists(account);
+      await apply(account, 'ended');
+    });
+    tabs?.post();
+  };
+
+  const unsubscribe = tabs?.subscribe(() => {
+    void check();
+    void clientOf()?.refreshCredits();
+  });
+
+  return {
+    view,
+    connection,
+    pending,
+
+    start: () => {
+      void check();
+    },
+
+    redeem: (input) =>
+      enter(() =>
+        repeat(async (attempt) => {
+          // An invite works once. After a lost answer, only a sign-in shows whether it did.
+          if (attempt > 1) {
+            try {
+              return await signIn(input);
+            } catch (error) {
+              if (!hasCode(error, 'INVALID_INPUT')) throw error;
+            }
+          }
+          return http.send('POST', '/auth/invite/redeem', { body: input, schema: AccountSchema });
+        }),
+      ),
+
+    signIn: (input) => enter(() => repeat(() => signIn(input))),
+
+    signOut: async () => {
+      const client = requireClient();
+      // What the person typed last belongs to their data.
+      await client.settled();
+      await withAccount(client.account, 'exclusive', async () => {
+        accountExists(client.account);
+        await repeat(() => http.send('POST', '/auth/sign-out'));
+        await apply(null, 'signed_out');
+      }).catch((error: unknown) => {
+        // The session was over already.
+        if (!hasCode(error, 'NOT_SIGNED_IN')) throw told(error);
+      });
+      tabs?.post();
+    },
+
+    exportData: async () => {
+      const client = requireClient();
+      const server = await repeat(() =>
+        withAccount(client.account, 'shared', () =>
+          http.send('GET', '/me/data', { schema: AccountExportSchema }),
+        ),
+      );
+      const { simulatedCreditBalance: _balance, ...browser } = await client.loadState();
+      return { server, browser };
+    },
+
+    deleteAccount: async () => {
+      const client = requireClient();
+      const { epoch } = client.account;
+      const stateEpoch = await client.loadState().then(
+        (state) => state.epoch,
+        () => null,
+      );
+      await withAccount(client.account, 'exclusive', async () => {
+        const at = (options.now?.() ?? new Date()).toISOString();
+        const note = { epoch, stateEpoch, at, isConfirmed: false };
+        if (!noteDeletion(note)) {
+          throw new DeletionNotNotedError('The browser did not store the note about a deletion');
+        }
+        const isConfirmed = await repeat(async (attempt) => {
+          try {
+            await http.send('DELETE', '/me/data');
+            return true;
+          } catch (error) {
+            // An earlier try had no answer. It may have deleted the account, or the session may
+            // have expired. The server gives the same answer to both.
+            if (attempt > 1 && hasCode(error, 'NOT_SIGNED_IN')) return false;
+            // A refusal. The account and its data in this browser stay as they are.
+            if (!isFault(error)) forgetDeletion(epoch);
+            throw error;
+          }
+        });
+        if (isConfirmed) confirmDeletion({ ...note, isConfirmed });
+        // The other tabs close their stores.
+        tabs?.post();
+        await apply(null, 'ended');
+      }).catch((error: unknown) => {
+        throw told(error);
+      });
+    },
+
+    deleteLeftovers: (epoch) =>
+      locked('exclusive', async () => {
+        const deletion = readDeletions().find((one) => one.epoch === epoch);
+        const account = deletion?.isConfirmed === false ? await readAccount() : null;
+        if (account?.epoch === epoch) {
+          // Signed in from another tab, so the account exists and its data is in use.
+          await apply(account, 'ended');
+          return;
+        }
+        if (deletion && !(await deleteLocal(deletion))) {
+          throw refusal('SERVER_FAILED', 'The browser did not delete the data');
+        }
+        publishPending(clientOf()?.account ?? null);
+        if (deletion && view.get().status === 'signed_out') {
+          const reason = deletion.isConfirmed ? 'deleted' : 'local_deleted';
+          view.set({ status: 'signed_out', reason });
+        }
+        tabs?.post();
+      }).catch((error: unknown) => {
+        throw told(error);
+      }),
+
+    close: async () => {
+      closing.abort();
+      unsubscribe?.();
+      await clientOf()?.close();
+    },
+  };
+};

@@ -28,6 +28,8 @@ export const useEstimate = (
   epoch: Uuid | undefined,
   /** Null while a task runs. The last estimate then stays. */
   request: TaskRequest | null,
+  /** Whatever else the answer depends on. */
+  circumstances?: string,
 ): {
   readonly shown: ShownEstimate | null;
   /** The last cost on the screen, also of an earlier choice. */
@@ -41,7 +43,11 @@ export const useEstimate = (
   // The request ID is new for every render and says nothing about the task.
   const key =
     request && epoch
-      ? JSON.stringify({ epoch, request: { ...request, clientRequestId: undefined } })
+      ? JSON.stringify({
+          epoch,
+          request: { ...request, clientRequestId: undefined },
+          circumstances,
+        })
       : null;
 
   useEffect(() => {

@@ -3,6 +3,7 @@ import { CircleAlert } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { About } from './About.tsx';
 import { ApprovalDialog } from './ApprovalDialog.tsx';
+import type { ExtraPage, Extension } from './extension.ts';
 import { FilesContext } from './files.ts';
 import { Header } from './Header.tsx';
 import { isErrorNotice, noticeText } from './notice-text.ts';
@@ -18,9 +19,18 @@ import { useWorkspace } from './use-workspace.ts';
 
 const START = { view: 'chat', conversation: null, project: null } as const;
 
-export const App = ({ client }: { readonly client: AiHubClient }) => {
+const NO_PAGES: readonly ExtraPage[] = [];
+
+export const App = ({
+  client,
+  extension,
+}: {
+  readonly client: AiHubClient;
+  readonly extension?: Extension;
+}) => {
   const { t, intro, adoptEpoch } = usePreferences();
-  const workspace = useWorkspace(client, adoptEpoch);
+  const workspace = useWorkspace(client, adoptEpoch, extension?.service);
+  const extraPages = extension?.pages ?? NO_PAGES;
   const { state, draft, samples, run, notice, clearNotice, download, reset } = workspace;
   const [railOpen, setRailOpen] = useState(false);
   /** The last question of the branch on the screen, for each conversation shown so far. */
@@ -32,7 +42,14 @@ export const App = ({ client }: { readonly client: AiHubClient }) => {
   );
   const main = useRef<HTMLElement>(null);
   const hash = useHash();
-  const route = useMemo(() => parseRoute(hash), [hash]);
+  const route = useMemo(
+    () =>
+      parseRoute(
+        hash,
+        extraPages.map(({ view }) => view),
+      ),
+    [hash, extraPages],
+  );
 
   // Without a conversation in its address, the chat view shows the latest one. An address of a
   // deleted conversation shows a new, empty one, and never another conversation by surprise.
@@ -71,6 +88,11 @@ export const App = ({ client }: { readonly client: AiHubClient }) => {
       if (view !== 'chat') navigate({ ...START, view }, { replace: true });
     }
   }, [epoch, draft]);
+
+  const takesFocus = extension?.takesFocus === true && epoch !== undefined;
+  useEffect(() => {
+    if (takesFocus) main.current?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
+  }, [takesFocus]);
 
   useEffect(
     () =>
@@ -134,9 +156,11 @@ export const App = ({ client }: { readonly client: AiHubClient }) => {
           conversationId={conversationId}
           state={state}
           open={railOpen}
+          extraPages={extraPages}
           onDelete={onDelete}
         />
         <main id="main" ref={main} tabIndex={-1}>
+          {extension?.banner}
           {/* Always present, so screen readers announce each change. */}
           <div role="status" className={isErrorNotice(notice) ? 'status status-error' : 'status'}>
             {isErrorNotice(notice) && <CircleAlert size={16} aria-hidden="true" />}
@@ -175,8 +199,10 @@ export const App = ({ client }: { readonly client: AiHubClient }) => {
               onBranch={showBranch}
               state={state}
               workspace={workspace}
+              estimateKey={extension?.estimateKey}
             />
           )}
+          {state && extraPages.find(({ view }) => view === route.view)?.content}
           {state && route.view === 'conversations' && (
             <>
               <h1 tabIndex={-1}>{t('nav.conversations')}</h1>

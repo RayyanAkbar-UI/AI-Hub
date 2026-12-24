@@ -8,6 +8,8 @@ export default defineConfig({
     { name: 'web-demo', testDir: './e2e', testIgnore: 'zoom.spec.ts', use: desktopChrome },
     // Owned by QA. The folder may be empty or missing.
     { name: 'qa', testDir: '../../tests/e2e', use: desktopChrome },
+    // The page for the local server, delivered by a real server on a temporary database.
+    { name: 'server', testDir: './e2e-server', use: desktopChrome },
     // Without a device: its fixed window size and pixel ratio would replace the browser's zoom.
     { name: 'zoom', testDir: './e2e', testMatch: 'zoom.spec.ts' },
   ],
@@ -23,7 +25,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   webServer: {
-    command: 'pnpm build && pnpm preview',
+    command: 'pnpm build && pnpm build:server && pnpm preview',
     url: 'http://127.0.0.1:4173',
     reuseExistingServer: false,
   },

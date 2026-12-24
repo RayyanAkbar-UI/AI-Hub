@@ -15,6 +15,8 @@ import {
 import type { PreferenceEpoch } from '@ai-hub/i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import type { RunCredits, RunService } from './extension.ts';
+import { saveFile } from './files.ts';
 import { applyRunEvent, newRun, textOf, type ActiveRun } from './run-view.ts';
 import { chosenModel, quoteTask, simulatedAmount, type TaskOptions } from './task-request.ts';
 import { guardLeaving, setDraftFailed, trackSave } from './unsaved.ts';
@@ -31,13 +33,27 @@ type SimpleNotice =
   | 'note_saved'
   | 'note_declined'
   | 'note_deleted'
-  | 'consent_withdrawn';
+  | 'consent_withdrawn'
+  /** The service never got the last task, which this page had begun before a reload. */
+  | 'not_started';
 
 type CancelReason = Extract<RunEvent, { kind: 'run.cancelled' }>['payload']['reason'];
+
+/** How a run ended. `not_stored`: it was stopped, because its question could not be stored. */
+export type RunEnding =
+  'completed' | 'not_stored' | CancelReason | Extract<Notice, { readonly kind: 'error' }>;
 
 /** Codes and values only. Components turn them into text in the current language. */
 export type Notice =
   | { readonly kind: 'completed' | 'estimate_changed'; readonly credits: number }
+  /** For a service that keeps the credits itself. Null if they cannot be read now. */
+  | {
+      readonly kind: 'ended';
+      readonly ending: RunEnding;
+      readonly credits: RunCredits | null;
+      /** The person approved an action, but the run ended before it happened. */
+      readonly hasMissedAction: boolean;
+    }
   | { readonly kind: 'cancelled'; readonly reason: CancelReason }
   | { readonly kind: SimpleNotice }
   | { readonly kind: 'reset_elsewhere'; readonly taskStopped: boolean }
@@ -96,25 +112,19 @@ export interface Workspace {
   readonly withdrawConsent: (uiLocale: Locale) => Promise<boolean>;
 }
 
-const errorNotice = (error: unknown, fallback: 'storage' | 'unexpected'): Notice => ({
+const errorNotice = (
+  error: unknown,
+  fallback: 'storage' | 'unexpected',
+): Extract<Notice, { readonly kind: 'error' }> => ({
   kind: 'error',
   code: error instanceof AiHubError ? error.data.code : fallback,
 });
-
-const saveFile = (name: string, mime: string, bytes: Uint8Array<ArrayBuffer>): void => {
-  const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  link.click();
-  // The browser reads the blob after this task, so release it later.
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
-};
 
 export const useWorkspace = (
   client: AiHubClient,
   /** Switches language, theme and introduction to the choices that belong to the new state. */
   adoptEpoch: (epoch: PreferenceEpoch) => void,
+  service?: RunService,
 ): Workspace => {
   const [state, setState] = useState<LocalState | null>(null);
   const [draft, showDraft] = useState<Draft | null>(null);
@@ -248,6 +258,102 @@ export const useWorkspace = (
     [client],
   );
 
+  const withCredits = useCallback(
+    async (runId: Uuid, ending: RunEnding, hasMissedAction: boolean): Promise<Notice> => ({
+      kind: 'ended',
+      ending,
+      credits: (await service?.creditsOf(runId)) ?? null,
+      hasMissedAction,
+    }),
+    [service],
+  );
+
+  /** Shows a run until it ends, and then tells how it did. */
+  const follow = useCallback(
+    async (task: Task, begun: ActiveRun & { readonly runId: Uuid }): Promise<void> => {
+      const isCurrent = (): boolean => activeTask.current === task;
+      let live: ActiveRun = begun;
+      let charged = 0;
+      let approved: Uuid | null = null;
+      let ending: Exclude<RunEnding, 'not_stored'> = { kind: 'error', code: 'unexpected' };
+      for await (const event of client.subscribe(begun.runId)) {
+        if (!isCurrent()) return;
+        live = applyRunEvent(live, event);
+        setRun(live);
+        switch (event.kind) {
+          case 'usage.reported':
+            charged = simulatedAmount(event.payload.usage.totalCharge);
+            break;
+          case 'tool.decided':
+            if (event.payload.outcome === 'approved') approved = event.payload.toolCallId;
+            break;
+          case 'tool.progress': {
+            const { toolCallId, completedSteps, totalSteps } = event.payload;
+            const isDone = completedSteps !== null && completedSteps === totalSteps;
+            if (isDone && toolCallId === approved) approved = null;
+            break;
+          }
+          case 'run.completed':
+            ending = 'completed';
+            break;
+          case 'run.cancelled':
+            ending = event.payload.reason;
+            break;
+          case 'run.failed':
+            ending = { kind: 'error', code: event.payload.error.code };
+            break;
+        }
+      }
+      try {
+        // Fails if the partial answer could not be stored.
+        await task.stopping;
+      } catch (error) {
+        ending = errorNotice(error, 'storage');
+      }
+      let outcome: Notice;
+      if (service) outcome = await withCredits(begun.runId, ending, approved !== null);
+      else if (ending === 'completed') outcome = { kind: 'completed', credits: charged };
+      else if (typeof ending === 'object') outcome = ending;
+      else outcome = { kind: 'cancelled', reason: ending };
+      if (isCurrent()) setNotice(outcome);
+    },
+    [client, service, withCredits],
+  );
+
+  // Once, after the first state is on the screen.
+  const isLoaded = state !== null;
+  useEffect(() => {
+    if (!service || !isLoaded) return;
+    let ignore = false;
+    const resume = async (): Promise<void> => {
+      const { run: found, hasLostStart } = await service.restore();
+      if (ignore) return;
+      if (hasLostStart) setNotice({ kind: 'not_started' });
+      // The person was faster. The run still goes on, and its answer appears when it is stored.
+      if (!found || activeTask.current) return;
+      const { job, modelId, questionId } = found;
+      const task: Task = { runId: job.id, stopRequested: false, stopping: null };
+      activeTask.current = task;
+      const conversationId = job.conversationId ?? null;
+      const live = { ...newRun(modelId), runId: job.id, conversationId, questionId };
+      setRun(live);
+      try {
+        await follow(task, live);
+      } finally {
+        if (activeTask.current === task) {
+          activeTask.current = null;
+          setRun(null);
+        }
+      }
+    };
+    resume().catch((error: unknown) => {
+      if (!ignore) setNotice(errorNotice(error, 'storage'));
+    });
+    return () => {
+      ignore = true;
+    };
+  }, [service, isLoaded, follow]);
+
   const start = useCallback(
     async ({
       options,
@@ -329,37 +435,20 @@ export const useWorkspace = (
             textOf(message) === prompt,
         );
         const questionId = storedId ?? asked?.id ?? null;
-        let live: ActiveRun = { ...newRun(model.id), runId: job.id, conversationId, questionId };
+        const live = { ...newRun(model.id), runId: job.id, conversationId, questionId };
         setRun(live);
         if (conversationId) onAccepted(conversationId, questionId);
         // A stop pressed while the run was still being created applies now.
         if (task.stopRequested) cancelTask(task);
 
-        let charged = 0;
-        let outcome: Notice = { kind: 'error', code: 'unexpected' };
-        for await (const event of client.subscribe(job.id)) {
-          if (!isCurrent()) return;
-          live = applyRunEvent(live, event);
-          setRun(live);
-          if (event.kind === 'usage.reported') {
-            charged = simulatedAmount(event.payload.usage.totalCharge);
-          } else if (event.kind === 'run.completed') {
-            outcome = { kind: 'completed', credits: charged };
-          } else if (event.kind === 'run.cancelled') {
-            outcome = { kind: 'cancelled', reason: event.payload.reason };
-          } else if (event.kind === 'run.failed') {
-            outcome = { kind: 'error', code: event.payload.error.code };
-          }
-        }
-        try {
-          // Fails if the partial answer could not be stored.
-          await task.stopping;
-        } catch (error) {
-          outcome = errorNotice(error, 'storage');
-        }
-        if (isCurrent()) setNotice(outcome);
+        await follow(task, live);
       } catch (error) {
-        if (isCurrent()) setNotice(errorNotice(error, 'storage'));
+        const runId = service?.runBehind(error) ?? null;
+        const outcome =
+          runId !== null
+            ? await withCredits(runId, 'not_stored', false)
+            : errorNotice(error, 'storage');
+        if (isCurrent()) setNotice(outcome);
       } finally {
         if (isCurrent()) {
           activeTask.current = null;
@@ -367,7 +456,7 @@ export const useWorkspace = (
         }
       }
     },
-    [client, models, cancelTask, changeDraft],
+    [client, service, models, cancelTask, changeDraft, follow, withCredits],
   );
 
   const stop = useCallback((): void => {
@@ -434,7 +523,9 @@ export const useWorkspace = (
         await saving;
         if (screen.current.state.epoch === epoch) {
           // If the change also ended a running task, that message says more.
-          setNotice((current) => (current?.kind === 'cancelled' ? current : { kind: done }));
+          setNotice((current) =>
+            current?.kind === 'cancelled' || current?.kind === 'ended' ? current : { kind: done },
+          );
         }
         return true;
       } catch (error) {

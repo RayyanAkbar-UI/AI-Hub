@@ -1,0 +1,761 @@
+import {
+  AiHubError,
+  CreditStatementSchema,
+  EstimateSchema,
+  idempotencyPayload,
+  isTerminalEvent,
+  isTerminalJobStatus,
+  JobSchema,
+  ModelListSchema,
+  TaskRequestSchema,
+  type Account,
+  type AiHubClient,
+  type CreditStatement,
+  type Job,
+  type LocalState,
+  type RunEvent,
+  type StartRunInput,
+  type TaskRequest,
+  type Uuid,
+} from '@ai-hub/contracts';
+import { resolveResponseLanguage } from '@ai-hub/i18n';
+import {
+  createEmptyState,
+  createLocalState,
+  createSampleFiles,
+  isAsked,
+  isStateReset,
+  requireContext,
+  withAnswers,
+  withQuestion,
+  type StateStore,
+  type TabSignal,
+} from '@ai-hub/mock-client/local-state';
+import {
+  defaultWait,
+  delayBefore,
+  hasCode,
+  isFault,
+  NoAnswerError,
+  type Http,
+  type Wait,
+} from './http.ts';
+import { createObservable, type Observable } from './observable.ts';
+import { recordRun } from './recording.ts';
+import {
+  parseServerState,
+  withOpenRun,
+  withoutOpenRun,
+  type OpenRun,
+  type ServerState,
+} from './state.ts';
+
+export type ConnectionState = 'ok' | 'lost';
+
+/** What the ledger of the server says about one run. */
+export interface RunCredits {
+  readonly used: number;
+  readonly released: number;
+  /** Still reserved although the run has ended, because its usage is not confirmed. */
+  readonly held: number;
+}
+
+/** A run that began before this page was loaded. */
+export interface RestoredRun {
+  readonly job: Job;
+  readonly modelId: string;
+  readonly questionId: Uuid;
+}
+
+export interface Restored {
+  /** To show like a run that was started here. */
+  readonly run: RestoredRun | null;
+  /** The page was closed or lost the server during a start, and the server never got it. */
+  readonly hasLostStart: boolean;
+}
+
+export interface ServerClient extends AiHubClient {
+  readonly account: Account;
+  /** The newest answer of the server. Null until the first one. */
+  readonly statement: Observable<CreditStatement | null>;
+  readonly refreshCredits: () => Promise<void>;
+  /** Asks the server. Null if it does not answer or has not ended the run after a short wait. */
+  readonly creditsOf: (runId: Uuid) => Promise<RunCredits | null>;
+  /** Follows the open runs of this browser that no other tab follows. */
+  readonly restore: () => Promise<Restored>;
+  /** Resolves once everything that was changed so far is stored. */
+  readonly settled: () => Promise<void>;
+  /** Stops everything in this tab. Nothing is stored after it has resolved. */
+  readonly close: () => Promise<void>;
+}
+
+/** The server carries out the run, but this browser could not store its question. */
+export class QuestionNotStoredError extends Error {
+  override readonly name = 'QuestionNotStoredError';
+  readonly runId: Uuid;
+
+  constructor(runId: Uuid) {
+    super('The question of a run could not be stored');
+    this.runId = runId;
+  }
+}
+
+export interface ServerClientOptions {
+  readonly http: Http;
+  readonly account: Account;
+  readonly store: StateStore;
+  readonly tabs?: TabSignal | undefined;
+  readonly locks: Pick<LockManager, 'request'>;
+  /** Runs `work` while nobody in this browser can sign in or out, and only for this account. */
+  readonly withAccount: <T>(work: () => Promise<T>) => Promise<T>;
+  /** Someone else may be signed in, or nobody. Resolves once that is known. */
+  readonly checkAccount: () => Promise<void>;
+  /** The credits have changed. */
+  readonly tellTabs: () => void;
+  readonly wait?: Wait | undefined;
+  readonly now?: (() => Date) | undefined;
+  readonly newId?: (() => Uuid) | undefined;
+}
+
+interface Run {
+  readonly open: OpenRun & { readonly runId: Uuid };
+  /** The one of the browser, in which the run began. */
+  readonly epoch: Uuid;
+  readonly events: RunEvent[];
+  readonly abort: AbortController;
+  isFinished: boolean;
+  /** The answers could not be stored in the browser. */
+  storageError: Error | undefined;
+  readonly ended: PromiseWithResolvers<undefined>;
+  changed: PromiseWithResolvers<undefined>;
+}
+
+/** A function, because a run can end while its caller waits for something else. */
+const hasEnded = (run: Run): boolean => run.isFinished;
+
+const START_ATTEMPTS = 4;
+
+/** The same task, whatever its request ID and the limit that the person has accepted. */
+const contentOf = (request: TaskRequest): string =>
+  idempotencyPayload({ ...request, clientRequestId: '', maxCharge: { ...request.maxCharge } })
+    // The limit is the last cost on the screen, which can differ between two tries.
+    .replace(/"maxCharge":\{[^}]*\}/, '');
+
+/**
+ * The client of the local server. Conversations stay in the browser, in the store of this
+ * account. Runs, events and credits belong to the server.
+ *
+ * There are two epochs. The interface only knows the one of the browser, and every write here
+ * compares it (ADR-009). Requests to the server carry the one of the account. It belongs to one
+ * person, so the server refuses a task from a page on which somebody else was signed in.
+ */
+export const createServerClient = (options: ServerClientOptions): ServerClient => {
+  const { http, account, locks } = options;
+  const wait = options.wait ?? defaultWait;
+  const now = options.now ?? (() => new Date());
+  const newId = options.newId ?? (() => crypto.randomUUID());
+  const closing = new AbortController();
+  const isClosed = (): boolean => closing.signal.aborted;
+
+  const statement = createObservable<CreditStatement | null>(null);
+  const runs = new Map<Uuid, Run>();
+  const starts = new Map<string, { readonly payload: string; readonly job: Promise<Job> }>();
+  let latest: ServerState | undefined;
+
+  /** After the end of the session, nothing may bring the data of this account back. */
+  const store: StateStore = {
+    read: async () => {
+      if (isClosed()) throw fail('NOT_SIGNED_IN', 'The session has ended');
+      return options.store.read();
+    },
+    update: async (change) => {
+      if (isClosed()) throw fail('NOT_SIGNED_IN', 'The session has ended');
+      await options.store.update(change);
+    },
+  };
+
+  const local = createLocalState<ServerState>({
+    store,
+    signal: options.tabs,
+    now,
+    newId,
+    parse: parseServerState,
+    createEmpty: () => ({ ...createEmptyState(newId), runs: [] }),
+    onPublish: (state) => {
+      latest = state;
+      for (const run of runs.values()) {
+        if (run.isFinished) continue;
+        const reason =
+          run.epoch !== state.epoch
+            ? 'reset'
+            : isAsked(placeOf(run), state)
+              ? undefined
+              : 'deleted';
+        if (!reason) continue;
+        finish(run, { kind: 'run.cancelled', payload: { reason } });
+        void stopUnwanted(run.open, run.epoch);
+      }
+    },
+  });
+  const { fail, enqueue, commit, timestamp } = local;
+
+  const placeOf = ({ open: { runId, questionId, conversationId } }: Run) => ({
+    runId,
+    questionId,
+    conversationId,
+  });
+
+  /** The balance on the screen is always the last one of the server, never a stored one. */
+  const shown = (state: ServerState): LocalState => {
+    const { runs: _runs, ...shared } = state;
+    const { available } = statement.get()?.balance ?? account.credits;
+    return { ...shared, simulatedCreditBalance: available };
+  };
+
+  /** Every request passes here, so that the end of a session is noticed wherever it shows. */
+  const ask = async <T>(work: () => Promise<T>): Promise<T> => {
+    if (isClosed()) throw fail('NOT_SIGNED_IN', 'The session has ended');
+    try {
+      return await work();
+    } catch (error) {
+      if (!hasCode(error, 'NOT_SIGNED_IN') && !hasCode(error, 'STATE_RESET')) throw error;
+      void options.checkAccount();
+      throw fail('NOT_SIGNED_IN', 'This account is no longer signed in');
+    }
+  };
+
+  /** For the interface, which knows only the errors of the contract. */
+  const told = async <T>(work: Promise<T>): Promise<T> =>
+    work.catch((error: unknown) => {
+      throw error instanceof NoAnswerError ? fail('SERVER_FAILED', error.message, true) : error;
+    });
+
+  /** Repeats a request that has the same effect every time. Without a limit, until the close. */
+  const repeat = async <T>(work: () => Promise<T>, attempts = Infinity): Promise<T> => {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await ask(work);
+      } catch (error) {
+        if (!isFault(error) || attempt >= attempts || isClosed()) throw error;
+        await wait(delayBefore(attempt), closing.signal);
+      }
+    }
+  };
+
+  const send = {
+    start: (request: TaskRequest, estimateId: Uuid): Promise<Job> =>
+      http.send('POST', '/runs', {
+        body: { request, estimateId, epoch: account.epoch },
+        schema: JobSchema,
+      }),
+    cancel: (runId: Uuid): Promise<Job> =>
+      http.send('POST', `/runs/${runId}/cancel`, { schema: JobSchema }),
+  };
+
+  /** Null if the numbers could not be read. Then the old ones stay on the screen. */
+  const readStatement = async (): Promise<CreditStatement | null> => {
+    try {
+      const next = await options.withAccount(() =>
+        http.send('GET', '/credits', { schema: CreditStatementSchema }),
+      );
+      if (isClosed()) return null;
+      statement.set(next);
+      local.refresh();
+      return next;
+    } catch {
+      // The page shows that the connection is lost, or the sign-in.
+      return null;
+    }
+  };
+  const refreshCredits = async (): Promise<void> => {
+    await readStatement();
+  };
+  const creditsChanged = async (): Promise<void> => {
+    options.tellTabs();
+    await refreshCredits();
+  };
+
+  /**
+   * A run whose question is gone. Nobody can see its answer, so it should not go on. It is
+   * forgotten only after the stop, so that a page that was closed too early stops it later.
+   */
+  const stopUnwanted = async (open: OpenRun, epoch: Uuid, attempts?: number): Promise<void> => {
+    const { runId } = open;
+    if (runId === null) return;
+    try {
+      await repeat(() => send.cancel(runId), attempts);
+      await forget(open, epoch);
+    } catch {
+      // Tried again after the next start of the page.
+    }
+    await creditsChanged();
+  };
+
+  /** True for the one tab that follows this run. It stays so until `release` or the tab ends. */
+  const holds = new Map<Uuid, () => void>();
+  const hold = (id: Uuid): Promise<boolean> =>
+    new Promise((resolve, reject) => {
+      locks
+        .request(`ai-hub-server-run-${id}`, { ifAvailable: true }, async (lock) => {
+          if (!lock || isClosed()) {
+            resolve(false);
+            return;
+          }
+          const { promise, resolve: release } = Promise.withResolvers<undefined>();
+          holds.set(id, () => release(undefined));
+          resolve(true);
+          await promise;
+        })
+        .catch(reject);
+    });
+  const release = (id: Uuid): void => {
+    holds.get(id)?.();
+    holds.delete(id);
+  };
+
+  type EndingBody = Pick<
+    Extract<RunEvent, { kind: 'run.cancelled' | 'run.failed' }>,
+    'kind' | 'payload'
+  >;
+  const push = (run: Run, event: RunEvent): void => {
+    run.events.push(event);
+    if (isTerminalEvent(event)) {
+      run.isFinished = true;
+      release(run.open.request.clientRequestId);
+      run.abort.abort();
+      run.ended.resolve(undefined);
+    }
+    const { resolve } = run.changed;
+    run.changed = Promise.withResolvers();
+    resolve(undefined);
+  };
+  /** Ends a run for this browser, whatever the server says later. */
+  const finish = (run: Run, body: EndingBody): void => {
+    if (run.isFinished) return;
+    const seq = run.events.length + 1;
+    push(run, { ...body, runId: run.open.runId, seq, timestamp: timestamp() } as RunEvent);
+  };
+
+  /** Stores the answers and forgets the open run, in one write, before anybody sees the end. */
+  const complete = async (run: Run, last: RunEvent): Promise<void> => {
+    const { request } = run.open;
+    const record = recordRun(
+      request,
+      [...run.events, last],
+      resolveResponseLanguage(request.prompt, request.language),
+      newId,
+    );
+    const write = (): Promise<void> =>
+      enqueue(() =>
+        commit(run.epoch, (state) =>
+          withoutOpenRun(withAnswers(state, placeOf(run), record, timestamp()), run.open),
+        ),
+      );
+    try {
+      // The first write may have been stored although it reported a failure. The run ID of the
+      // answers shows whether it was.
+      await write().catch((error: unknown) => {
+        if (error instanceof AiHubError) throw error;
+        return write();
+      });
+    } catch (error) {
+      // After a reset, the new state has already ended this run. Otherwise the run stays open in
+      // the store, and the next start of the page tries again.
+      if (!isStateReset(error)) {
+        run.storageError = error instanceof Error ? error : new Error('The answer is not stored');
+      }
+    }
+    if (!hasEnded(run)) push(run, last);
+    void creditsChanged();
+  };
+
+  /** Reads the events until the run has ended, over as many connections as it takes. */
+  const follow = async (run: Run): Promise<void> => {
+    const { runId } = run.open;
+    const signal = AbortSignal.any([run.abort.signal, closing.signal]);
+    for (let attempt = 1; !signal.aborted; attempt += 1) {
+      try {
+        await ask(async () => {
+          for await (const event of http.events(runId, run.events.length, signal)) {
+            if (signal.aborted) return;
+            if (event.runId !== runId || event.seq > run.events.length + 1) {
+              throw new NoAnswerError('The server left out an event');
+            }
+            if (event.seq <= run.events.length) continue;
+            attempt = 1;
+            if (isTerminalEvent(event)) {
+              await complete(run, event);
+              return;
+            }
+            push(run, event);
+          }
+        });
+      } catch (error) {
+        if (run.abort.signal.aborted || isClosed()) return;
+        if (!isFault(error)) {
+          // The server does not know this run, or somebody else is signed in now.
+          await options.checkAccount();
+          if (isClosed()) return;
+          const failure = fail('SERVER_FAILED', 'The server does not know this run');
+          finish(run, { kind: 'run.failed', payload: { error: failure.data } });
+          await enqueue(() => commit(run.epoch, (state) => withoutOpenRun(state, run.open))).catch(
+            () => undefined,
+          );
+          return;
+        }
+      }
+      if (!hasEnded(run)) await wait(delayBefore(attempt), signal);
+    }
+  };
+
+  const track = (open: OpenRun & { readonly runId: Uuid }, epoch: Uuid): Run => {
+    const run: Run = {
+      open,
+      epoch,
+      events: [],
+      abort: new AbortController(),
+      isFinished: false,
+      storageError: undefined,
+      ended: Promise.withResolvers(),
+      changed: Promise.withResolvers(),
+    };
+    runs.set(open.runId, run);
+    void follow(run);
+    return run;
+  };
+
+  /** The server has the run. Stores its question, and only then follows it. */
+  const adopt = async (intent: OpenRun, { id: runId }: Job, epoch: Uuid): Promise<Run> => {
+    let open = { ...intent, runId };
+    const write = (): Promise<void> =>
+      enqueue(() =>
+        commit(epoch, (state) => {
+          const { request, questionId } = intent;
+          // An earlier try was stored, but reported a failure.
+          const stored = state.messages.find(({ id }) => id === questionId);
+          if (stored) {
+            open = { ...open, conversationId: stored.conversationId };
+            return withOpenRun(state, open);
+          }
+          // Answers to an earlier question that has been deleted in the meantime.
+          if (request.questionId) throw fail('JOB_CANCELLED', 'The question was deleted');
+          // A conversation that is gone gets no successor with its ID, as in the demo.
+          const known = state.conversations.some(({ id }) => id === request.conversationId);
+          const conversationId = known && request.conversationId ? request.conversationId : newId();
+          open = { ...open, conversationId };
+          const at = timestamp();
+          const { draftEditId } = intent;
+          return withOpenRun(
+            withQuestion(state, { questionId, conversationId, request, draftEditId, at }),
+            open,
+          );
+        }),
+      );
+    try {
+      await write().catch((error: unknown) => {
+        if (error instanceof AiHubError) throw error;
+        return write();
+      });
+    } catch (error) {
+      release(intent.request.clientRequestId);
+      await stopUnwanted(open, epoch, START_ATTEMPTS);
+      if (error instanceof AiHubError) throw error;
+      throw new QuestionNotStoredError(runId);
+    }
+    return track(open, epoch);
+  };
+
+  const forget = (intent: OpenRun, epoch: Uuid): Promise<void> =>
+    enqueue(() => commit(epoch, (state) => withoutOpenRun(state, intent))).catch(() => undefined);
+
+  /**
+   * Finds out what became of an open run that no tab follows. Undefined: another tab has it, or
+   * it is over. Null: the server never got it.
+   */
+  const recover = async (
+    { request: { clientRequestId } }: OpenRun,
+    epoch: Uuid,
+    attempts?: number,
+  ): Promise<Run | null | undefined> => {
+    if (!(await hold(clientRequestId))) return undefined;
+    try {
+      // The tab that had it may have finished it just now.
+      await local.methods.loadState();
+      const open = latest?.runs.find((run) => run.request.clientRequestId === clientRequestId);
+      if (!open || latest?.epoch !== epoch) {
+        release(clientRequestId);
+        return undefined;
+      }
+      const { runId } = open;
+      if (runId !== null) {
+        if (latest.messages.some(({ id }) => id === open.questionId)) {
+          return track({ ...open, runId }, epoch);
+        }
+        release(clientRequestId);
+        void stopUnwanted(open, epoch);
+        return undefined;
+      }
+      // The server first looks for a run with this request ID. Only without one does it look at
+      // the estimate, and there is none with a new ID. So this finds a run but never starts one.
+      const job = await repeat(
+        () =>
+          send.start(open.request, newId()).catch((error: unknown) => {
+            if (hasCode(error, 'INVALID_INPUT')) return null;
+            // This says nothing about the run.
+            throw hasCode(error, 'RATE_LIMITED') ? new NoAnswerError('Too many requests') : error;
+          }),
+        attempts,
+      );
+      if (job) return await adopt(open, job, epoch);
+      await forget(open, epoch);
+      release(clientRequestId);
+      return null;
+    } catch (error) {
+      release(clientRequestId);
+      throw error;
+    }
+  };
+
+  const parseRequest = (input: TaskRequest): TaskRequest => {
+    const parsed = TaskRequestSchema.safeParse(input);
+    if (!parsed.success) throw fail('INVALID_INPUT', 'The task request is not valid');
+    if (parsed.data.mode !== 'mock') throw fail('MODE_DISABLED', 'Only mock mode exists here');
+    return parsed.data;
+  };
+
+  const toJob = (job: Job, { epoch, open: { conversationId } }: Run): Job => ({
+    ...job,
+    epoch,
+    conversationId,
+  });
+
+  const begin = async (input: StartRunInput, request: TaskRequest): Promise<Job> => {
+    const { epoch, estimateId, draftEditId } = input;
+    await enqueue(() => local.requireEpoch(epoch));
+    // A start whose fate is unknown comes first. If the server has it and it was this same task,
+    // the person has only pressed the button again.
+    for (const open of latest?.runs.filter(({ runId }) => runId === null) ?? []) {
+      const run = await recover(open, epoch, START_ATTEMPTS);
+      if (run && contentOf(open.request) === contentOf(request)) {
+        return toJob(await repeat(() => getJob(run.open.runId), START_ATTEMPTS), run);
+      }
+    }
+
+    const intent: OpenRun = {
+      request,
+      runId: null,
+      questionId: request.questionId ?? newId(),
+      conversationId: request.conversationId ?? newId(),
+      draftEditId,
+    };
+    const { clientRequestId } = request;
+    if (!(await hold(clientRequestId))) throw fail('INVALID_INPUT', 'This request is in use');
+    const faults: unknown[] = [];
+    let job: Job;
+    try {
+      await enqueue(() =>
+        commit(epoch, (state) => {
+          requireContext(request, state, fail);
+          return withOpenRun(state, intent);
+        }),
+      );
+      job = await repeat(
+        () =>
+          send.start(request, estimateId).catch((error: unknown) => {
+            if (isFault(error)) faults.push(error);
+            throw error;
+          }),
+        START_ATTEMPTS,
+      );
+    } catch (error) {
+      release(clientRequestId);
+      // These are given before the server looks for an earlier run.
+      const isOpen =
+        isFault(error) ||
+        (faults.length > 0 && (hasCode(error, 'RATE_LIMITED') || hasCode(error, 'NOT_SIGNED_IN')));
+      if (!isOpen) await forget(intent, epoch);
+      // Too few credits or a pause: the numbers on the screen were too old.
+      void refreshCredits();
+      throw error;
+    }
+    const run = await adopt(intent, job, epoch);
+    void creditsChanged();
+    return toJob(job, run);
+  };
+
+  const getJob = (runId: Uuid): Promise<Job> =>
+    http.send('GET', `/runs/${runId}`, { schema: JobSchema });
+
+  /**
+   * The final credits of a run, or null while nobody knows them. A run can be over for this page
+   * before it is over on the server, and until then its reservation says nothing about its usage.
+   */
+  const readCredits = async (runId: Uuid): Promise<RunCredits | null> => {
+    // In this order, because the server settles the credits together with the end of the run.
+    const job = await ask(() => getJob(runId)).catch(() => null);
+    if (!job || !isTerminalJobStatus(job.status)) return null;
+    const entries = (await readStatement())?.entries.filter((entry) => entry.runId === runId);
+    const amount = (type: 'reserve' | 'release' | 'settle'): number | undefined =>
+      entries?.find((entry) => entry.type === type)?.amount;
+    const reserved = amount('reserve');
+    if (reserved === undefined) return null;
+    const used = amount('settle');
+    const released = amount('release');
+    const isClosing = used !== undefined || released !== undefined;
+    return { used: used ?? 0, released: released ?? 0, held: isClosing ? 0 : reserved };
+  };
+
+  const requireRun = (runId: Uuid): Run => {
+    const run = runs.get(runId);
+    if (!run) throw fail('INVALID_INPUT', 'Unknown run');
+    return run;
+  };
+
+  let restoring: Promise<Restored> | undefined;
+  const restore = async (): Promise<Restored> => {
+    await local.methods.loadState();
+    let run: RestoredRun | null = null;
+    let hasLostStart = false;
+    const { epoch, runs: found } = latest ?? { epoch: '', runs: [] };
+    for (const open of found) {
+      const recovered = await recover(open, epoch);
+      if (recovered === null) hasLostStart = true;
+      if (!recovered || run) continue;
+      const job = await repeat(() => getJob(recovered.open.runId));
+      const { questionId, request } = recovered.open;
+      run = { job: toJob(job, recovered), questionId, modelId: request.modelId };
+    }
+    return { run, hasLostStart };
+  };
+
+  void refreshCredits();
+
+  return {
+    mode: 'mock',
+    account,
+    statement,
+    refreshCredits,
+
+    listModels: async () =>
+      (await repeat(() => http.send('GET', '/models', { schema: ModelListSchema }))).models,
+
+    estimate: async ({ request: input, epoch }) => {
+      const request = parseRequest(input);
+      await enqueue(async () => {
+        requireContext(request, await local.requireEpoch(epoch), fail);
+      });
+      const estimate = await told(
+        repeat(
+          () =>
+            http.send('POST', '/estimates', {
+              body: { request, epoch: account.epoch },
+              schema: EstimateSchema,
+            }),
+          START_ATTEMPTS,
+        ),
+      );
+      return { ...estimate, epoch };
+    },
+
+    startRun: async (input) => {
+      const request = parseRequest(input.request);
+      const payload = idempotencyPayload(request);
+      const key = `${input.epoch} ${request.clientRequestId}`;
+      const known = starts.get(key);
+      if (known) {
+        if (known.payload === payload) return known.job;
+        throw fail('INVALID_INPUT', 'clientRequestId was reused with a different payload');
+      }
+      const job = told(begin(input, request));
+      starts.set(key, { payload, job });
+      // A failed start can be tried again.
+      job.catch(() => starts.delete(key));
+      return job;
+    },
+
+    subscribe: async function* (runId, { afterSeq = 0, signal } = {}) {
+      const run = requireRun(runId);
+      const aborted = Promise.withResolvers<undefined>();
+      const stop = (): void => aborted.resolve(undefined);
+      const ends = signal ? AbortSignal.any([signal, closing.signal]) : closing.signal;
+      ends.addEventListener('abort', stop, { once: true });
+      if (ends.aborted) stop();
+      try {
+        for (let index = afterSeq; !ends.aborted;) {
+          const event = run.events[index];
+          if (event) {
+            index += 1;
+            yield event;
+            if (!isTerminalEvent(event)) continue;
+            if (run.storageError !== undefined) throw run.storageError;
+            return;
+          }
+          if (run.isFinished) return;
+          await Promise.race([run.changed.promise, aborted.promise]);
+        }
+      } finally {
+        ends.removeEventListener('abort', stop);
+      }
+    },
+
+    cancel: async (runId) => {
+      const run = requireRun(runId);
+      const job = await told(repeat(() => send.cancel(runId)));
+      // The last event follows. It is shown once the partial answer is stored.
+      const closed = Promise.withResolvers<undefined>();
+      closing.signal.addEventListener('abort', () => closed.resolve(undefined), { once: true });
+      await Promise.race([run.ended.promise, closed.promise]);
+      if (run.storageError !== undefined) throw run.storageError;
+      return toJob(job, run);
+    },
+
+    decideApproval: async ({ runId, toolCallId, decision }) => {
+      const run = requireRun(runId);
+      const body = { toolCallId, decision };
+      const job = await told(
+        repeat(
+          () => http.send('POST', `/runs/${runId}/decision`, { body, schema: JobSchema }),
+          START_ATTEMPTS,
+        ),
+      );
+      return toJob(job, run);
+    },
+
+    getJob: async (runId) => {
+      const run = requireRun(runId);
+      return toJob(await told(repeat(() => getJob(runId), START_ATTEMPTS)), run);
+    },
+
+    ...local.methods,
+    loadState: async () => shown((await local.methods.loadState()) as ServerState),
+    resetState: async () => shown((await local.methods.resetState()) as ServerState),
+    subscribeState: ({ onState, onError }) =>
+      local.methods.subscribeState({
+        onState: (state) => onState(shown(state as ServerState)),
+        onError,
+      }),
+
+    ...createSampleFiles(fail),
+
+    creditsOf: async (runId) => {
+      for (let attempt = 1; !isClosed(); attempt += 1) {
+        const credits = await readCredits(runId);
+        if (credits || attempt >= START_ATTEMPTS) return credits;
+        await wait(delayBefore(attempt), closing.signal);
+      }
+      return null;
+    },
+
+    restore: () => (restoring ??= told(restore())),
+
+    settled: () => enqueue(async () => undefined),
+
+    close: async () => {
+      closing.abort();
+      local.close();
+      for (const id of [...holds.keys()]) release(id);
+      // What has begun may still be stored. Everything after it is refused.
+      await enqueue(async () => undefined);
+    },
+  };
+};

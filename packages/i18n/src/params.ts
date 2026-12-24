@@ -28,6 +28,13 @@ export const messageParams = {
   'project.delete': { name: 'string' },
   'note.delete': { text: 'string' },
   'billing.estimateChanged': { credits: 'number' },
+  'server.creditsAmount': { credits: 'number' },
+  'server.heldNow': { runs: 'number' },
+  'server.runCredits': { used: 'number', released: 'number' },
+  'server.runHeld': { held: 'number' },
+  'server.accountConsentAt': { time: 'string' },
+  'server.localLeft': { time: 'string' },
+  'server.localUnconfirmed': { time: 'string' },
 } as const satisfies Partial<Record<MessageKey, Readonly<Record<string, ParamType>>>>;
 
 type Declared = typeof messageParams;

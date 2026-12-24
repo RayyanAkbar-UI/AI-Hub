@@ -165,16 +165,57 @@ export const closeMainWindow = (
     [void][Win.Api]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)`);
 };
 
-/** Types keys into the app's window, as the keyboard would. */
-export const pressKeys = (keys: string): void => {
+/**
+ * Lets a script ask which process is in front and which kind of window has the keyboard focus.
+ * The output of the tests is public, so it names no window titles.
+ */
+const FOCUS = `
+    Add-Type -Namespace AiHub -Name Focus -MemberDefinition '
+      [StructLayout(LayoutKind.Sequential)] public struct Info {
+        public int Size; public int Flags;
+        public System.IntPtr Active; public System.IntPtr Focus; public System.IntPtr Capture;
+        public System.IntPtr Menu; public System.IntPtr Move; public System.IntPtr Caret;
+        public int Left; public int Top; public int Right; public int Bottom;
+      }
+      [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
+      [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr window, out uint process);
+      [DllImport("user32.dll")] public static extern bool GetGUIThreadInfo(uint thread, ref Info info);
+      [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(System.IntPtr window, System.Text.StringBuilder name, int size);
+      static string Name(System.IntPtr window) {
+        if (window == System.IntPtr.Zero) return "none";
+        uint process;
+        GetWindowThreadProcessId(window, out process);
+        System.Text.StringBuilder type = new System.Text.StringBuilder(256);
+        GetClassName(window, type, 256);
+        string owner = "unknown";
+        try { owner = System.Diagnostics.Process.GetProcessById((int)process).ProcessName; } catch (System.Exception) { }
+        return owner + "/" + type;
+      }
+      public static string Describe() {
+        long time = System.DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        System.IntPtr front = GetForegroundWindow();
+        uint process;
+        Info info = new Info();
+        info.Size = Marshal.SizeOf(info);
+        bool known = GetGUIThreadInfo(GetWindowThreadProcessId(front, out process), ref info);
+        return time + " front " + Name(front) + ", focus " + (known ? Name(info.Focus) : "unknown");
+      }'`;
+
+/**
+ * Types keys into the app's window, as the keyboard would. Returns where the keyboard focus was
+ * directly before and some time after that, with the time of each look.
+ */
+export const pressKeys = (keys: string): string =>
   powershell(`
     Add-Type -AssemblyName System.Windows.Forms
+    ${FOCUS}
     $app = Get-Process ai-hub-demo | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
     if (-not (New-Object -ComObject WScript.Shell).AppActivate($app.Id)) { throw 'No window' }
     Start-Sleep -Milliseconds 400
+    $before = [AiHub.Focus]::Describe()
     [System.Windows.Forms.SendKeys]::SendWait('${keys}')
-    Start-Sleep -Milliseconds 400`);
-};
+    Start-Sleep -Milliseconds 400
+    "before: $before; after: $([AiHub.Focus]::Describe())"`);
 
 /** Saves what the screen shows, with the window in front. */
 export const screenPicture = (name: string): void => {
@@ -189,6 +230,24 @@ export const screenPicture = (name: string): void => {
     $drawing.CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
     $image.Save('${join(evidence, `${name}.png`)}')`);
 };
+
+/**
+ * Says where the keyboard focus is, and saves what the screen shows. Activates nothing, because
+ * that would hide why a key press did not reach the app. The picture is only in the encrypted
+ * evidence.
+ */
+export const describeFront = (name: string): string =>
+  powershell(`
+    ${FOCUS}
+    [AiHub.Focus]::Describe()
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $image = New-Object System.Drawing.Bitmap $area.Width, $area.Height
+    $drawing = [System.Drawing.Graphics]::FromImage($image)
+    $drawing.CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
+    $image.Save('${join(evidence, `${name}.png`)}')
+    # The text above counts, even without a picture.
+    exit 0`);
 
 export const windowTitle = (): string =>
   powershell(

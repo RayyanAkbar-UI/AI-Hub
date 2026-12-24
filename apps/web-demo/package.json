@@ -8,6 +8,7 @@
     "dev": "vite --host 127.0.0.1",
     "typecheck": "tsc -p tsconfig.json",
     "build": "vite build",
+    "build:server": "vite build --config vite.server.config.ts",
     "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
     "test:e2e": "playwright test"
   },
@@ -16,6 +17,7 @@
     "@ai-hub/contracts": "workspace:*",
     "@ai-hub/i18n": "workspace:*",
     "@ai-hub/mock-client": "workspace:*",
+    "@ai-hub/server-client": "workspace:*",
     "@ai-hub/ui": "workspace:*",
     "lucide-react": "1.92.0",
     "react": "19.3.1",

@@ -1,6 +1,6 @@
 # Architecture decisions
 
-Rayyan accepted ADR-001 to ADR-008 at gate G0 on 2026-12-23, including their documented limits. See the [G0 acceptance record](../reviews/G0-ACCEPTANCE.md). Rayyan accepted ADR-009, ADR-010 and ADR-011 on 2026-12-23, before the P1-R2, P1-00 and P1-04 merges, and ADR-012 and ADR-013 on 2026-12-24, before the P2-01 and P2-02 merges.
+Rayyan accepted ADR-001 to ADR-008 at gate G0 on 2026-12-23, including their documented limits. See the [G0 acceptance record](../reviews/G0-ACCEPTANCE.md). Rayyan accepted ADR-009, ADR-010 and ADR-011 on 2026-12-23, before the P1-R2, P1-00 and P1-04 merges, and ADR-012 and ADR-013 on 2026-12-24, before the P2-01 and P2-02 merges. ADR-014 is proposed, and Rayyan decides it with the merge of P2-03, step C.
 
 | Record | Decision | Status |
 | --- | --- | --- |
@@ -17,6 +17,7 @@ Rayyan accepted ADR-001 to ADR-008 at gate G0 on 2026-12-23, including their doc
 | [ADR-011](ADR-011-desktop-shell.md) | Windows app, installer, encrypted builds and two license additions | accepted |
 | [ADR-012](ADR-012-local-models.md) | Local models through Ollama, switched off | accepted |
 | [ADR-013](ADR-013-local-server.md) | Local server, sign-in, database and simulated ledger | accepted |
+| [ADR-014](ADR-014-server-page.md) | Page for the local server | proposed |
 
 [DEPENDENCY-INVENTORY.md](DEPENDENCY-INVENTORY.md) lists every npm package and its license. [RUST-DEPENDENCIES.md](../../apps/desktop/RUST-DEPENDENCIES.md) does the same for the Windows app.
 

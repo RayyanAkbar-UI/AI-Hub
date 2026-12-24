@@ -4,7 +4,15 @@ Accounts, invites and simulated credits on one computer. See [ADR-013](../../doc
 
 ## Page
 
-The server delivers the page that was built into `apps/api/dist/page`, at its own address such as http://127.0.0.1:8787. It reads the folder when it starts, so restart it after a build. Without the folder, there is only the API. The page may connect only to this server, must not contain a service worker, and is the only page that may use the API. The dev server of the web demo cannot.
+Build the page before you start the server, and start the server again after every build:
+
+```sh
+pnpm --filter @ai-hub/web-demo build:server
+```
+
+The server delivers the page that was built into `apps/api/dist/page`, at its own address such as http://127.0.0.1:8787. It reads the folder when it starts, so restart it after a build. Without the folder, there is only the API. The page may connect only to this server, must not contain a service worker, and is the only page that may use the API. The dev server of the web demo cannot. [ADR-014](../../docs/decisions/ADR-014-server-page.md) explains where its data lives and how two people stay apart.
+
+Open the address that the server shows and redeem an invite. The address of the account must end in `.test`. Conversations stay in the browser after signing out and are not encrypted, so give each person a browser profile of their own.
 
 ## Start
 

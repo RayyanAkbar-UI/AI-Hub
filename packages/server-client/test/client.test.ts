@@ -1,0 +1,416 @@
+import type { RunEvent, TaskRequest, Uuid } from '@ai-hub/contracts';
+import { createTranslator } from '@ai-hub/i18n';
+import { canRunPostgres } from '../../storage/test/cluster.ts';
+import { randomUUID } from 'node:crypto';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { createTestServer, type TestServer } from '../../../apps/api/test/support.ts';
+import type { ServerClient } from '../src/client.ts';
+import { createTroubledEngine } from './troubled-engine.ts';
+import {
+  begin,
+  collect,
+  createProfile,
+  newPerson,
+  task,
+  textIn,
+  type Profile,
+  type Tab,
+} from './support.ts';
+
+const agent = (prompt: string): TaskRequest =>
+  task(prompt, {
+    taskType: 'agent',
+    toolPolicy: { allowedCapabilities: ['computer'], requireApproval: true },
+  });
+
+describe.skipIf(!canRunPostgres)('the client of the local server', () => {
+  let server: TestServer;
+  const profiles: Profile[] = [];
+  const enter = async (
+    credits = 100,
+  ): Promise<{ profile: Profile; tab: Tab; client: ServerClient }> => {
+    const profile = createProfile(server);
+    profiles.push(profile);
+    const tab = await profile.openTab();
+    await tab.session.redeem(await newPerson(server, credits));
+    return { profile, tab, client: tab.client() };
+  };
+  const spent = async (
+    profile: Profile,
+  ): Promise<{ runs: number; settled: number; reserved: number }> => {
+    const data = await profile.network.json<{
+      runs: unknown[];
+      account: { credits: { settled: number; reserved: number } };
+    }>('GET', '/me/data');
+    const { settled, reserved } = data.account.credits;
+    return { runs: data.runs.length, settled, reserved };
+  };
+  const startsOf = ({ requests }: Profile): number =>
+    requests.filter(({ method, path }) => method === 'POST' && path === '/runs').length;
+  const openRuns = async (profile: Profile, client: ServerClient): Promise<number> => {
+    const stored = await profile.stores.get(client.account.epoch)?.read();
+    return (stored as { runs: unknown[] }).runs.length;
+  };
+  /** Waits for one event of a run that goes on. */
+  const until = async <K extends RunEvent['kind']>(
+    client: ServerClient,
+    runId: Uuid,
+    kind: K,
+  ): Promise<Extract<RunEvent, { kind: K }>> => {
+    for await (const event of client.subscribe(runId)) {
+      if (event.kind === kind) return event as Extract<RunEvent, { kind: K }>;
+    }
+    throw new Error(`The run ended without ${kind}`);
+  };
+
+  beforeAll(async () => {
+    server = await createTestServer({
+      engine: createTroubledEngine(5),
+    });
+  }, 60_000);
+  afterEach(async () => {
+    await Promise.all(profiles.splice(0).map((profile) => profile.close()));
+  });
+  afterAll(() => server.stop());
+
+  it('stores the question, the answer and the balance of the server', async () => {
+    const { profile, client } = await enter();
+    const request = task('Halo');
+    const job = await begin(client, request);
+    // The interface looks for the question as soon as the run has started.
+    const state = await client.loadState();
+    expect(job.epoch).toBe(state.epoch);
+    expect(state.epoch).not.toBe(client.account.epoch);
+    expect(state.messages.map(({ role }) => role)).toContain('user');
+    expect(job.conversationId).toBe(state.conversations[0]?.id);
+
+    const events = await collect(client, job.id);
+    expect(events.map(({ seq }) => seq)).toEqual(events.map((_event, index) => index + 1));
+    expect(events.at(-1)?.kind).toBe('run.completed');
+    const { messages } = await client.loadState();
+    expect(messages).toHaveLength(2);
+    expect(messages[1]).toMatchObject({
+      runId: job.id,
+      modelId: 'mock-model-a',
+      contentParts: [{ type: 'text', text: textIn(events) }],
+    });
+    expect(await client.creditsOf(job.id)).toEqual({ used: 5, released: 0, held: 0 });
+    expect((await client.loadState()).simulatedCreditBalance).toBe(95);
+    expect(await openRuns(profile, client)).toBe(0);
+  });
+
+  it('stores every answer of a council with its stage', async () => {
+    const { client } = await enter();
+    const { id } = await begin(client, task('Bandingkan', { taskType: 'council' }));
+    await collect(client, id);
+    const { messages } = await client.loadState();
+    expect(messages.slice(1).map(({ stage }) => stage)).toEqual(['draft', 'critique', 'synthesis']);
+    expect(await client.creditsOf(id)).toEqual({ used: 15, released: 0, held: 0 });
+  });
+
+  describe('starts a task once', () => {
+    it.each([
+      ['lost', 1],
+      ['unanswered', 1],
+      ['unanswered', 3],
+    ] as const)('if %s requests need %i more tries', async (trouble, times) => {
+      const { profile, client } = await enter();
+      profile.fail(/^POST \/runs$/, trouble, times);
+      const { id } = await begin(client, task('Halo'));
+      await collect(client, id);
+      expect(startsOf(profile)).toBe(times + 1);
+      expect(await spent(profile)).toEqual({ runs: 1, settled: 5, reserved: 0 });
+    });
+
+    it.each(['before', 'after'] as const)('if the database fails %s its commit', async (moment) => {
+      const { profile, client } = await enter();
+      const { epoch, draft } = await client.loadState();
+      const request = task('Halo');
+      const { estimateId } = await client.estimate({ request, epoch });
+      server.breakNextCommit('INSERT INTO reservations', moment);
+      const input = { request, estimateId, epoch, draftEditId: draft.editId };
+      const { id } = await client.startRun(input);
+      await collect(client, id);
+      expect(startsOf(profile)).toBe(2);
+      expect(await spent(profile)).toEqual({ runs: 1, settled: 5, reserved: 0 });
+      // The same call again, for example from an impatient click, returns the same run.
+      expect((await client.startRun(input)).id).toBe(id);
+      expect(startsOf(profile)).toBe(2);
+    });
+
+    it('if the person presses the button again after a lost start', async () => {
+      const { profile, client } = await enter();
+      profile.fail(/^POST \/runs$/, 'unanswered', 4);
+      await expect(begin(client, task('Halo'))).rejects.toMatchObject({
+        data: { code: 'SERVER_FAILED' },
+      });
+      // The question is still in the input, because nobody knows whether it was sent.
+      expect((await client.loadState()).messages).toEqual([]);
+      profile.repair();
+      const { id } = await begin(client, task('Halo'));
+      await collect(client, id);
+      expect(await spent(profile)).toEqual({ runs: 1, settled: 5, reserved: 0 });
+      expect((await client.loadState()).messages).toHaveLength(2);
+    });
+
+    it('but another task after a lost start is a task of its own', async () => {
+      const { profile, client } = await enter();
+      profile.fail(/^POST \/runs$/, 'unanswered', 4);
+      await expect(begin(client, task('Pertama'))).rejects.toThrow();
+      profile.repair();
+      const { id } = await begin(client, task('Kedua'));
+      await collect(client, id);
+      await expect.poll(async () => (await client.loadState()).messages.length).toBe(4);
+      expect(await spent(profile)).toEqual({ runs: 2, settled: 10, reserved: 0 });
+    });
+  });
+
+  describe('after a reload', () => {
+    const reload = async (profile: Profile, tab: Tab): Promise<Tab> => {
+      await profile.closeTab(tab);
+      profile.repair();
+      return profile.openTab();
+    };
+
+    it('continues to show a running task', async () => {
+      const { profile, tab, client } = await enter();
+      const { id } = await begin(client, agent('Isi formulir'));
+      await until(client, id, 'tool.approval_required');
+      const next = await reload(profile, tab);
+      const { run, hasLostStart } = await next.client().restore();
+      expect(hasLostStart).toBe(false);
+      expect(run).toMatchObject({ job: { id }, modelId: 'mock-model-a' });
+      const { payload } = await until(next.client(), id, 'tool.approval_required');
+      await next.client().decideApproval({
+        runId: id,
+        toolCallId: payload.toolCallId,
+        decision: 'approve',
+      });
+      await collect(next.client(), id);
+      const { messages } = await next.client().loadState();
+      expect(messages).toHaveLength(2);
+      expect(await openRuns(profile, client)).toBe(0);
+    });
+
+    it('stores an answer that was finished in the meantime', async () => {
+      const { profile, tab, client } = await enter();
+      profile.fail(/events$/, 'lost', 1_000);
+      const { id } = await begin(client, task('Halo'));
+      await expect.poll(async () => (await spent(profile)).settled).toBe(5);
+      const next = await reload(profile, tab);
+      await next.client().restore();
+      await collect(next.client(), id);
+      expect((await next.client().loadState()).messages).toHaveLength(2);
+    });
+
+    it('finds a run whose start was never answered', async () => {
+      const { profile, tab, client } = await enter();
+      profile.fail(/^POST \/runs$/, 'unanswered', 4);
+      await expect(begin(client, task('Halo'))).rejects.toThrow();
+      const next = await reload(profile, tab);
+      const { run, hasLostStart } = await next.client().restore();
+      expect(hasLostStart).toBe(false);
+      await collect(next.client(), run?.job.id ?? '');
+      expect((await next.client().loadState()).messages).toHaveLength(2);
+      expect(await spent(profile)).toEqual({ runs: 1, settled: 5, reserved: 0 });
+    });
+
+    it('starts nothing on its own if the server never got the task', async () => {
+      const { profile, tab, client } = await enter();
+      profile.fail(/^POST \/runs$/, 'lost', 4);
+      await expect(begin(client, task('Halo'))).rejects.toThrow();
+      const next = await reload(profile, tab);
+      expect(await next.client().restore()).toEqual({ run: null, hasLostStart: true });
+      expect(await spent(profile)).toEqual({ runs: 0, settled: 0, reserved: 0 });
+      expect(await openRuns(profile, client)).toBe(0);
+    });
+
+    it('leaves a run to the tab that follows it', async () => {
+      const { profile, client } = await enter();
+      const { id } = await begin(client, agent('Isi formulir'));
+      const second = await profile.openTab();
+      expect(await second.client().restore()).toEqual({ run: null, hasLostStart: false });
+      await client.cancel(id);
+      await collect(client, id);
+    });
+  });
+
+  it('continues a lost stream after its last event', async () => {
+    const { profile, client } = await enter();
+    profile.cutStreams(2, 0, 3);
+    const { id } = await begin(client, task('Halo'));
+    const events = await collect(client, id);
+    expect(events.map(({ seq }) => seq)).toEqual(events.map((_event, index) => index + 1));
+    const reads = profile.requests.filter(({ path }) => path.endsWith('/events'));
+    expect(reads.map(({ after }) => after)).toEqual(['0', '2', '2', '5']);
+    expect((await client.loadState()).messages[1]?.contentParts).toEqual([
+      { type: 'text', text: textIn(events) },
+    ]);
+    expect(await spent(profile)).toEqual({ runs: 1, settled: 5, reserved: 0 });
+  });
+
+  it('stops a task and tells what it cost', async () => {
+    const { profile, client } = await enter();
+    const { id } = await begin(client, task('hang'));
+    await until(client, id, 'text.delta');
+    profile.fail(/cancel$/, 'unanswered');
+    expect((await client.cancel(id)).status).toBe('cancelled');
+    expect((await collect(client, id)).at(-1)).toMatchObject({ kind: 'run.cancelled' });
+    expect((await client.loadState()).messages[1]).toMatchObject({ ending: 'stopped' });
+    expect(await client.creditsOf(id)).toEqual({ used: 0, released: 5, held: 0 });
+  });
+
+  it('shows credits that stay held after a failure', async () => {
+    const { client } = await enter();
+    const { id } = await begin(client, task('no-usage'));
+    expect((await collect(client, id)).at(-1)).toMatchObject({ kind: 'run.failed' });
+    expect(await client.creditsOf(id)).toEqual({ used: 0, released: 0, held: 5 });
+    expect(client.statement.get()?.balance).toMatchObject({ reserved: 5, available: 95 });
+  });
+
+  it('does not call credits held before the server has ended the run', async () => {
+    const { profile, client } = await enter();
+    const { id, conversationId } = await begin(client, task('hang'));
+    await until(client, id, 'text.delta');
+    // The page has ended the run, but the server does not know it yet.
+    profile.fail(/cancel$/, 'lost', 1_000);
+    const { epoch } = await client.loadState();
+    await client.deleteConversation({ id: conversationId ?? '', epoch });
+    expect((await collect(client, id)).at(-1)).toMatchObject({ kind: 'run.cancelled' });
+    expect(await client.creditsOf(id)).toBeNull();
+    profile.repair();
+    await expect.poll(() => client.creditsOf(id)).toEqual({ used: 0, released: 5, held: 0 });
+  });
+
+  it('does not take old numbers for the final credits', async () => {
+    const { profile, client } = await enter();
+    const { id } = await begin(client, task('Halo'));
+    await until(client, id, 'text.delta');
+    await client.refreshCredits();
+    expect(client.statement.get()?.balance.reserved).toBe(5);
+    profile.fail(/^GET \/credits/, 'lost', 1_000);
+    expect((await collect(client, id)).at(-1)).toMatchObject({ kind: 'run.completed' });
+    expect(await client.creditsOf(id)).toBeNull();
+    profile.repair();
+    expect(await client.creditsOf(id)).toEqual({ used: 5, released: 0, held: 0 });
+  });
+
+  it('denies an action once, also if the answer is lost', async () => {
+    const { profile, client } = await enter();
+    const { id } = await begin(client, agent('Isi formulir'));
+    const { payload } = await until(client, id, 'tool.approval_required');
+    profile.fail(/decision$/, 'unanswered');
+    const { toolCallId } = payload;
+    await client.decideApproval({ runId: id, toolCallId, decision: 'deny' });
+    const events = await collect(client, id);
+    expect(events.filter(({ kind }) => kind === 'tool.decided')).toMatchObject([
+      { payload: { outcome: 'denied' } },
+    ]);
+    expect((await client.loadState()).messages[1]?.contentParts).toContainEqual(
+      expect.objectContaining({ type: 'tool_call_result', outcome: 'denied' }),
+    );
+  });
+
+  it('stores that an approved action never happened', async () => {
+    const { client } = await enter();
+    const { id } = await begin(client, agent('stuck'));
+    const { payload } = await until(client, id, 'tool.approval_required');
+    const { toolCallId } = payload;
+    await client.decideApproval({ runId: id, toolCallId, decision: 'approve' });
+    await until(client, id, 'tool.decided');
+    await client.cancel(id);
+    expect((await client.loadState()).messages[1]?.contentParts).toContainEqual({
+      type: 'tool_call_result',
+      toolCallId,
+      outcome: 'denied',
+      summary: createTranslator('id')('server.actionMissed'),
+    });
+  });
+
+  it('shows the credits of a task whose question could not be stored', async () => {
+    const { profile, client } = await enter();
+    const { epoch, draft } = await client.loadState();
+    const request = task('hang');
+    const { estimateId } = await client.estimate({ request, epoch });
+    // The disk fills up between the start on the server and the question.
+    profile.onAnswer(/^POST \/runs$/, () => profile.brokenStores.add('update'));
+    await expect(
+      client.startRun({ request, estimateId, epoch, draftEditId: draft.editId }),
+    ).rejects.toMatchObject({ name: 'QuestionNotStoredError' });
+    // The task was stopped, because nobody could have seen its answer.
+    expect(await spent(profile)).toEqual({ runs: 1, settled: 0, reserved: 0 });
+    expect(client.statement.get()?.entries.map(({ type }) => type)).toEqual([
+      'release',
+      'reserve',
+      'grant',
+    ]);
+  });
+
+  it('stops the task of a conversation that is deleted', async () => {
+    const { profile, client } = await enter();
+    const { id, conversationId } = await begin(client, task('hang'));
+    await until(client, id, 'text.delta');
+    const { epoch } = await client.loadState();
+    await client.deleteConversation({ id: conversationId ?? '', epoch });
+    expect((await collect(client, id)).at(-1)).toMatchObject({
+      kind: 'run.cancelled',
+      payload: { reason: 'deleted' },
+    });
+    await expect.poll(() => spent(profile)).toEqual({ runs: 1, settled: 0, reserved: 0 });
+    expect((await client.loadState()).messages).toEqual([]);
+    await expect.poll(() => openRuns(profile, client)).toBe(0);
+  });
+
+  it('stops the task when the data of the browser is reset', async () => {
+    const { profile, client } = await enter();
+    const { id } = await begin(client, task('hang'));
+    await until(client, id, 'text.delta');
+    await client.resetState();
+    expect((await collect(client, id)).at(-1)).toMatchObject({ payload: { reason: 'reset' } });
+    await expect.poll(async () => (await spent(profile)).reserved).toBe(0);
+  });
+
+  it('shows a second tab the answer and the credits', async () => {
+    const { profile, client } = await enter();
+    const second = (await profile.openTab()).client();
+    await collect(client, (await begin(client, task('Halo'))).id);
+    await expect.poll(() => second.statement.get()?.balance.available).toBe(95);
+    await expect.poll(async () => (await second.loadState()).messages.length).toBe(2);
+    expect((await second.loadState()).simulatedCreditBalance).toBe(95);
+  });
+
+  it('gives too few credits and a pause their own errors', async () => {
+    const { client } = await enter(4);
+    const { epoch } = await client.loadState();
+    const estimate = await client.estimate({ request: task('Halo'), epoch });
+    expect(estimate.warnings).toContain('low_balance');
+    await expect(begin(client, task('Halo'))).rejects.toMatchObject({
+      data: { code: 'QUOTA_EXCEEDED' },
+    });
+    const { client: rich } = await enter();
+    await server.admin.json('POST', '/admin/beta/pause', { isPaused: true });
+    try {
+      await expect(begin(rich, task('Halo'))).rejects.toMatchObject({
+        data: { code: 'RUNS_PAUSED' },
+      });
+      await rich.refreshCredits();
+      expect(rich.statement.get()?.isPaused).toBe(true);
+    } finally {
+      await server.admin.json('POST', '/admin/beta/pause', { isPaused: false });
+    }
+  });
+
+  it('refuses real modes and foreign runs before it asks the server', async () => {
+    const { client } = await enter();
+    const { epoch } = await client.loadState();
+    const live = {
+      ...task('Halo'),
+      mode: 'live',
+      maxCharge: { kind: 'real', currency: 'IDR', amountMicroIdr: 1 },
+    } as TaskRequest;
+    await expect(client.estimate({ request: live, epoch })).rejects.toThrow();
+    await expect(client.getJob(randomUUID())).rejects.toMatchObject({
+      data: { code: 'INVALID_INPUT' },
+    });
+  });
+});
