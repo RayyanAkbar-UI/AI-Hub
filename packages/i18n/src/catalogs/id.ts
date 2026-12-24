@@ -293,8 +293,10 @@ export const id = {
 
   'error.title': 'Terjadi masalah',
   'error.invalidInput': 'Permintaan tidak valid. Periksa isian Anda, lalu coba lagi.',
+  'error.notSignedIn': 'Anda belum masuk atau sesi Anda telah berakhir. Masuk untuk melanjutkan.',
   'error.forbidden': 'Anda tidak memiliki izin untuk tindakan ini.',
   'error.modeDisabled': 'Mode ini tidak aktif.',
+  'error.runsPaused': 'Tugas baru sedang dijeda untuk semua orang. Coba lagi nanti.',
   'error.unavailable': 'Fitur ini belum tersedia.',
   'error.quotaExceeded': 'Kredit tidak mencukupi.',
   'error.estimateExpired': 'Estimasi sudah kedaluwarsa. Jalankan tugas lagi.',

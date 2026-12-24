@@ -293,8 +293,10 @@ export const en = {
 
   'error.title': 'Something went wrong',
   'error.invalidInput': 'The request is not valid. Check your input and try again.',
+  'error.notSignedIn': 'You are not signed in, or your session has ended. Sign in to continue.',
   'error.forbidden': 'You do not have permission to do this.',
   'error.modeDisabled': 'This mode is not enabled.',
+  'error.runsPaused': 'New tasks are paused for everyone. Try again later.',
   'error.unavailable': 'This feature is not available yet.',
   'error.quotaExceeded': 'Insufficient credits.',
   'error.estimateExpired': 'The estimate has expired. Run the task again.',

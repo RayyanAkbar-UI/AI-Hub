@@ -15,6 +15,20 @@ import { LanguagePreferenceSchema } from './locale.ts';
 import { ModelDescriptorSchema } from './models.ts';
 import { ChargeSchema } from './money.ts';
 import { CONTRACT_VERSION, RunModeSchema } from './primitives.ts';
+import {
+  AccountExportSchema,
+  AccountSchema,
+  BetaSpendSchema,
+  CreatedInviteSchema,
+  CreateEstimateRequestSchema,
+  CreateInviteRequestSchema,
+  CreateRunRequestSchema,
+  CreditStatementSchema,
+  ModelListSchema,
+  PauseRequestSchema,
+  RedeemInviteRequestSchema,
+  SignInRequestSchema,
+} from './server.ts';
 import { LocalStateSchema } from './state.ts';
 import { EstimateSchema, TaskRequestSchema, UsageSchema } from './tasks.ts';
 
@@ -38,6 +52,18 @@ const schemas = {
   RunEvent: RunEventSchema,
   Error: ErrorSchema,
   LocalState: LocalStateSchema,
+  ModelList: ModelListSchema,
+  RedeemInviteRequest: RedeemInviteRequestSchema,
+  SignInRequest: SignInRequestSchema,
+  Account: AccountSchema,
+  CreditStatement: CreditStatementSchema,
+  CreateEstimateRequest: CreateEstimateRequestSchema,
+  CreateRunRequest: CreateRunRequestSchema,
+  AccountExport: AccountExportSchema,
+  CreateInviteRequest: CreateInviteRequestSchema,
+  CreatedInvite: CreatedInviteSchema,
+  PauseRequest: PauseRequestSchema,
+  BetaSpend: BetaSpendSchema,
 };
 
 /**
@@ -62,6 +88,7 @@ const crossFieldRules = {
   ],
   Usage: ['toolCharge, when present, has the same kind as totalCharge'],
   Job: ['finishedAt is set exactly when status is completed, failed or cancelled'],
+  CreditStatement: ['balance.available is granted minus reserved minus settled'],
 } satisfies Partial<Record<keyof typeof schemas, readonly string[]>>;
 
 const toJson = (io: 'input' | 'output'): Record<string, unknown> =>

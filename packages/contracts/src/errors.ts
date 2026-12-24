@@ -3,8 +3,13 @@ import { UuidSchema } from './primitives.ts';
 
 export const ErrorCodeSchema = z.enum([
   'INVALID_INPUT',
+  /** Nobody is signed in, or the session has ended. */
+  'NOT_SIGNED_IN',
+  /** Signed in, but without the right to do this. */
   'FORBIDDEN',
   'MODE_DISABLED',
+  /** An administrator has paused new runs for everyone. */
+  'RUNS_PAUSED',
   'CAPABILITY_UNAVAILABLE',
   'QUOTA_EXCEEDED',
   'ESTIMATE_EXPIRED',

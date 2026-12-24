@@ -25,6 +25,7 @@ After an approved change, raise `CONTRACT_VERSION`, run `pnpm contracts:write` a
 | 2.0.0 | Safe state for several tabs, frozen in `contracts.v2.json`. [ADR-009](ADR-009-tab-safe-state.md) lists the changes. `contracts.v1.json` stays as it was accepted. |
 | 2.1.0 | Additions for the demo journeys. [ADR-010](ADR-010-demo-journeys.md) lists them. |
 | 2.2.0 | Two error codes for P2-01, see below. No field changed. |
+| 2.3.0 | Bodies of the local server's `/api/v1` and two error codes for P2-02, see below. No existing field changed. |
 
 ### Error codes of 2.2.0
 
@@ -36,6 +37,32 @@ After an approved change, raise `CONTRACT_VERSION`, run `pnpm contracts:write` a
 `CAPABILITY_UNAVAILABLE` now always means that a model or function does not exist or is switched off, and `VALIDATION_FAILED` that stored data cannot be read. `retryable` is true for both new codes. It only allows the interface to offer another try. Nothing repeats a call on its own.
 
 Events and jobs carry error codes, but they are not stored in the browser. The stored data and the database version therefore stay as they are, and an older tab can read them.
+
+### Local server and error codes of 2.3.0
+
+`packages/contracts/src/server.ts` has the request and response bodies. Estimates, jobs, run events and errors keep the schemas they already have. ADR-013 decides how the server works.
+
+| Route | Request | Response |
+| --- | --- | --- |
+| `GET /models` | | `ModelList` |
+| `POST /auth/invite/redeem` | `RedeemInviteRequest` | `Account` |
+| `POST /auth/sign-in` | `SignInRequest` | `Account` |
+| `GET /me` | | `Account` |
+| `GET /me/data` | | `AccountExport` |
+| `GET /credits` | | `CreditStatement` |
+| `POST /estimates` | `CreateEstimateRequest` | `Estimate` |
+| `POST /runs` | `CreateRunRequest` | `Job` |
+| `POST /admin/beta/invites` | `CreateInviteRequest` | `CreatedInvite` |
+| `POST /admin/beta/pause`, `GET /admin/beta/spend` | `PauseRequest` | `BetaSpend` |
+
+- An account has an epoch, and estimates and runs carry the epoch that the client knows. Deleting the data of the account replaces it. A request with another epoch gets `STATE_RESET`, as in the browser.
+- Every amount is in simulated credits. Real money has no field here.
+- `ModelList.sources` says why a source has no models, for example because Ollama is not installed.
+
+| Code | HTTP | Meaning | `retryable` |
+| --- | --- | --- | --- |
+| `NOT_SIGNED_IN` | 401 | Nobody is signed in, or the session has ended. `FORBIDDEN` now only means that a signed-in person lacks the right. | false |
+| `RUNS_PAUSED` | 503 | An administrator has paused new runs for everyone. `MODE_DISABLED` still means that a mode is switched off. | true |
 
 ## Changes to the draft in docs/04
 
