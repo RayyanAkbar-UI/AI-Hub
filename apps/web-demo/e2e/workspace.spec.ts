@@ -18,6 +18,62 @@ const railLink = (page: Page, name: string) =>
   page.getByRole('navigation').getByRole('link', { name, exact: true });
 
 test.describe('introduction', () => {
+  test('has the only language choice from the first moment', async ({ page }) => {
+    // The stored state arrives when the test says so.
+    await page.addInitScript(() => {
+      const original = Object.getOwnPropertyDescriptor(IDBFactory.prototype, 'open')?.value as (
+        name: string,
+        version?: number,
+      ) => IDBOpenDBRequest;
+      const { promise, resolve } = Promise.withResolvers<undefined>();
+      Object.assign(globalThis, { goOn: resolve });
+      Object.assign(IDBFactory.prototype, {
+        open(this: IDBFactory, name: string, version?: number) {
+          const late: Partial<Record<'onupgradeneeded' | 'onsuccess', (event: Event) => void>> = {};
+          const shell = Object.assign(late, { result: undefined, transaction: undefined });
+          void promise.then(() => {
+            const request = original.call(this, name, version);
+            for (const kind of ['onupgradeneeded', 'onsuccess'] as const) {
+              request[kind] = (event: Event) => {
+                Object.assign(shell, { result: request.result, transaction: request.transaction });
+                late[kind]?.(event);
+              };
+            }
+          });
+          return shell;
+        },
+      });
+    });
+    await page.goto('/');
+    const choices = page.getByRole('radio', { name: 'English' });
+    await expect(page.locator('.app-header')).toBeVisible();
+    // Here it would vanish as soon as the introduction appears, together with the focus.
+    await expect(choices).toHaveCount(0);
+    await page.evaluate(() => (Reflect.get(globalThis, 'goOn') as () => void)());
+    await expect(
+      page.locator('.introduction').getByRole('radio', { name: 'English' }),
+    ).toBeVisible();
+    await expect(choices).toHaveCount(1);
+  });
+
+  test('leaves the language choice in the bar if the state cannot be read', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.assign(IDBFactory.prototype, {
+        open: () => {
+          throw new DOMException('Broken for this test', 'SecurityError');
+        },
+      });
+    });
+    await page.goto('/');
+    const choice = page.locator('.app-header').getByRole('radio', { name: 'English' });
+    await expect(choice).toBeVisible();
+    // Also after the message about it is gone.
+    await page.goto('/#settings');
+    await page.goto('/#chat');
+    await choice.check();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  });
+
   test('explains the demo in three steps and prepares a sample task', async ({ page }) => {
     await page.goto('/');
     const card = page.locator('.introduction');
