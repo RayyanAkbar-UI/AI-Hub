@@ -33,11 +33,9 @@ export type SignedOutReason =
   /** The person deleted the data in this browser, whatever became of the account. */
   | 'local_deleted';
 
-const DeletionSchema = z.strictObject({
+const DeletionSchema = z.object({
   /** The one of the account. */
   epoch: z.uuid(),
-  /** The one of the browser, which names the settings outside the database. Null if unknown. */
-  stateEpoch: z.uuid().nullable(),
   at: z.iso.datetime(),
   /** Only the answer of the server to this deletion makes it true. */
   isConfirmed: z.boolean(),
@@ -98,16 +96,30 @@ export interface SessionOptions {
   readonly fetch: typeof fetch;
   readonly base?: string;
   readonly locks: Pick<LockManager, 'request'>;
-  /** Each account has data of its own in this browser, named after its epoch. */
-  readonly openStore: (epoch: Uuid) => { readonly store: StateStore; readonly tabs?: TabSignal };
-  /** Deletes all data of this account in the browser. Fails if anything of it may be left. */
-  readonly deleteStore: (epoch: Uuid, stateEpoch: Uuid | null) => Promise<void>;
+  /**
+   * Each account has data of its own in this browser, named after its epoch. Only this call may
+   * create it. It is made while the server says that the account exists and nobody can delete it.
+   * `onMissing`: the data was there and is gone.
+   */
+  readonly openStore: (
+    epoch: Uuid,
+    onMissing: () => void,
+  ) => Promise<{ readonly store: StateStore; readonly tabs?: TabSignal }>;
+  /**
+   * Deletes all data of this account in the browser. Called only while no tab shows the account.
+   * Fails if anything of it may be left.
+   */
+  readonly deleteStore: (epoch: Uuid) => Promise<void>;
   /** Tells the other tabs that the session or the credits have changed. */
   readonly tabs?: TabSignal | undefined;
   /** For notes about deletions. Never for a password, an invite or a session. */
   readonly storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> & {
     readonly keys: () => readonly string[];
+    /** Calls back when another tab has changed something. */
+    readonly subscribe?: (listener: () => void) => () => void;
   };
+  /** How long a deletion waits for the other tabs to close the account. */
+  readonly leaveLimitMs?: number;
   readonly wait?: Wait;
   readonly now?: () => Date;
   readonly newId?: () => Uuid;
@@ -125,6 +137,12 @@ const parseJson = (text: string | null): unknown => {
 };
 
 const LOCK = 'ai-hub-server-session';
+/**
+ * Every tab holds the one of the account that it shows, shared, until it can store nothing more.
+ * A deletion needs it alone. Tabs take it only while they hold `LOCK`.
+ */
+const ACCOUNT_LOCK = 'ai-hub-server-account-';
+const LEAVE_LIMIT_MS = 5_000;
 const ATTEMPTS = 3;
 
 /**
@@ -255,9 +273,13 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
     if (JSON.stringify(next) !== JSON.stringify(pending.get())) pending.set(next);
   };
 
-  const deleteLocal = async ({ epoch, stateEpoch }: PendingDeletion): Promise<boolean> => {
+  /** Only with the lock. False if anything may be left, or if a tab still shows the account. */
+  const deleteLocal = async ({ epoch }: PendingDeletion): Promise<boolean> => {
+    const signal = AbortSignal.timeout(options.leaveLimitMs ?? LEAVE_LIMIT_MS);
     try {
-      await options.deleteStore(epoch, stateEpoch);
+      await locks.request(ACCOUNT_LOCK + epoch, { mode: 'exclusive', signal }, () =>
+        options.deleteStore(epoch),
+      );
       forgetDeletion(epoch);
       return true;
     } catch {
@@ -270,6 +292,47 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
     return current.status === 'signed_in' ? current.client : undefined;
   };
 
+  /** Holds the lock of the account until the returned function is called. */
+  const holdAccount = (epoch: Uuid): Promise<() => void> =>
+    new Promise((resolve, reject) => {
+      locks
+        .request(ACCOUNT_LOCK + epoch, { mode: 'shared' }, () => {
+          const { promise, resolve: release } = Promise.withResolvers<undefined>();
+          resolve(() => release(undefined));
+          return promise;
+        })
+        .catch(reject);
+    });
+
+  let releaseAccount: (() => void) | undefined;
+  /** The account that was last on the screen, until `apply` has said what became of it. */
+  let left: Uuid | undefined;
+  /** The data of this client is gone, for example because somebody cleared it by hand. */
+  let emptied: ServerClient | undefined;
+  let leaving: Promise<void> = Promise.resolve();
+  /** Takes the workspace off the screen. Once it resolves, this tab stores nothing any more. */
+  const leave = (): Promise<void> => {
+    const client = clientOf();
+    if (client) {
+      const release = releaseAccount;
+      left = client.account.epoch;
+      view.set({ status: 'loading' });
+      leaving = client.close().finally(release);
+    }
+    return leaving;
+  };
+  /**
+   * Without `LOCK`, because the tab that deletes the account holds it and waits for this one.
+   * `check` then finds out what to show.
+   */
+  const leaveIfDeleted = (): void => {
+    const epoch = clientOf()?.account.epoch;
+    if (readNotes().some((note) => note.epoch === epoch && note.isConfirmed)) {
+      void leave();
+      void check();
+    }
+  };
+
   /**
    * Only with the lock. Shows the workspace of this account, or the entrance. Finishes deletions
    * that the server has confirmed. All others wait for the person: an account that is no longer
@@ -279,28 +342,42 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
     if (isClosed()) return;
     const { status } = view.get();
     const client = clientOf();
-    const isSame = account ? client?.account.epoch === account.epoch : status === 'signed_out';
+    const isSame = account
+      ? client !== undefined && client !== emptied && client.account.epoch === account.epoch
+      : status === 'signed_out';
     if (isSame) {
       publishPending(account);
       return;
     }
     // Off the screen first. Then nothing of the first person can be stored any more.
-    if (client) view.set({ status: 'loading' });
-    await client?.close();
+    await leave();
+    const previous = left;
+    left = undefined;
     const deletions = readDeletions();
     const confirmed = deletions.filter(({ isConfirmed }) => isConfirmed);
     await Promise.all(confirmed.map(deleteLocal));
     publishPending(account);
     if (account) {
-      view.set({ status: 'signed_in', account, client: openClient(account) });
+      const release = await holdAccount(account.epoch);
+      const next = await openClient(account).catch((error: unknown) => {
+        release();
+        throw error;
+      });
+      if (isClosed()) {
+        await next.close();
+        release();
+        return;
+      }
+      releaseAccount = release;
+      view.set({ status: 'signed_in', account, client: next });
       return;
     }
-    const own = deletions.find(({ epoch }) => epoch === client?.account.epoch);
+    const own = deletions.find(({ epoch }) => epoch === previous);
     view.set({
       status: 'signed_out',
       reason: ((): SignedOutReason | null => {
         if (own) return own.isConfirmed ? 'deleted' : 'deletion_unconfirmed';
-        if (client) return reason;
+        if (previous) return reason;
         // The page was closed between the two parts of a deletion.
         return confirmed.length > 0 ? 'deleted' : null;
       })(),
@@ -326,11 +403,16 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
     return checking;
   };
 
-  const openClient = (account: Account): ServerClient =>
-    createServerClient({
+  const openClient = async (account: Account): Promise<ServerClient> => {
+    const data = await options.openStore(account.epoch, () => {
+      emptied = client;
+      // Not awaited, because the caller is in the queue that `leave` waits for.
+      void check();
+    });
+    const client = createServerClient({
       http,
       account,
-      ...options.openStore(account.epoch),
+      ...data,
       locks,
       withAccount: (work) => withAccount(account, 'shared', work),
       checkAccount: async () => {
@@ -341,6 +423,8 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
       ...(options.newId && { newId: options.newId }),
       wait,
     });
+    return client;
+  };
 
   /** Runs `work` only if the browser is still signed in to this account, and stays so. */
   const withAccount = async <T>(
@@ -379,7 +463,10 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
     tabs?.post();
   };
 
+  // The note can arrive after the signal, so both are watched.
+  const unsubscribeStorage = storage.subscribe?.(leaveIfDeleted);
   const unsubscribe = tabs?.subscribe(() => {
+    leaveIfDeleted();
     void check();
     void clientOf()?.refreshCredits();
   });
@@ -439,13 +526,9 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
     deleteAccount: async () => {
       const client = requireClient();
       const { epoch } = client.account;
-      const stateEpoch = await client.loadState().then(
-        (state) => state.epoch,
-        () => null,
-      );
       await withAccount(client.account, 'exclusive', async () => {
         const at = (options.now?.() ?? new Date()).toISOString();
-        const note = { epoch, stateEpoch, at, isConfirmed: false };
+        const note = { epoch, at, isConfirmed: false };
         if (!noteDeletion(note)) {
           throw new DeletionNotNotedError('The browser did not store the note about a deletion');
         }
@@ -480,6 +563,8 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
           await apply(account, 'ended');
           return;
         }
+        // A tab that has not noticed the end yet closes the account.
+        if (deletion) tabs?.post();
         if (deletion && !(await deleteLocal(deletion))) {
           throw refusal('SERVER_FAILED', 'The browser did not delete the data');
         }
@@ -496,7 +581,10 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
     close: async () => {
       closing.abort();
       unsubscribe?.();
+      unsubscribeStorage?.();
       await clientOf()?.close();
+      await leaving;
+      releaseAccount?.();
     },
   };
 };

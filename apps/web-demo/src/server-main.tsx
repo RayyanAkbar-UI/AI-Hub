@@ -58,6 +58,10 @@ const createSession = () =>
       setItem: (key, value) => localStorage.setItem(key, value),
       removeItem: (key) => localStorage.removeItem(key),
       keys: () => Object.keys(localStorage),
+      subscribe: (listener) => {
+        addEventListener('storage', listener);
+        return () => removeEventListener('storage', listener);
+      },
     },
   });
 type Session = ReturnType<typeof createSession>;
@@ -176,7 +180,9 @@ const AccountWorkspace = ({
     let ignore = false;
     const open = (state: LocalState | undefined): void => {
       // Without the state, the app reports the problem in the language of the entrance.
-      if (!ignore) setStores(state ? gate.openAccount(state) : gate.stores);
+      if (ignore) return;
+      const { account, isOpen } = client;
+      setStores(gate.openAccount({ epoch: account.epoch, isOpen }, state));
     };
     void Promise.race([
       client.loadState().catch(() => undefined),
@@ -188,7 +194,7 @@ const AccountWorkspace = ({
   }, [client]);
   useEffect(
     () => () => {
-      if (stores && stores !== gate.stores) gate.carry(stores);
+      if (stores) gate.carry(stores);
     },
     [stores],
   );

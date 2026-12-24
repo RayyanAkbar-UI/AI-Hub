@@ -16,7 +16,7 @@ import {
   downloads,
   evidence,
   install,
-  pressKeys,
+  pressWithCtrl,
   program,
   runningCount,
   screenPicture,
@@ -26,6 +26,7 @@ import {
   uninstall,
   until,
   windowTitle,
+  type ZoomKey,
 } from './windows.ts';
 
 const id = createTranslator('id');
@@ -105,16 +106,18 @@ const takeKeys = (page: Page) =>
   });
 const pixelRatio = (page: Page) => page.evaluate(() => devicePixelRatio);
 
-/** Presses the keys once. If that has no effect, it says where the keys went, and fails. */
-const zoomWithKeys = async (page: Page, keys: string, expected: number) => {
+/** Presses Ctrl and this key once. If that has no effect, it says where the keys went, and fails. */
+const zoomWithKeys = async (page: Page, key: ZoomKey, expected: number) => {
   await takeKeys(page);
-  const focus = pressKeys(keys);
+  const focus = pressWithCtrl(key);
   try {
-    await expect.poll(() => pixelRatio(page), `zoom after ${keys}`).toBeCloseTo(expected, 2);
+    await expect
+      .poll(() => pixelRatio(page), `zoom after Ctrl and ${key}`)
+      .toBeCloseTo(expected, 2);
   } catch (error) {
     // The page is asked first, before a new process could change which window is in front.
     try {
-      console.log(`${keys} had no effect. ${focus}; ${await takeKeys(page)}`);
+      console.log(`Ctrl and ${key} had no effect. ${focus}; ${await takeKeys(page)}`);
       console.log(describeFront('zoom-key-lost'));
     } catch (problem) {
       // Without the text of the error, which would repeat the whole command.
@@ -380,9 +383,9 @@ test('fits the window at 200% zoom in both languages', async () => {
   const before = await size();
   await recordKeys(page);
   for (const zoom of [1.1, 1.25, 1.5, 1.75, 2]) {
-    const seen = await zoomWithKeys(page, '^{ADD}', before.ratio * zoom);
+    const seen = await zoomWithKeys(page, '+', before.ratio * zoom);
     // For comparison with a key that has no effect.
-    if (zoom === 1.1) console.log(`^{ADD} worked. ${seen}`);
+    if (zoom === 1.1) console.log(`Ctrl and + worked. ${seen}`);
   }
   const zoomed = await size();
   expect(Math.abs(zoomed.width - before.width / 2)).toBeLessThan(12);
@@ -416,7 +419,7 @@ test('fits the window at 200% zoom in both languages', async () => {
     screenPicture(`zoom-200-${language}`);
     expect(await size(), 'zoom after the picture').toEqual(zoomed);
   }
-  await zoomWithKeys(page, '^0', before.ratio);
+  await zoomWithKeys(page, '0', before.ratio);
   await close(app);
 });
 

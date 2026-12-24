@@ -2,6 +2,7 @@ import { AiHubError, LocalStateSchema, type LocalState } from '@ai-hub/contracts
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it, vi } from 'vitest';
 import { createIndexedDbStateStore, createMockClient, NewerDatabaseError } from '../src/index.ts';
+import { MissingDatabaseError } from '../src/local-state.ts';
 
 const NAME = 'ai-hub-demo';
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -139,5 +140,25 @@ describe('a newer version of the app', () => {
       expect((error as AiHubError).data.code).toBe('APP_OUTDATED');
     }
     expect(await get(newer)).toEqual({ schemaVersion: 3 });
+  });
+});
+
+describe('a store that may not create its database', () => {
+  it('fails without one and leaves none behind', async () => {
+    const factory = new IDBFactory();
+    const store = createIndexedDbStateStore(factory, { canCreate: false });
+    await expect(store.read()).rejects.toBeInstanceOf(MissingDatabaseError);
+    const change = vi.fn(() => 'new');
+    await expect(store.update(change)).rejects.toBeInstanceOf(MissingDatabaseError);
+    expect(change).not.toHaveBeenCalled();
+    expect(await factory.databases()).toEqual([]);
+  });
+
+  it('uses one that another store has created', async () => {
+    const factory = new IDBFactory();
+    await createIndexedDbStateStore(factory).read();
+    const store = createIndexedDbStateStore(factory, { canCreate: false });
+    await store.update(() => 'new');
+    expect(await store.read()).toBe('new');
   });
 });
