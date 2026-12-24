@@ -1,0 +1,90 @@
+# ADR-014 — Page for the local server
+
+Date: 2026-12-24
+Status: proposed. Rayyan decides with the merge of P2-03, step C.
+Owner: UX (P2-03, step C), reviewed by the Coordinator and QA
+
+## Problem
+
+The local server (ADR-013) had no page of its own. A person needs one to redeem an invite, sign in, run a simulated task and see their credits. The web demo and the Windows app must stay as they are: offline, without an account and without any connection. Two people may use the page in the same browser, one after the other, and neither may see what the other wrote.
+
+## Decision
+
+### One server delivers page and API
+
+- The page is a second build of `apps/web-demo`, stored in `apps/api/dist/page`. The local server delivers it from 127.0.0.1, so page and API have one origin.
+- The policy of the page is `connect-src 'self'`. It is in the file and in the headers of the server. No setting can point the page at another address.
+- There is no service worker, so an old page cannot stay in front of a new server.
+- Both builds use the same interface, which knows only the `AiHubClient` contract. The new package `packages/server-client` implements it over HTTP. Only the entry file of the new build may import that package, and lint enforces it. It needs no new package from npm.
+
+### Where data lives
+
+| Place | Data |
+| --- | --- |
+| Server | Account, consent, runs, events with the simulated answers, estimates, credits |
+| Browser, in IndexedDB | Conversations with questions and answers, projects, notes, and the list of runs that are not finished |
+| Browser, in `localStorage` | Language, theme, whether the introduction was seen, and a note while a deletion is not finished. The note holds the epoch of the account and whether the server confirmed the deletion. |
+| `HttpOnly` cookie | The session. No script can read it. |
+
+- The server does not store questions, as ADR-013 says.
+- Passwords, invites and the session never go into browser storage, the address or a log. A browser test searches for them.
+- Credits come from the server only. The balance field in the stored state is not shown, counted or exported.
+
+### Which epoch a request carries
+
+There are two epochs, and they answer different questions.
+
+| Epoch | Belongs to | Checked by | Protects against |
+| --- | --- | --- | --- |
+| Browser | One stored state in one browser. A reset gives a new one. | Every write, in the same transaction (ADR-009) | A tab that brings deleted conversations back |
+| Account | One account on the server | The server, for every estimate and start | A page of one person that starts a task for the next one |
+
+The interface knows only the epoch of the browser. The client compares it, sends the epoch of the account to the server, and translates the answer back. A reset in the browser therefore does not touch the account. It ends the runs of the old state and asks the server to stop them.
+
+### How two people stay apart
+
+- Each account has a database and a tab signal of its own in the browser, named after the epoch of the account. No code path reads one and shows it under another account.
+- The page asks the server who is signed in, and does not remember it. A lock in the browser makes tabs take turns: signing in, signing out, redeeming and deleting wait until no other tab is between the question who is signed in and the use of its answer.
+- When the session ends or changes, the workspace leaves the screen first. Then its client closes, and from then on it stores nothing. Other tabs follow through a signal.
+- The language and the theme on the screen carry over to the entrance. Nothing else does.
+
+### Starting and following a run
+
+- The page stores the intended run before it sends the start. A start without an answer is repeated with the same `clientRequestId`, so the server charges it once.
+- The question is stored after the server has accepted the run. If that fails, the page asks the server to stop the run and says that credits may have been used.
+- One tab follows a run. It asks for the events after the last one it has, for as long as it takes. If the tab closes, the next one that opens continues.
+- After a reload, a start whose answer is unknown is looked up. The page repeats it with an estimate ID that does not exist. The server looks for the request ID first, so it returns the run if there is one and otherwise refuses. This never starts a task late. If there is no run, the page says that the task did not reach the server.
+- If the conversation was deleted in the meantime, the page stops the run.
+
+### Export and deletion
+
+- The export is one file with the data of the server and that of this browser.
+- A deletion is noted first, then done on the server, then in the browser. If the page closes in between, it continues at the next visit. If the browser does not delete, the page says so and offers to try again. If the server refuses, both sides stay as they are.
+- The page names what the server keeps, as listed in ADR-013.
+
+## Tests
+
+- `packages/server-client/test` runs the client against the real server and a temporary PostgreSQL, with lost answers, lost connections, several tabs and several people.
+- `apps/web-demo/e2e-server` runs the built page in Chromium against the same server, in both languages. It also checks the built files and the policy.
+- The browser tests of the demo stay unchanged.
+
+## Rejected
+
+| Alternative | Reason |
+| --- | --- |
+| A page from another port or address | It needs a wider policy, permission for another origin on the server, and a cookie that is sent across sites |
+| Conversations on the server | ADR-013 keeps questions out of the database, and the demo already stores them safely for several tabs |
+| Deleting the conversations at every sign-out | They exist nowhere else, so the person would lose them |
+| One database for all accounts, with an owner on each record | One forgotten filter would show the data of somebody else |
+| One epoch for both | A reset in the browser would need a new account, or the server could not tell two people apart |
+
+## Limits
+
+- Conversations stay in the browser after signing out, and they are not encrypted. Somebody who uses the same profile of the browser can read them with its developer tools. The page says so. Each person should have a profile of their own.
+- Conversations do not move to another browser. Deleting the account does not reach data in other browsers, and the page says so.
+- Credits of a run with unknown usage stay held. The page shows and explains them but cannot release them, because the server has no route for that yet (ADR-013).
+- The list of credit entries ends after the newest 100. The totals always cover everything.
+- A run may start on the server although its question could not be stored in the browser. The page then stops it, but answers that were complete by then are charged.
+- If a page closes exactly while its start is on the way, a look-up that is faster than the start finds nothing. The run would then finish without a visible answer. Its credits still show in the list.
+- Invites and the pause of the beta have no screen. An administrator uses the API.
+- The page works only while the server runs. Only simulated models exist, and it must not be hosted.
