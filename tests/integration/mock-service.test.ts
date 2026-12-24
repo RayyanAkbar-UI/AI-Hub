@@ -165,3 +165,46 @@ describe('language switch', () => {
     expect(again.id).toBe(first.id);
   });
 });
+
+describe('output limit of a model (QA-09)', () => {
+  const codeOf = (attempt: Promise<unknown>): Promise<string> =>
+    attempt.then(
+      () => 'no error',
+      (error: unknown) => (error instanceof AiHubError ? error.data.code : 'other error'),
+    );
+
+  it('is accepted itself, and anything above it is refused, for every model', async () => {
+    const client = createClient();
+    const { epoch } = await client.loadState();
+    const models = await client.listModels();
+    expect(models).toHaveLength(2);
+    for (const { id: modelId, maxOutputTokens: limit } of models) {
+      for (const [maxOutputTokens, expected] of [
+        [limit, 'no error'],
+        [limit + 1, 'INVALID_INPUT'],
+        [limit + 1_000_000, 'INVALID_INPUT'],
+      ] as const) {
+        const request = makeRequest({ modelId, maxOutputTokens });
+        expect(await codeOf(client.estimate({ request, epoch }))).toBe(expected);
+      }
+    }
+  });
+
+  it('cannot be raised between the estimate and the start', async () => {
+    const client = createClient();
+    const { epoch } = await client.loadState();
+    for (const { id: modelId, maxOutputTokens } of await client.listModels()) {
+      const request = makeRequest({ modelId, maxOutputTokens });
+      const { estimateId } = await client.estimate({ request, epoch });
+      const raised = { ...request, maxOutputTokens: maxOutputTokens + 1 };
+      const start = client.startRun({
+        request: raised,
+        estimateId,
+        epoch,
+        draftEditId: crypto.randomUUID(),
+      });
+      expect(await codeOf(start)).toBe('INVALID_INPUT');
+    }
+    expect((await client.loadState()).messages).toEqual([]);
+  });
+});
