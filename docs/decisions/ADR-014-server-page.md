@@ -1,7 +1,7 @@
 # ADR-014 — Page for the local server
 
 Date: 2026-12-24
-Status: proposed. Rayyan decides with the merge of P2-03, step C.
+Status: accepted by Rayyan on 2026-12-24, with the merge of P2-03, step C (PR 26)
 Owner: UX (P2-03, step C), reviewed by the Coordinator and QA
 
 ## Problem
