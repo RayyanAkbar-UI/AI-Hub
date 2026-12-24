@@ -1,28 +1,13 @@
 import type { Dialog, Page } from '@playwright/test';
-import { chooseLanguage, expect, storedDraft, test, text } from './fixtures.ts';
-
-/** Keeps the database busy, so that every write waits until the returned function runs. */
-const holdStorage = async (page: Page): Promise<() => Promise<void>> => {
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        const open = indexedDB.open('ai-hub-demo');
-        open.onsuccess = () => {
-          const store = open.result.transaction('state', 'readwrite').objectStore('state');
-          Object.assign(globalThis, { isHeld: true });
-          const next = () => {
-            if (Reflect.get(globalThis, 'isHeld')) store.get('current').onsuccess = next;
-            else open.result.close();
-          };
-          store.get('current').onsuccess = () => {
-            resolve();
-            next();
-          };
-        };
-      }),
-  );
-  return () => page.evaluate(() => void Object.assign(globalThis, { isHeld: false }));
-};
+import {
+  chooseLanguage,
+  expect,
+  holdStorage,
+  runTask,
+  storedDraft,
+  test,
+  text,
+} from './fixtures.ts';
 
 const startReload = (page: Page) => page.evaluate(() => setTimeout(() => location.reload(), 0));
 const mark = (page: Page) => page.locator('html[data-unsaved]');
@@ -123,5 +108,74 @@ for (const locale of ['id', 'en'] as const) {
     await page.keyboard.type(' and found');
     await expect(mark(page)).toHaveCount(0);
     expect(await storedDraft(page)).toBe('Lost and found');
+  });
+
+  const words =
+    locale === 'id'
+      ? { open: 'Hapus data demo', confirm: 'Hapus data', failed: 'Data tidak dapat disimpan' }
+      : { open: 'Delete demo data', confirm: 'Delete data', failed: 'Data cannot be saved' };
+  const deleteData = async (page: Page) => {
+    await page.getByRole('button', { name: words.open, exact: true }).click();
+    await page.getByRole('button', { name: words.confirm, exact: true }).click();
+  };
+  const messages = (page: Page) => page.locator('.message-text');
+
+  test(`leaving asks first while a deletion is not stored, in ${locale}`, async ({ page }) => {
+    await page.goto('/');
+    await chooseLanguage(page, locale);
+    await runTask(page, locale, 'Rahasia');
+    await expect(mark(page)).toHaveCount(0);
+    const release = await holdStorage(page);
+    await deleteData(page);
+    await expect(mark(page)).toHaveCount(1);
+
+    const asked = page.waitForEvent('dialog');
+    await startReload(page);
+    const dialog = await asked;
+    expect(dialog.type()).toBe('beforeunload');
+    await dialog.dismiss();
+
+    await release();
+    // A deletion also returns to the first language.
+    await expect(page.getByRole('status')).toHaveText('Data demo telah dihapus.');
+    await expect(mark(page)).toHaveCount(0);
+    const dialogs: Dialog[] = [];
+    page.on('dialog', (next) => {
+      dialogs.push(next);
+      void next.accept();
+    });
+    await page.reload();
+    await expect(page.locator('.introduction')).toBeVisible();
+    await expect(messages(page)).toHaveCount(0);
+    await expect(page.locator('.rail .conversation-list a')).toHaveCount(0);
+    expect(dialogs).toEqual([]);
+  });
+
+  test(`a deletion that fails says so and keeps showing the data, in ${locale}`, async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await chooseLanguage(page, locale);
+    await runTask(page, locale, 'Rahasia');
+    await page.evaluate(() => {
+      const put = Reflect.get(IDBObjectStore.prototype, 'put') as unknown;
+      Object.assign(globalThis, {
+        repair: () => Reflect.set(IDBObjectStore.prototype, 'put', put),
+      });
+      Reflect.set(IDBObjectStore.prototype, 'put', () => {
+        throw new DOMException('full', 'QuotaExceededError');
+      });
+    });
+    await deleteData(page);
+    await expect(page.getByRole('status')).toContainText(words.failed);
+    // Nothing is on its way any more, and nothing looks deleted.
+    await expect(mark(page)).toHaveCount(0);
+    await expect(messages(page)).toHaveCount(2);
+
+    await page.evaluate(() => (Reflect.get(globalThis, 'repair') as () => void)());
+    await deleteData(page);
+    await expect(page.getByRole('status')).toHaveText('Data demo telah dihapus.');
+    await page.reload();
+    await expect(messages(page)).toHaveCount(0);
   });
 }

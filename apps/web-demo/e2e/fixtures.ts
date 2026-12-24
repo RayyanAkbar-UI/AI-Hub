@@ -65,8 +65,17 @@ export const chooseLanguage = (page: Page, locale: Locale) =>
 export const chooseTheme = (page: Page, name: 'Gelap' | 'Terang' | 'Dark' | 'Light') =>
   page.getByRole('radio', { name }).check();
 
+/**
+ * Waits until the cost of the task is on the screen, or the reason why there is none. A start
+ * before that shows the cost and asks for a second one, so on a slow computer a test would wait
+ * for a task that never began.
+ */
+export const expectCost = (page: Page) =>
+  expect(page.locator('.composer .estimate')).toHaveText(/^[^…]+$/);
+
 export const runTask = async (page: Page, locale: Locale, prompt: string) => {
   await page.getByRole('textbox', { name: text[locale].prompt }).fill(prompt);
+  await expectCost(page);
   await page.getByRole('button', { name: text[locale].run }).click();
   await expect(page.getByRole('status')).toHaveText(text[locale].completed);
 };
@@ -114,6 +123,29 @@ export const storedDraft = (page: Page): Promise<string> =>
         };
       }),
   );
+
+/** Keeps the database busy, so that every write waits until the returned function runs. */
+export const holdStorage = async (page: Page): Promise<() => Promise<void>> => {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const open = indexedDB.open('ai-hub-demo');
+        open.onsuccess = () => {
+          const store = open.result.transaction('state', 'readwrite').objectStore('state');
+          Object.assign(globalThis, { isHeld: true });
+          const next = () => {
+            if (Reflect.get(globalThis, 'isHeld')) store.get('current').onsuccess = next;
+            else open.result.close();
+          };
+          store.get('current').onsuccess = () => {
+            resolve();
+            next();
+          };
+        };
+      }),
+  );
+  return () => page.evaluate(() => void Object.assign(globalThis, { isHeld: false }));
+};
 
 /** Leaves the introduction, which a first visit shows above the workspace. */
 export const skipIntroduction = async (page: Page, locale: Locale = 'id') => {

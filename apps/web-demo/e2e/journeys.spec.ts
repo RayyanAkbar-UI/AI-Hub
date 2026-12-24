@@ -5,6 +5,7 @@ import {
   chooseLanguage,
   chooseTheme,
   expect,
+  expectCost,
   skipIntroduction,
   test,
   type Locale,
@@ -33,6 +34,7 @@ const open = async (page: Page, locale: Locale, view: string) => {
 const start = async (page: Page, locale: Locale, prompt: string) => {
   const t = createTranslator(locale);
   await page.getByRole('textbox', { name: t('composer.promptLabel') }).fill(prompt);
+  await expectCost(page);
   await page.getByRole('button', { name: t('run.start') }).click();
 };
 
@@ -197,6 +199,7 @@ test('an approval that nobody gives runs out, and nothing is done', async ({ pag
   await page.goto('/#agent');
   const t = createTranslator('id');
   await page.getByRole('textbox').fill(t('sample.event_form'));
+  await expectCost(page);
   await page.getByRole('button', { name: t('run.start') }).click();
   const dialog = page.getByRole('dialog', { name: t('approval.title') });
   await expect(dialog).toBeVisible();

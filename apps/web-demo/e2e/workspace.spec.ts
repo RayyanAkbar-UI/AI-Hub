@@ -3,6 +3,7 @@ import {
   chooseLanguage,
   chooseTheme,
   expect,
+  expectCost,
   holdAnswers,
   release,
   runTask,
@@ -43,6 +44,7 @@ test.describe('introduction', () => {
     await expect(prompt).toBeFocused();
     await expect(messages(page)).toHaveCount(0);
     // One more action gives the first simulated answer.
+    await expectCost(page);
     await page.keyboard.press('Enter');
     await expect(status(page)).toHaveText(text.id.completed);
   });
@@ -164,6 +166,7 @@ test('marks a stopped answer, also after a reload and in English', async ({ page
   await holdAnswers(page);
   await page.goto('/');
   await page.getByRole('textbox').fill('Tugas yang dihentikan');
+  await expectCost(page);
   await page.keyboard.press('Enter');
   await release(page);
   await expect(messages(page)).toHaveCount(2);
@@ -220,6 +223,7 @@ test.describe('conversations', () => {
     await holdAnswers(page);
     await page.goto('/');
     await page.getByRole('textbox').fill('Percobaan lama');
+    await expectCost(page);
     await page.keyboard.press('Enter');
     await release(page);
     await expect(messages(page)).toHaveCount(2);

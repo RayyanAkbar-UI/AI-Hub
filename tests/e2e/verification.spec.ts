@@ -194,13 +194,11 @@ const STOP = 'Hentikan';
 interface OwnActions {
   written: Written[];
   clicksOnTheirWay?: number;
-  deletionOnItsWay?: boolean;
 }
 
 /**
- * The start button is there, no click of this test is on its way, and every edit is stored. A
- * deletion that still waits for storage shows nothing on the screen (QA-11), so the test itself
- * remembers it.
+ * The start button is there, no click of this test is on its way, and every edit and deletion is
+ * stored.
  */
 const isQuiet = (tab: Page): Promise<boolean> =>
   tab.evaluate((start) => {
@@ -208,8 +206,7 @@ const isQuiet = (tab: Page): Promise<boolean> =>
     return (
       document.querySelector('form button[type=submit]')?.textContent === start &&
       !document.documentElement.hasAttribute('data-unsaved') &&
-      !page.clicksOnTheirWay &&
-      !page.deletionOnItsWay
+      !page.clicksOnTheirWay
     );
   }, START);
 
@@ -253,10 +250,6 @@ const recordCommits = async (context: BrowserContext): Promise<void> => {
         messages: { id: string; contentParts: { text: string }[] }[];
       };
       this.transaction.addEventListener('complete', () => {
-        // Only a deletion stores neither a message nor a draft here.
-        if (state.messages.length === 0 && state.draft.text === '') {
-          (globalThis as unknown as OwnActions).deletionOnItsWay = false;
-        }
         written.push({
           epoch: state.epoch,
           balance: state.simulatedCreditBalance,
@@ -358,7 +351,6 @@ for (const signal of ['on', 'off'] as const) {
             if (kind === 'reset') {
               const open = document.querySelector<HTMLButtonElement>('.about button');
               if (!open || open.disabled) return;
-              page.deletionOnItsWay = true;
               open.click();
               document.querySelector<HTMLButtonElement>('dialog button:last-of-type')?.click();
             } else if (kind === 'stop') {

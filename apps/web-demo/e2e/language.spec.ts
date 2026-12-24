@@ -2,6 +2,7 @@ import {
   chooseLanguage,
   chooseTheme,
   expect,
+  expectCost,
   runTask,
   storedDraft,
   test,
@@ -48,6 +49,7 @@ test('switches language without a reload or losing any user data', async ({ page
 test('can switch while an answer is streaming', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('textbox', { name: text.id.prompt }).fill('Apa itu AI?');
+  await expectCost(page);
   await page.getByRole('button', { name: text.id.run }).click();
   await chooseLanguage(page, 'en');
   await expect(page.getByRole('status')).toHaveText(text.en.completed);
