@@ -1,35 +1,25 @@
 import {
   AiHubError,
-  DraftSchema,
   idempotencyPayload,
   isTerminalEvent,
   isTerminalJobStatus,
-  LOCAL_STATE_VERSION,
   LocalStateSchema,
-  NoteSchema,
-  ProjectSchema,
   simulatedCredits,
-  StoredConsentSchema,
   subtractSimulatedCredits,
   TaskRequestSchema,
   type AiHubClient,
-  type ErrorCode,
   type Estimate,
   type Job,
   type JobStatus,
   type Locale,
   type LocalState,
-  type Message,
   type RunEvent,
   type SimulatedCredits,
   type StartRunInput,
-  type StateListener,
   type TaskRequest,
   type Uuid,
 } from '@ai-hub/contracts';
 import {
-  findSample,
-  loadSampleBytes,
   MOCK_PRICE_VERSION,
   mockModels,
   sampleArtifacts,
@@ -51,7 +41,19 @@ import {
   type TaskRecord,
 } from '@ai-hub/orchestrator';
 import { createMockProvider, requireModel, type MockProviderOptions } from '@ai-hub/providers';
-import { NewerDatabaseError, type StateStore } from './state-store.ts';
+import {
+  createEmptyState,
+  createLocalState,
+  createSampleFiles,
+  hasAnswer,
+  isAsked,
+  isStateReset,
+  requireContext,
+  withAnswers,
+  withQuestion,
+  type AnswerPlace,
+} from './local-state.ts';
+import type { StateStore } from './state-store.ts';
 import type { TabSignal } from './tab-signal.ts';
 
 export const INITIAL_SIMULATED_CREDITS = simulatedCredits(1_000);
@@ -79,29 +81,6 @@ const isSynthesis = ({ stage, ending }: RecordedAnswer): boolean =>
 /** What the person accepted: the estimate, which is the plan, and their own ceiling. */
 const maxCredits = ({ plan, request: { maxCharge } }: Run): number =>
   maxCharge.kind === 'simulated' ? Math.min(plan.credits, maxCharge.simulatedCredits) : 0;
-
-const textOf = ({ contentParts }: Message): string =>
-  contentParts.map((part) => (part.type === 'text' ? part.text : '')).join('');
-
-/** Also removes citations that no other message uses. */
-const withoutConversations = (
-  state: LocalState,
-  isDeleted: (conversation: LocalState['conversations'][number]) => boolean,
-): LocalState => {
-  const deleted = new Set(state.conversations.filter(isDeleted).map(({ id }) => id));
-  const messages = state.messages.filter((message) => !deleted.has(message.conversationId));
-  const cited = new Set(
-    messages.flatMap(({ contentParts }) =>
-      contentParts.map((part) => (part.type === 'citation_ref' ? part.citationId : null)),
-    ),
-  );
-  return {
-    ...state,
-    conversations: state.conversations.filter(({ id }) => !deleted.has(id)),
-    messages,
-    citations: state.citations.filter(({ id }) => cited.has(id)),
-  };
-};
 
 /** Created on the first use of a clientRequestId and kept for every retry. */
 interface Start {
@@ -142,6 +121,12 @@ interface Run {
   changed: PromiseWithResolvers<void>;
 }
 
+const placeOf = ({ start, conversationId }: Run): AnswerPlace => ({
+  runId: start.runId,
+  questionId: start.questionId,
+  conversationId,
+});
+
 const defaultWait = (milliseconds: number, signal: AbortSignal): Promise<void> =>
   new Promise((resolve) => {
     if (signal.aborted) {
@@ -168,7 +153,6 @@ const defaultWait = (milliseconds: number, signal: AbortSignal): Promise<void> =
  * decides every race.
  */
 export const createMockClient = (options: MockClientOptions): AiHubClient => {
-  const { signal: tabs } = options;
   const now = options.now ?? (() => new Date());
   const newId = options.newId ?? (() => crypto.randomUUID());
   const wait = options.wait ?? defaultWait;
@@ -188,43 +172,6 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
   /** By epoch and clientRequestId, so work from an old epoch never meets newer work. */
   const starts = new Map<string, Start>();
   const runs = new Map<Uuid, Run>();
-  const listeners = new Set<StateListener>();
-
-  const timestamp = (): string => now().toISOString();
-
-  const fail = (code: ErrorCode, humanMessage: string, retryable = false): AiHubError =>
-    new AiHubError({ code, humanMessage, requestId: newId(), retryable, details: {} });
-  const isStateReset = (error: unknown): boolean =>
-    error instanceof AiHubError && error.data.code === 'STATE_RESET';
-
-  const translated = (error: unknown): never => {
-    throw error instanceof NewerDatabaseError ? fail('APP_OUTDATED', error.message) : error;
-  };
-  const store: StateStore = {
-    read: () => options.store.read().catch(translated),
-    update: (change) => options.store.update(change).catch(translated),
-  };
-
-  const emptyState = (): LocalState => ({
-    schemaVersion: LOCAL_STATE_VERSION,
-    epoch: newId(),
-    origin: 'new',
-    projects: [],
-    conversations: [],
-    messages: [],
-    notes: [],
-    citations: [],
-    consents: [],
-    draft: { text: '', taskType: 'ask', modelId: null, editId: newId() },
-    simulatedCreditBalance: INITIAL_SIMULATED_CREDITS,
-  });
-
-  const parseState = (value: unknown): LocalState => {
-    const parsed = LocalStateSchema.safeParse(value);
-    // Unreadable data is reported, not replaced, so nothing is lost without consent.
-    if (!parsed.success) throw fail('VALIDATION_FAILED', 'Stored demo state is not readable');
-    return parsed.data;
-  };
 
   const emit = (run: Run, body: EventBody): void => {
     run.events.push({
@@ -265,9 +212,6 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
     run.abort.abort();
   };
 
-  const isAsked = ({ start }: Run, { messages }: LocalState): boolean =>
-    messages.some(({ id }) => id === start.questionId);
-
   /** Ends and forgets everything that belongs to another epoch than the stored one. */
   const forgetOlderWork = (epoch: Uuid): void => {
     for (const [id, run] of runs) {
@@ -279,79 +223,26 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
     for (const [id, { estimate }] of estimates) if (estimate.epoch !== epoch) estimates.delete(id);
   };
 
-  /** Everything below runs inside the queue, so states are published in the order they are read. */
-  const publish = (state: LocalState): void => {
-    for (const listener of [...listeners]) listener.onState(state);
+  const onPublish = (state: LocalState): void => {
     forgetOlderWork(state.epoch);
     // The conversation was deleted, here or in another tab.
-    for (const run of runs.values()) if (!isAsked(run, state)) finishCancelled(run, 'deleted');
-  };
-
-  /** Reads and writes run one at a time, so a slow read cannot overtake a newer state. */
-  let lastOperation: Promise<unknown> = Promise.resolve();
-  const enqueue = <T>(operation: () => Promise<T>): Promise<T> => {
-    const result = lastOperation.then(operation);
-    lastOperation = result.catch(() => undefined);
-    return result;
-  };
-
-  const readState = async (): Promise<LocalState> => {
-    let value = await store.read();
-    if (value === undefined) {
-      // The first visit, or the site data was cleared. Another tab may have been faster.
-      await store.update((current) => {
-        value = current ?? emptyState();
-        return value;
-      });
-      tabs?.post();
+    for (const run of runs.values()) {
+      if (!isAsked(placeOf(run), state)) finishCancelled(run, 'deleted');
     }
-    const state = parseState(value);
-    publish(state);
-    return state;
   };
 
-  /** For calls that write nothing. A write compares the epoch in its own transaction. */
-  const requireEpoch = async (epoch: Uuid): Promise<LocalState> => {
-    const state = await readState();
-    if (state.epoch !== epoch) throw fail('STATE_RESET', 'The demo data was reset');
-    return state;
-  };
-
-  /** One transaction. `change` returns the state it was given if there is nothing to write. */
-  const commit = async (epoch: Uuid, change: (state: LocalState) => LocalState): Promise<void> => {
-    const written: LocalState[] = [];
-    try {
-      await store.update((current) => {
-        const state = current === undefined ? undefined : parseState(current);
-        if (state?.epoch !== epoch) throw fail('STATE_RESET', 'The demo data was reset');
-        const next = change(state);
-        written.push(next);
-        return next === state ? current : next;
-      });
-    } catch (error) {
-      // Shows the new state at once, even if no signal from the other tab arrived.
-      if (isStateReset(error)) await readState().catch(reportReadError);
-      throw error;
-    }
-    tabs?.post();
-    for (const state of written) publish(state);
-  };
-
-  const reportReadError = (error: unknown): void => {
-    for (const listener of [...listeners]) listener.onError(error);
-  };
-
-  let refreshQueued = false;
-  const refresh = (): void => {
-    if (refreshQueued) return;
-    refreshQueued = true;
-    enqueue(() => {
-      refreshQueued = false;
-      return readState();
-    }).catch(reportReadError);
-  };
-  // One subscription for the life of the page, because runs need it as well as the screen.
-  tabs?.subscribe(refresh);
+  const { methods, fail, timestamp, enqueue, requireEpoch, commit } = createLocalState<LocalState>({
+    store: options.store,
+    signal: options.signal,
+    now,
+    newId,
+    parse: (value) => LocalStateSchema.safeParse(value).data,
+    createEmpty: () => ({
+      ...createEmptyState(newId),
+      simulatedCreditBalance: INITIAL_SIMULATED_CREDITS,
+    }),
+    onPublish,
+  });
 
   const parseRequest = (input: TaskRequest): TaskRequest => {
     const parsed = TaskRequestSchema.safeParse(input);
@@ -373,42 +264,6 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
       throw fail('INVALID_INPUT', 'Only sample files can be attached');
     }
     return request;
-  };
-
-  const requireNoteConsent = ({ consents }: LocalState): void => {
-    if (consents.some((c) => c.purpose === 'project_memory' && c.revokedAt === null)) return;
-    throw fail('FORBIDDEN', 'The person has not agreed to project notes');
-  };
-
-  /** Rules that need the stored state. Runs once for the estimate and again for the start. */
-  const requireContext = (request: TaskRequest, state: LocalState): void => {
-    const { questionId, parentId, conversationId, projectId, memoryScope } = request;
-    if (projectId && !state.projects.some(({ id }) => id === projectId)) {
-      throw fail('INVALID_INPUT', 'Unknown project');
-    }
-    const conversation = state.conversations.find(({ id }) => id === conversationId);
-    if (conversation && conversation.projectId !== (projectId ?? null)) {
-      throw fail('INVALID_INPUT', 'The conversation does not belong to this project');
-    }
-    if (memoryScope === 'project') {
-      if (!projectId) throw fail('INVALID_INPUT', 'Project memory needs a project');
-      requireNoteConsent(state);
-    }
-    const isParent = (message: Message): boolean =>
-      message.id === parentId && message.conversationId === conversationId;
-    // If the whole conversation is gone, the question starts a new one, as without a parent.
-    if (parentId && conversation && !state.messages.some(isParent)) {
-      throw fail('INVALID_INPUT', 'The question follows a message that is not in its conversation');
-    }
-    if (!questionId) return;
-    const question = state.messages.find(({ id }) => id === questionId);
-    if (
-      question?.role !== 'user' ||
-      question.conversationId !== conversationId ||
-      textOf(question) !== request.prompt
-    ) {
-      throw fail('INVALID_INPUT', 'The prompt is not the text of the stored question');
-    }
   };
 
   const requireRun = (runId: Uuid): Run => {
@@ -453,94 +308,9 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
     }
   };
 
-  const withQuestion = (
-    state: LocalState,
-    questionId: Uuid,
-    conversationId: Uuid,
-    request: TaskRequest,
-    draftEditId: Uuid,
-  ): LocalState => {
-    const at = timestamp();
-    const known = state.conversations.some(({ id }) => id === conversationId);
-    const newest = state.messages.findLast((message) => message.conversationId === conversationId);
-    return {
-      ...state,
-      conversations: known
-        ? state.conversations.map((item) =>
-            item.id === conversationId ? { ...item, updatedAt: at } : item,
-          )
-        : [
-            ...state.conversations,
-            {
-              id: conversationId,
-              projectId: request.projectId ?? null,
-              title: request.prompt.slice(0, 80),
-              mode: 'mock',
-              createdAt: at,
-              updatedAt: at,
-            },
-          ],
-      messages: [
-        ...state.messages,
-        {
-          id: questionId,
-          conversationId,
-          role: 'user',
-          contentParts: [
-            { type: 'text', text: request.prompt },
-            ...request.attachmentIds.map((fileId) => ({ type: 'attachment_ref' as const, fileId })),
-          ],
-          createdAt: at,
-          parentId:
-            known && request.parentId !== undefined ? request.parentId : (newest?.id ?? null),
-          modelId: null,
-          mode: 'mock',
-        },
-      ],
-      draft: state.draft.editId === draftEditId ? { ...state.draft, text: '' } : state.draft,
-    };
-  };
-
-  const hasAnswer = (state: LocalState, run: Run): boolean =>
-    state.messages.some(({ runId }) => runId === run.start.runId);
-
-  /**
-   * Stores all answers of a run, with their sources. They go directly after the question and
-   * the earlier answers to it, even if another tab added messages in between. Changes nothing
-   * if there is nothing to store, if they are stored already, or if the question is gone.
-   */
-  const withAnswers = (state: LocalState, run: Run): LocalState => {
-    const { questionId, runId } = run.start;
-    const answers = run.record.answers();
-    if (answers.length === 0 || hasAnswer(state, run) || !isAsked(run, state)) return state;
-    const last = state.messages.findLastIndex(
-      ({ id, role, parentId }) =>
-        id === questionId || (role === 'assistant' && parentId === questionId),
-    );
-    const createdAt = timestamp();
-    const messages = answers.map(({ id, modelId, stage, contentParts, ending }): Message => ({
-      id,
-      conversationId: run.conversationId,
-      role: 'assistant',
-      contentParts: [...contentParts],
-      createdAt,
-      parentId: questionId,
-      modelId,
-      mode: 'mock',
-      runId,
-      ...(stage && { stage }),
-      ...(ending && { ending }),
-    }));
-    // The same sample source can belong to several answers.
-    const added = run.record
-      .citations()
-      .filter(({ id }) => !state.citations.some((citation) => citation.id === id));
-    return {
-      ...state,
-      messages: state.messages.toSpliced(last + 1, 0, ...messages),
-      citations: [...state.citations, ...added],
-    };
-  };
+  /** What the run has written so far, stored below its question. */
+  const withRunAnswers = (state: LocalState, run: Run): LocalState =>
+    withAnswers(state, placeOf(run), run.record, timestamp());
 
   /** The charge and all answers are one write. If a stop was stored first, nothing changes. */
   const complete = (run: Run): Promise<void> =>
@@ -551,10 +321,10 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
       let isTried = false;
       const write = (): Promise<void> =>
         commit(run.start.epoch, (state) => {
-          if (isTried && !isAsked(run, state)) {
+          if (isTried && !isAsked(placeOf(run), state)) {
             throw fail('UNKNOWN_USAGE', 'The question was deleted while its answer was stored');
           }
-          if (hasAnswer(state, run) || !isAsked(run, state)) return state;
+          if (hasAnswer(state, placeOf(run)) || !isAsked(placeOf(run), state)) return state;
           if (state.simulatedCreditBalance < credits) {
             throw fail('QUOTA_EXCEEDED', 'Another tab used the remaining credits');
           }
@@ -564,7 +334,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
           }
           isTried = true;
           return {
-            ...withAnswers(state, run),
+            ...withRunAnswers(state, run),
             simulatedCreditBalance: subtractSimulatedCredits(state.simulatedCreditBalance, credits),
           };
         });
@@ -621,7 +391,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
     enqueue(async () => {
       if (isFinished(run)) return;
       try {
-        await commit(run.start.epoch, (state) => withAnswers(state, run));
+        await commit(run.start.epoch, (state) => withRunAnswers(state, run));
       } catch (error) {
         if (isStateReset(error)) {
           finishCancelled(run, 'reset');
@@ -640,7 +410,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
       if (isFinished(run)) return;
       run.record.finish('failed');
       try {
-        await commit(run.start.epoch, (state) => withAnswers(state, run));
+        await commit(run.start.epoch, (state) => withRunAnswers(state, run));
       } catch (storeError) {
         if (isStateReset(storeError)) finishCancelled(run, 'reset');
         // Otherwise the first problem is the one to report. Nothing was charged.
@@ -741,7 +511,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
           throw fail('JOB_CANCELLED', 'The question of this request is no longer stored');
         }
         requireEstimate(input.estimateId, start);
-        requireContext(request, state);
+        requireContext(request, state, fail);
         requireCredits(request, state);
         // A conversation that is gone gets no successor with its ID. Deleting the old one again,
         // maybe late from another tab, would delete the new one as well.
@@ -749,7 +519,13 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
         if (known) conversationId = known.id;
         if (request.questionId) return state;
         start.isTried = true;
-        return withQuestion(state, start.questionId, conversationId, request, input.draftEditId);
+        return withQuestion(state, {
+          questionId: start.questionId,
+          conversationId,
+          request,
+          draftEditId: input.draftEditId,
+          at: timestamp(),
+        });
       });
 
       const at = timestamp();
@@ -798,7 +574,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
       const request = parseRequest(input);
       await enqueue(async () => {
         const state = await requireEpoch(epoch);
-        requireContext(request, state);
+        requireContext(request, state, fail);
         requireCredits(request, state);
       });
       const estimate = estimateTask(request, {
@@ -892,144 +668,8 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
 
     getJob: async (runId) => requireRun(runId).job,
 
-    loadState: () => enqueue(readState),
+    ...methods,
 
-    saveDraft: async ({ draft, epoch }) => {
-      const parsed = DraftSchema.safeParse(draft);
-      if (!parsed.success) throw fail('INVALID_INPUT', 'The draft is not valid');
-      await enqueue(() => commit(epoch, (state) => ({ ...state, draft: parsed.data })));
-    },
-
-    createProject: async ({ id, title, epoch }) => {
-      const at = timestamp();
-      const parsed = ProjectSchema.safeParse({
-        id,
-        title: title.trim(),
-        createdAt: at,
-        updatedAt: at,
-      });
-      if (!parsed.success) throw fail('INVALID_INPUT', 'The project is not valid');
-      let project = parsed.data;
-      await enqueue(() =>
-        commit(epoch, (state) => {
-          const existing = state.projects.find((item) => item.id === id);
-          if (!existing) return { ...state, projects: [...state.projects, project] };
-          if (existing.title !== project.title) {
-            throw fail('INVALID_INPUT', 'The project ID was reused with a different title');
-          }
-          project = existing;
-          return state;
-        }),
-      );
-      return project;
-    },
-
-    deleteProject: ({ id, epoch }) =>
-      enqueue(() =>
-        commit(epoch, (state) => {
-          if (!state.projects.some((project) => project.id === id)) return state;
-          return {
-            ...withoutConversations(state, ({ projectId }) => projectId === id),
-            projects: state.projects.filter((project) => project.id !== id),
-            notes: state.notes.filter(({ projectId }) => projectId !== id),
-          };
-        }),
-      ),
-
-    saveNote: async ({ id, projectId, text, epoch }) => {
-      const at = timestamp();
-      const parsed = NoteSchema.safeParse({ id, projectId, text, createdAt: at, updatedAt: at });
-      if (!parsed.success) throw fail('INVALID_INPUT', 'The note is not valid');
-      const note = parsed.data;
-      await enqueue(() =>
-        commit(epoch, (state) => {
-          if (!state.projects.some((project) => project.id === projectId)) {
-            throw fail('INVALID_INPUT', 'Unknown project');
-          }
-          requireNoteConsent(state);
-          const existing = state.notes.find((item) => item.id === id);
-          if (!existing) return { ...state, notes: [...state.notes, note] };
-          if (existing.projectId !== projectId) {
-            throw fail('INVALID_INPUT', 'The note belongs to another project');
-          }
-          if (existing.text === note.text) return state;
-          const changed = { ...note, createdAt: existing.createdAt };
-          return {
-            ...state,
-            notes: state.notes.map((item) => (item === existing ? changed : item)),
-          };
-        }),
-      );
-    },
-
-    deleteNote: ({ id, epoch }) =>
-      enqueue(() =>
-        commit(epoch, (state) =>
-          state.notes.some((note) => note.id === id)
-            ? { ...state, notes: state.notes.filter((note) => note.id !== id) }
-            : state,
-        ),
-      ),
-
-    deleteConversation: ({ id, epoch }) =>
-      enqueue(() =>
-        commit(epoch, (state) =>
-          state.conversations.some((conversation) => conversation.id === id)
-            ? withoutConversations(state, (conversation) => conversation.id === id)
-            : state,
-        ),
-      ),
-
-    setConsent: async ({ purpose, granted, consentVersion, displayedLocale, epoch }) => {
-      const at = timestamp();
-      const parsed = StoredConsentSchema.safeParse({
-        purpose,
-        consentVersion,
-        displayedLocale,
-        grantedAt: at,
-        revokedAt: null,
-      });
-      if (!parsed.success) throw fail('INVALID_INPUT', 'The consent is not valid');
-      await enqueue(() =>
-        commit(epoch, (state) => {
-          const active = state.consents.find(
-            (consent) => consent.purpose === purpose && consent.revokedAt === null,
-          );
-          if (granted ? active?.consentVersion === consentVersion : !active) return state;
-          const earlier = state.consents.map((consent) =>
-            consent === active ? { ...consent, revokedAt: at } : consent,
-          );
-          if (granted) return { ...state, consents: [...earlier, parsed.data] };
-          const notes = purpose === 'project_memory' ? [] : state.notes;
-          return { ...state, consents: earlier, notes };
-        }),
-      );
-    },
-
-    subscribeState: (listener) => {
-      listeners.add(listener);
-      refresh();
-      return () => listeners.delete(listener);
-    },
-
-    resetState: () =>
-      enqueue(async () => {
-        const fresh = emptyState();
-        // The new epoch makes everything older invalid, so this one write is the whole reset.
-        await store.update(() => fresh);
-        tabs?.post();
-        publish(fresh);
-        return fresh;
-      }),
-
-    listSampleArtifacts: async () => sampleArtifacts,
-
-    // Also finds previews, which the list leaves out because they belong to another file.
-    downloadSampleArtifact: async (artifactId) => {
-      const artifact = findSample(artifactId);
-      const bytes = artifact && (await loadSampleBytes(artifactId));
-      if (!artifact || !bytes) throw fail('INVALID_INPUT', 'Unknown sample file');
-      return { artifact, bytes };
-    },
+    ...createSampleFiles(fail),
   };
 };
