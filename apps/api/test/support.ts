@@ -1,0 +1,432 @@
+import {
+  simulatedCredits,
+  type Account,
+  type CreatedInvite,
+  type Job,
+  type RunEvent,
+  type TaskRequest,
+  type Usage,
+  type Uuid,
+} from '@ai-hub/contracts';
+import { createPool } from '@ai-hub/storage';
+import { startCluster, type Cluster } from '@ai-hub/storage/test-cluster';
+import { spawn } from 'node:child_process';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { connect, createServer, type AddressInfo, type Socket } from 'node:net';
+import { join } from 'node:path';
+import type { ExecutionResult, RunExecutor } from '../src/executor.ts';
+import { createLog } from '../src/log.ts';
+import { startServer, type RunningServer } from '../src/server.ts';
+import { setUp } from '../src/setup.ts';
+
+export const PAGE = 'http://127.0.0.1:4173';
+
+export const usage = (credits: number): Usage => ({
+  providerRequestId: null,
+  reportedAt: new Date().toISOString(),
+  inputTokens: null,
+  outputTokens: null,
+  reasoningTokens: null,
+  cachedInputTokens: null,
+  toolCharge: null,
+  totalCharge: { kind: 'simulated', simulatedCredits: simulatedCredits(credits) },
+  priceVersion: 'test-1',
+  status: 'confirmed',
+});
+
+export const WORST_CASE = 10;
+
+/** What a prompt makes the stand-in do. `wait` works until it is stopped. */
+export type Script =
+  | 'answer'
+  | 'wait'
+  | 'ignore-stop'
+  | 'crash'
+  | 'refuse'
+  | 'too-expensive'
+  | 'bad-event'
+  | 'no-usage'
+  | 'late-answer'
+  | 'slow-cleanup';
+
+export interface TestExecutor extends RunExecutor {
+  readonly started: Uuid[];
+  /** Runs whose `finally` has ended. */
+  readonly cleaned: Uuid[];
+  /** Ends the runs that are still waiting, also those that ignored a stop. */
+  readonly releaseAll: () => void;
+}
+
+/** Stands in for the orchestrator. It has no model and only follows a script. */
+export const createTestExecutor = (): TestExecutor => {
+  const started: Uuid[] = [];
+  const cleaned: Uuid[] = [];
+  let released = Promise.withResolvers<undefined>();
+  return {
+    started,
+    cleaned,
+    releaseAll: () => {
+      released.resolve(undefined);
+      released = Promise.withResolvers();
+    },
+    listModels: async () => ({
+      models: [],
+      sources: [{ name: 'Stand-in', mode: 'mock', unavailableReason: 'not_installed' }],
+    }),
+    quote: async () => ({
+      worstCase: simulatedCredits(WORST_CASE),
+      priceVersion: 'test-1',
+      limits: { maxOutputTokens: 100, maxSteps: 1, timeoutSeconds: 1 },
+      breakdown: [],
+      featureFlags: [],
+      warnings: ['simulated'],
+    }),
+    run: async function* ({ runId, request, signal }): AsyncGenerator<never, ExecutionResult> {
+      started.push(runId);
+      const release = released.promise;
+      const [script] = request.prompt.split(' ') as [Script];
+      const messageId: Uuid = randomUUID();
+      const text = { kind: 'text.delta', payload: { messageId, text: request.prompt } } as never;
+      const stopped = new Promise((resolve) => {
+        if (signal.aborted) resolve(undefined);
+        signal.addEventListener('abort', resolve, { once: true });
+      });
+      const done = (credits: number): ExecutionResult => ({
+        status: 'completed',
+        messageId,
+        usage: { kind: 'confirmed', usage: usage(credits) },
+      });
+      try {
+        switch (script) {
+          case 'answer':
+            yield text;
+            return done(4);
+          case 'wait':
+            yield text;
+            await stopped;
+            return { status: 'cancelled', usage: { kind: 'none' } };
+          case 'ignore-stop':
+            yield text;
+            await release;
+            yield text;
+            return done(4);
+          case 'late-answer':
+            await stopped;
+            return done(4);
+          case 'crash':
+            throw new Error(`Unexpected: ${request.prompt}`);
+          case 'refuse':
+            return { status: 'failed', code: 'PROVIDER_FAILED', usage: { kind: 'none' } };
+          case 'too-expensive':
+            return done(WORST_CASE + 1);
+          case 'bad-event':
+          case 'slow-cleanup':
+            yield { kind: 'text.delta', payload: { messageId, text: '' } } as never;
+            return done(4);
+          case 'no-usage':
+            return { status: 'completed', messageId, usage: { kind: 'unknown' } };
+        }
+      } finally {
+        if (script === 'slow-cleanup') await release;
+        cleaned.push(runId);
+      }
+    },
+  };
+};
+
+export const taskRequest = (prompt: string, changes: Partial<TaskRequest> = {}): TaskRequest => ({
+  clientRequestId: randomUUID(),
+  modelId: 'test-model',
+  mode: 'mock',
+  taskType: 'ask',
+  prompt,
+  attachmentIds: [],
+  memoryScope: 'none',
+  maxCharge: { kind: 'simulated', simulatedCredits: simulatedCredits(100) },
+  maxOutputTokens: 100,
+  toolPolicy: { allowedCapabilities: [], requireApproval: true },
+  language: { uiLocale: 'id', responseLanguage: 'auto' },
+  ...changes,
+});
+
+/** A browser with one page and one session. */
+export class Browser {
+  readonly #server: () => RunningServer;
+  cookie = '';
+
+  constructor(server: () => RunningServer) {
+    this.#server = server;
+  }
+
+  async send(
+    method: string,
+    path: string,
+    body?: unknown,
+    headers: Record<string, string> = {},
+  ): Promise<Response> {
+    const response = await fetch(`${this.#server().origin}/api/v1${path}`, {
+      method,
+      headers: {
+        ...(method !== 'GET' && { origin: PAGE }),
+        ...(body !== undefined && { 'content-type': 'application/json' }),
+        ...(this.cookie && { cookie: this.cookie }),
+        ...headers,
+      },
+      ...(body !== undefined && { body: typeof body === 'string' ? body : JSON.stringify(body) }),
+    });
+    const cookies = response.headers.getSetCookie();
+    if (cookies.length > 0) {
+      this.cookie = cookies
+        .filter((line) => !/max-age=0/i.test(line))
+        .map((line) => line.split(';')[0])
+        .join('; ');
+    }
+    return response;
+  }
+
+  async json<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const response = await this.send(method, path, body);
+    if (!response.ok)
+      throw new Error(`${method} ${path}: ${response.status} ${await response.text()}`);
+    return (await response.json()) as T;
+  }
+
+  /** Reads an event stream to its end. */
+  async events(runId: Uuid, afterSeq?: number): Promise<RunEvent[]> {
+    const response = await this.send(
+      'GET',
+      `/runs/${runId}/events`,
+      undefined,
+      afterSeq === undefined ? {} : { 'last-event-id': String(afterSeq) },
+    );
+    return (await response.text())
+      .split('\n')
+      .filter((line) => line.startsWith('data: '))
+      .map((line) => JSON.parse(line.slice(6)) as RunEvent);
+  }
+}
+
+export interface Person extends Browser {
+  readonly account: Account;
+  readonly email: string;
+  readonly password: string;
+}
+
+export interface TestServer {
+  readonly cluster: Cluster;
+  readonly env: Readonly<Record<string, string>>;
+  readonly executor: TestExecutor;
+  readonly log: string[];
+  /** Counts rows with the rights of the owner, so that nothing stays hidden. */
+  readonly count: (table: 'estimates' | 'reservations' | 'runs', person: Person) => Promise<number>;
+  /** How many subjects have a counter of attempts, and the sum of all counters. */
+  readonly countAttempts: () => Promise<{ readonly subjects: number; readonly total: number }>;
+  readonly browser: () => Browser;
+  readonly admin: Person;
+  readonly addPerson: (credits?: number) => Promise<Person>;
+  readonly invite: (credits?: number) => Promise<CreatedInvite>;
+  readonly restart: () => Promise<void>;
+  /**
+   * Lets a separate process serve while `work` runs, and then kills it without a warning. The
+   * promise resolves when the normal server is back on the same database.
+   */
+  /** Breaks the next transaction of the app role that sends `marker`, at its commit. */
+  readonly breakNextCommit: (marker: string, moment: CommitFault) => void;
+  readonly crashDuring: (work: () => Promise<void>) => Promise<void>;
+  readonly stop: () => Promise<void>;
+}
+
+const freePort = async (): Promise<number> => {
+  const probe = createServer();
+  await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
+  const { port } = probe.address() as { port: number };
+  await new Promise((resolve) => probe.close(resolve));
+  return port;
+};
+
+export type CommitFault = 'before' | 'after';
+
+/**
+ * Passes everything on to the database until it is told to break a connection: before the COMMIT
+ * reaches the database, or after the database has answered it and before the server hears that.
+ */
+const startFaultyRoute = async (databasePort: number) => {
+  let armed: { readonly marker: string; readonly moment: CommitFault } | undefined;
+  const sockets = new Set<Socket>();
+  const route = createServer((server) => {
+    const database = connect(databasePort, '127.0.0.1');
+    let found: CommitFault | undefined;
+    let isLastAnswer = false;
+    const cut = (): void => {
+      server.destroy();
+      database.destroy();
+    };
+    for (const socket of [server, database]) {
+      sockets.add(socket);
+      socket.on('error', cut).on('close', () => {
+        sockets.delete(socket);
+        cut();
+      });
+    }
+    server.on('data', (data) => {
+      if (armed && data.includes(armed.marker)) {
+        found = armed.moment;
+        armed = undefined;
+      }
+      if (found && data.includes('COMMIT')) {
+        if (found === 'before') {
+          cut();
+          return;
+        }
+        isLastAnswer = true;
+      }
+      database.write(data);
+    });
+    database.on('data', (data) => {
+      if (isLastAnswer) cut();
+      else server.write(data);
+    });
+  });
+  await new Promise<void>((resolve) => route.listen(0, '127.0.0.1', resolve));
+  return {
+    port: (route.address() as AddressInfo).port,
+    arm: (marker: string, moment: CommitFault): void => {
+      armed = { marker, moment };
+    },
+    stop: (): void => {
+      route.close();
+      for (const socket of sockets) socket.destroy();
+    },
+  };
+};
+
+export const redeemBody = (invite: string, name: string = randomUUID()) => ({
+  invite,
+  email: `${name}@example.test`,
+  password: randomBytes(16).toString('hex'),
+  displayName: 'Synthetic tester',
+  consentVersion: 'test-1',
+  displayedLocale: 'id',
+});
+
+export const createTestServer = async (
+  options: { readonly periodCredits?: number; readonly estimateSeconds?: number } = {},
+): Promise<TestServer> => {
+  const cluster = await startCluster();
+  const env = {
+    AI_HUB_OWNER_DATABASE_URL: cluster.ownerUrl,
+    AI_HUB_APP_DATABASE_URL: cluster.url('aihub_app', randomBytes(24).toString('hex')),
+    AI_HUB_AUTH_DATABASE_URL: cluster.url('aihub_auth', randomBytes(24).toString('hex')),
+    AI_HUB_SESSION_SECRET: randomBytes(32).toString('hex'),
+  };
+  const route = await startFaultyRoute(Number(new URL(cluster.ownerUrl).port));
+  const appUrl = new URL(env.AI_HUB_APP_DATABASE_URL);
+  appUrl.port = String(route.port);
+  const executor = createTestExecutor();
+  const log: string[] = [];
+  const port = await freePort();
+  const start = (): Promise<RunningServer> =>
+    startServer({
+      config: {
+        port,
+        appDatabaseUrl: appUrl.href,
+        authDatabaseUrl: env.AI_HUB_AUTH_DATABASE_URL,
+        sessionSecret: env.AI_HUB_SESSION_SECRET,
+      },
+      log: createLog((line) => log.push(line)),
+      executor,
+      graceMs: 200,
+      ...(options.estimateSeconds !== undefined && { estimateSeconds: options.estimateSeconds }),
+    });
+  try {
+    const adminInvite = await setUp({
+      ownerDatabaseUrl: env.AI_HUB_OWNER_DATABASE_URL,
+      appDatabaseUrl: env.AI_HUB_APP_DATABASE_URL,
+      authDatabaseUrl: env.AI_HUB_AUTH_DATABASE_URL,
+      periodCredits: options.periodCredits ?? 100_000,
+      periodDays: 60,
+    });
+    let server = await start();
+    const browser = (): Browser => new Browser(() => server);
+    const redeem = async (invite: string): Promise<Person> => {
+      const person = browser();
+      const body = redeemBody(invite);
+      const account = await person.json<Account>('POST', '/auth/invite/redeem', body);
+      // Tests need more people than the limit allows for one computer.
+      await resetAttempts();
+      return Object.assign(person, { account, email: body.email, password: body.password });
+    };
+    const owner = createPool({ url: cluster.ownerUrl, maxConnections: 1 });
+    const resetAttempts = () => owner.query('DELETE FROM auth.rate_limits');
+    const admin = await redeem(adminInvite ?? '');
+    const invite = (credits = 100): Promise<CreatedInvite> =>
+      admin.json('POST', '/admin/beta/invites', {
+        credits,
+        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+      });
+    return {
+      cluster,
+      env,
+      executor,
+      log,
+      count: async (table, { account }) =>
+        (await owner.query(`SELECT FROM ${table} WHERE owner_id = $1`, [account.id])).rowCount ?? 0,
+      countAttempts: async () => {
+        const { rows } = await owner.query<{ subjects: number; total: number }>(
+          'SELECT count(*)::int AS subjects, coalesce(sum(attempts), 0)::int AS total FROM auth.rate_limits',
+        );
+        return rows[0] ?? { subjects: 0, total: 0 };
+      },
+      browser,
+      admin,
+      invite,
+      addPerson: async (credits) => redeem((await invite(credits)).invite),
+      restart: async () => {
+        await server.stop();
+        server = await start();
+      },
+      breakNextCommit: route.arm,
+      crashDuring: async (work) => {
+        await server.stop();
+        const child = spawn(process.execPath, [join(import.meta.dirname, 'separate-server.ts')], {
+          env: { PATH: process.env.PATH, ...env, AI_HUB_API_PORT: String(port) },
+          stdio: ['ignore', 'pipe', 'inherit'],
+        });
+        const exited = once(child, 'exit');
+        try {
+          await Promise.race([
+            once(child.stdout, 'data'),
+            exited.then(() => Promise.reject(new Error('The separate server did not start'))),
+          ]);
+          await work();
+        } finally {
+          child.kill('SIGKILL');
+          await exited;
+        }
+        server = await start();
+      },
+      stop: async () => {
+        executor.releaseAll();
+        await server.stop().catch(() => undefined);
+        await owner.end();
+        route.stop();
+        cluster.stop();
+      },
+    };
+  } catch (error) {
+    route.stop();
+    cluster.stop();
+    throw error;
+  }
+};
+
+/** Accepts an estimate for the request and starts it. */
+export const start = async (person: Person, request: TaskRequest): Promise<Job> => {
+  const { epoch } = person.account;
+  const { estimateId } = await person.json<{ estimateId: Uuid }>('POST', '/estimates', {
+    request,
+    epoch,
+  });
+  return person.json('POST', '/runs', { request, estimateId, epoch });
+};

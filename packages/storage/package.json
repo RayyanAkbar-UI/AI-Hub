@@ -1,0 +1,23 @@
+{
+  "name": "@ai-hub/storage",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./test-cluster": "./test/cluster.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@ai-hub/config": "workspace:*",
+    "@ai-hub/contracts": "workspace:*",
+    "@ai-hub/ledger": "workspace:*",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1"
+  }
+}

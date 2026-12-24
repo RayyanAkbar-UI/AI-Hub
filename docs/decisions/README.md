@@ -16,6 +16,7 @@ Rayyan accepted ADR-001 to ADR-008 at gate G0 on 2026-12-23, including their doc
 | [ADR-010](ADR-010-demo-journeys.md) | Contract additions for the demo journeys, version 2.1.0 | accepted |
 | [ADR-011](ADR-011-desktop-shell.md) | Windows app, installer, encrypted builds and two license additions | accepted |
 | [ADR-012](ADR-012-local-models.md) | Local models through Ollama, switched off | proposed |
+| [ADR-013](ADR-013-local-server.md) | Local server, sign-in, database and simulated ledger | proposed |
 
 [DEPENDENCY-INVENTORY.md](DEPENDENCY-INVENTORY.md) lists every npm package and its license. [RUST-DEPENDENCIES.md](../../apps/desktop/RUST-DEPENDENCIES.md) does the same for the Windows app.
 
