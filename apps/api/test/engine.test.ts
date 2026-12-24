@@ -693,7 +693,8 @@ describe.skipIf(!canRunPostgres)('the engine in the server', () => {
 describe.skipIf(!canRunPostgres)('a run that takes longer than one answer may be silent', () => {
   let server: TestServer;
   beforeAll(async () => {
-    const engine = createEngine({ pauseMs: 60 });
+    // The run has to take clearly longer than the second below, also with timers that end early.
+    const engine = createEngine({ pauseMs: 90 });
     server = await createTestServer({
       engine: {
         ...engine,
