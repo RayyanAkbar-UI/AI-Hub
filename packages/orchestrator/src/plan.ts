@@ -1,4 +1,6 @@
 import {
+  AiHubError,
+  chargeMatchesMode,
   simulatedCredits,
   type Capability,
   type Charge,
@@ -6,17 +8,20 @@ import {
   type DemoAction,
   type DemoStage,
   type Estimate,
+  type RunMode,
   type SimulatedCredits,
   type TaskRequest,
   type TaskType,
   type Uuid,
 } from '@ai-hub/contracts';
-import { FORM_DESTINATION, MOCK_PRICE_VERSION } from '@ai-hub/fixtures';
-import { MOCK_ANSWER_CREDITS } from '@ai-hub/providers';
+import { FORM_DESTINATION } from '@ai-hub/fixtures';
+import { MOCK_ANSWER_PRICE, type AnswerPrice, type ModelSelection } from '@ai-hub/providers';
+import { addCharges, creditsOf, noCharge, simulatedCharge } from './charge.ts';
 
 export interface PlannedAnswer {
   readonly modelId: string;
   readonly stage: CouncilStage | null;
+  readonly price: AnswerPrice;
 }
 
 /**
@@ -40,12 +45,23 @@ export interface TaskPlan {
   /** One, except for a comparison and a council. */
   readonly answers: readonly PlannedAnswer[];
   readonly flow: ToolFlow | null;
+  /** The one price list of all answers. */
+  readonly priceVersion: string;
   /** The most the task can cost: every answer and the tool. */
+  readonly charge: Charge;
+  /** The same in simulated credits. Zero outside mock mode. */
   readonly credits: SimulatedCredits;
 }
 
-/** The time one simulated answer may stay silent. */
-export const SILENCE_LIMIT_SECONDS = 30;
+/**
+ * The time one answer may stay silent. A local model first has to be loaded, and it can think
+ * for a while before it writes.
+ */
+export const SILENCE_LIMIT_SECONDS: Readonly<Record<RunMode, number>> = {
+  mock: 30,
+  local: 120,
+  live: 30,
+};
 
 const RENDERING = ['rendering', 'rendering', 'rendering', 'rendering'] as const;
 
@@ -99,7 +115,7 @@ const answersOf = ({
   taskType,
   modelId,
   additionalModelIds: others = [],
-}: TaskRequest): readonly PlannedAnswer[] => {
+}: TaskRequest): readonly Omit<PlannedAnswer, 'price'>[] => {
   if (taskType === 'council') {
     return [
       { modelId, stage: 'draft' },
@@ -111,17 +127,57 @@ const answersOf = ({
   return models.map((id) => ({ modelId: id, stage: null }));
 };
 
-export const planTask = (request: TaskRequest): TaskPlan => {
-  const answers = answersOf(request);
+const refuse = (humanMessage: string): AiHubError =>
+  new AiHubError({
+    code: 'CAPABILITY_UNAVAILABLE',
+    humanMessage,
+    requestId: crypto.randomUUID(),
+    retryable: false,
+    details: {},
+  });
+
+/** What every model of the task must be able to do. */
+export const capabilitiesOf = (request: TaskRequest): readonly Capability[] => {
   const flow = flowOf(request);
-  const credits = simulatedCredits(answers.length * MOCK_ANSWER_CREDITS + (flow?.credits ?? 0));
-  return { answers, flow, credits };
+  return flow ? ['text', flow.capability] : ['text'];
 };
 
-export const simulatedCharge = (credits: SimulatedCredits): Charge => ({
-  kind: 'simulated',
-  simulatedCredits: credits,
-});
+export type PriceOf = ModelSelection['priceOf'];
+
+/**
+ * Without `priceOf`, every answer has the price of the mock. Throws CAPABILITY_UNAVAILABLE for a
+ * task that cannot run in its mode.
+ */
+export const planTask = (
+  request: TaskRequest,
+  priceOf: PriceOf = () => MOCK_ANSWER_PRICE,
+): TaskPlan => {
+  const { mode, taskType } = request;
+  const flow = flowOf(request);
+  // The tool steps are simulated, and a council needs instructions that only its script has.
+  if (mode !== 'mock' && (flow || taskType === 'council')) {
+    throw refuse(`"${taskType}" exists only in mock mode`);
+  }
+  const answers = answersOf(request).map((answer) => ({
+    ...answer,
+    price: priceOf(answer.modelId),
+  }));
+  const prices = answers.map(({ price }) => price);
+  const [first] = prices;
+  if (!first || prices.some(({ charge }) => !chargeMatchesMode(mode, charge))) {
+    throw refuse('A model has no price for this mode');
+  }
+  // An estimate names one price list.
+  if (prices.some(({ priceVersion }) => priceVersion !== first.priceVersion)) {
+    throw refuse('The models have different price lists');
+  }
+  const charge = prices.reduce(
+    (sum, price) => addCharges(sum, price.charge),
+    flow ? simulatedCharge(flow.credits) : noCharge(first.charge),
+  );
+  const { priceVersion } = first;
+  return { answers, flow, priceVersion, charge, credits: creditsOf(charge) };
+};
 
 export interface EstimateContext {
   readonly estimateId: Uuid;
@@ -129,28 +185,32 @@ export interface EstimateContext {
   readonly expiresAt: string;
 }
 
-export const estimateTask = (request: TaskRequest, context: EstimateContext): Estimate => {
-  const { answers, flow, credits } = planTask(request);
+export const estimateTask = (
+  request: TaskRequest,
+  context: EstimateContext,
+  priceOf?: PriceOf,
+): Estimate => {
+  const { answers, flow, priceVersion, charge } = planTask(request, priceOf);
   return {
     ...context,
-    mode: 'mock',
-    priceVersion: MOCK_PRICE_VERSION,
-    worstCaseCharge: simulatedCharge(credits),
+    mode: request.mode,
+    priceVersion,
+    worstCaseCharge: charge,
     limits: {
       maxOutputTokens: request.maxOutputTokens,
       maxSteps: answers.length + (flow?.stages.length ?? 0),
-      timeoutSeconds: SILENCE_LIMIT_SECONDS,
+      timeoutSeconds: SILENCE_LIMIT_SECONDS[request.mode],
     },
     featureFlags: [],
     breakdown: [
-      ...answers.map(({ modelId, stage }) => ({
+      ...answers.map(({ modelId, stage, price }) => ({
         item: 'model_output' as const,
-        charge: simulatedCharge(MOCK_ANSWER_CREDITS),
+        charge: price.charge,
         ...(answers.length > 1 && { modelId }),
         ...(stage && { stage }),
       })),
       ...(flow ? [{ item: 'tool' as const, charge: simulatedCharge(flow.credits) }] : []),
     ],
-    warnings: ['simulated'],
+    warnings: request.mode === 'mock' ? ['simulated'] : [],
   };
 };

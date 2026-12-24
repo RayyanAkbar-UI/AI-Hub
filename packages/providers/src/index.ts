@@ -1,10 +1,27 @@
 export { chunkText, DEFAULT_SEED } from './chunks.ts';
 export {
   createMockProvider,
-  MOCK_ANSWER_CREDITS,
   MOCK_SCENARIOS,
-  type MockCall,
   type MockProvider,
   type MockProviderOptions,
   type MockScenario,
 } from './mock-provider.ts';
+export {
+  KNOWN_PRICES,
+  LOCAL_ANSWER_PRICE,
+  MOCK_ANSWER_CREDITS,
+  MOCK_ANSWER_PRICE,
+  type AnswerPrice,
+} from './prices.ts';
+export { createFail, type Fail, type ModelCall, type ModelProvider } from './provider.ts';
+export {
+  createModelRegistry,
+  requireModel,
+  type ModelNeeds,
+  type ModelRegistry,
+  type ModelRegistryOptions,
+  type ModelSelection,
+  type ModelSource,
+  type RegistrySnapshot,
+  type SourceStatus,
+} from './registry.ts';

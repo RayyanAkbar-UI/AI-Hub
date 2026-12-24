@@ -6,16 +6,19 @@ import {
   type ErrorCode,
   type Locale,
   type RunEvent,
+  type RunMode,
   type TaskRequest,
   type Usage,
   type Uuid,
 } from '@ai-hub/contracts';
-import { MOCK_PRICE_VERSION, type ApprovalOutcome } from '@ai-hub/fixtures';
-import { MOCK_ANSWER_CREDITS, type MockProvider } from '@ai-hub/providers';
+import type { ApprovalOutcome } from '@ai-hub/fixtures';
+import type { ModelSelection } from '@ai-hub/providers';
+import { isSameCharge } from './charge.ts';
 import {
   planTask,
   SILENCE_LIMIT_SECONDS,
   type PlannedAnswer,
+  type PriceOf,
   type TaskPlan,
   type ToolFlow,
 } from './plan.ts';
@@ -31,7 +34,10 @@ export interface RunTaskOptions {
   /** One for each planned answer, in the same order. */
   readonly answerIds: readonly Uuid[];
   readonly locale: Locale;
-  readonly provider: MockProvider;
+  /** Any adapter, or the selection of `selectModels`. */
+  readonly provider: ModelSelection['provider'];
+  /** Without it, every answer has the price of the mock. */
+  readonly priceOf?: PriceOf;
   /** The sample file of a task that produces one. */
   readonly file: Artifact | null;
   readonly signal: AbortSignal;
@@ -50,17 +56,19 @@ export interface RunTaskOptions {
 
 export const APPROVAL_LIMIT_MS = 2 * 60_000;
 const PAUSES_PER_STAGE = 4;
+/** An adapter gets this long to clean up after a call. Then the task goes on without it. */
+const CLEANUP_LIMIT_MS = 1_000;
 
 /**
- * The price of a simulated answer is fixed, so anything else is an error: another amount, real
- * money, a charge for a tool, or a reference to a provider that does not exist.
+ * The price of an answer is agreed before it starts, so anything else is an error: another
+ * amount, another kind of charge, or a charge for a tool. A simulated answer has no provider
+ * that could give it a reference.
  */
-const isPlannedUsage = (usage: Usage): boolean =>
-  usage.totalCharge.kind === 'simulated' &&
-  usage.totalCharge.simulatedCredits === MOCK_ANSWER_CREDITS &&
+const isPlannedUsage = (usage: Usage, { price }: PlannedAnswer, mode: RunMode): boolean =>
+  isSameCharge(usage.totalCharge, price.charge) &&
   usage.toolCharge === null &&
-  usage.providerRequestId === null &&
-  usage.priceVersion === MOCK_PRICE_VERSION &&
+  (mode !== 'mock' || usage.providerRequestId === null) &&
+  usage.priceVersion === price.priceVersion &&
   usage.status === 'confirmed';
 
 interface Answer extends PlannedAnswer {
@@ -76,7 +84,7 @@ type Settled = { readonly charge: Charge } | { readonly error: AiHubError };
  */
 export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBody> {
   const { request, signal, newId, pause } = options;
-  const plan: TaskPlan = planTask(request);
+  const plan: TaskPlan = planTask(request, options.priceOf);
   const answers = plan.answers.map((answer, index): Answer => {
     const id = options.answerIds[index];
     if (id === undefined) throw new RangeError('Every planned answer needs an ID');
@@ -93,16 +101,32 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
   const nextEvent = async (events: AsyncIterator<RunEvent>, seq: number): Promise<RunEvent> => {
     const timer = new AbortController();
     const silence = options
-      .wait(SILENCE_LIMIT_SECONDS * 1_000, AbortSignal.any([signal, timer.signal]))
+      .wait(SILENCE_LIMIT_SECONDS[request.mode] * 1_000, AbortSignal.any([signal, timer.signal]))
       .then(() => 'silence' as const);
     try {
       const next = await Promise.race([events.next(), silence]);
       if (next === 'silence') throw fail('PROVIDER_TIMEOUT', 'The model stopped answering', true);
       const event = RunEventSchema.safeParse(next.value);
-      if (!event.success || event.data.runId !== options.runId || event.data.seq !== seq) {
+      if (!event.success || event.data.seq !== seq) {
         throw invalid('something that is not the next event');
       }
       return event.data;
+    } finally {
+      timer.abort();
+    }
+  };
+
+  /**
+   * Runs the cleanup of an adapter, which only happens when its iterator ends. The call was
+   * already aborted, so a waiting adapter wakes up first. Never throws, because the result of
+   * the call is known by now, and a broken cleanup must not replace it.
+   */
+  const closeCall = async (events: AsyncIterator<RunEvent>): Promise<void> => {
+    const timer = new AbortController();
+    try {
+      await Promise.race([events.return?.(), options.wait(CLEANUP_LIMIT_MS, timer.signal)]);
+    } catch {
+      // Nothing to report: the answer and its charge do not depend on it.
     } finally {
       timer.abort();
     }
@@ -115,24 +139,28 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
   ): AsyncGenerator<EventBody, Settled | undefined> {
     const { additionalModelIds: _others, ...shared } = request;
     const stopCall = new AbortController();
+    let events: AsyncIterator<RunEvent> | undefined;
     try {
       const stream = options.provider.stream(
         { ...shared, modelId: answer.modelId },
         AbortSignal.any([signal, stopCall.signal]),
         {
-          runId: options.runId,
-          messageId: answer.id,
           locale: options.locale,
           stage: answer.stage,
           ...context,
         },
       );
-      const events = stream[Symbol.asyncIterator]();
-      let hasText = false;
+      events = stream[Symbol.asyncIterator]();
+      // An adapter chooses its own IDs. They must stay the same, and never leave this function.
+      let runId: Uuid | undefined;
+      let messageId: Uuid | undefined;
       let charge: Charge | undefined;
       for (let seq = 1; ; seq += 1) {
-        const { kind, payload } = await nextEvent(events, seq);
+        const event = await nextEvent(events, seq);
         if (signal.aborted) return undefined;
+        const { kind, payload } = event;
+        runId ??= event.runId;
+        if (event.runId !== runId) throw invalid('an event of another run');
         // The order is: start, content, usage, end. A failure can end the call at any time.
         if (kind === 'run.failed') throw new AiHubError(payload.error);
         if ((kind === 'run.started') !== (seq === 1)) throw invalid('a missing or second start');
@@ -142,20 +170,21 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
             throw invalid('the start of another model or mode');
           }
         } else if (kind === 'text.delta') {
-          if (payload.messageId !== answer.id) throw invalid('text for another answer');
-          hasText = true;
-          yield { kind, payload };
+          messageId ??= payload.messageId;
+          if (payload.messageId !== messageId) throw invalid('text for another answer');
+          yield { kind, payload: { ...payload, messageId: answer.id } };
         } else if (kind === 'citation.added') {
           if (request.taskType !== 'research' || payload.citation.sourceMode !== request.mode) {
             throw invalid('a source that does not belong to this task');
           }
           yield { kind, payload };
         } else if (kind === 'usage.reported') {
-          if (!isPlannedUsage(payload.usage)) throw invalid('a usage that was not agreed');
+          if (!isPlannedUsage(payload.usage, answer, request.mode))
+            throw invalid('a usage that was not agreed');
           charge = payload.usage.totalCharge;
         } else if (kind === 'run.completed') {
-          if (payload.messageId !== answer.id) throw invalid('the end of another answer');
-          if (!hasText) throw invalid('an answer without text');
+          if (messageId === undefined) throw invalid('an answer without text');
+          if (payload.messageId !== messageId) throw invalid('the end of another answer');
           if (!charge) throw fail('UNKNOWN_USAGE', 'The model did not report its usage');
           return { charge };
         } else throw invalid('an event it may not send');
@@ -170,6 +199,7 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
       };
     } finally {
       stopCall.abort();
+      if (events) await closeCall(events);
     }
   }
 
@@ -192,15 +222,20 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
   async function* compare(): AsyncGenerator<EventBody> {
     const open = new Set(answers.map((answer) => callOneOfSeveral(answer)));
     const results: (Settled | undefined)[] = [];
-    while (open.size > 0) {
-      for (const calls of [...open]) {
-        const next = await calls.next();
-        if (signal.aborted) return;
-        if (next.done) {
-          results.push(next.value);
-          open.delete(calls);
-        } else yield next.value;
+    try {
+      while (open.size > 0) {
+        for (const calls of [...open]) {
+          const next = await calls.next();
+          if (signal.aborted) return;
+          if (next.done) {
+            results.push(next.value);
+            open.delete(calls);
+          } else yield next.value;
+        }
       }
+    } finally {
+      // After a stop, or if the caller no longer reads, the other answers are still open.
+      await Promise.allSettled([...open].map((calls) => calls.return(undefined)));
     }
     const [first] = results;
     if (first && 'error' in first && results.every((result) => result && 'error' in result)) {
