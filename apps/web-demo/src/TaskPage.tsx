@@ -3,13 +3,15 @@ import {
   DEMO_SAMPLES,
   type AiHubClient,
   type LocalState,
+  type Message,
   type TaskType,
   type Uuid,
 } from '@ai-hub/contracts';
 import { CircleOff, Info } from 'lucide-react';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArtifactTile } from './ArtifactTile.tsx';
-import { Composer, type Choices } from './Composer.tsx';
+import { branchOf } from './branches.ts';
+import { Composer, EstimateLine, type Choices } from './Composer.tsx';
 import { Conversation } from './Conversation.tsx';
 import { isMedia, listedFiles, useFiles } from './files.ts';
 import { Introduction } from './Introduction.tsx';
@@ -19,6 +21,7 @@ import { textOf, visibleRun } from './run-view.ts';
 import { SegmentedChoice } from './Segmented.tsx';
 import {
   buildRequest,
+  chosenModel,
   formatsOf,
   SAMPLE_TASK,
   samplePrompts,
@@ -26,7 +29,7 @@ import {
   type TaskOptions,
 } from './task-request.ts';
 import { useEstimate } from './use-estimate.ts';
-import type { Workspace } from './use-workspace.ts';
+import type { StartInput, Workspace } from './use-workspace.ts';
 
 const VIEW_TEXT = {
   chat: ['home.title', 'home.intro'],
@@ -60,6 +63,8 @@ export const TaskPage = ({
   view,
   conversationId,
   projectId,
+  branchId,
+  onBranch,
   state,
   workspace,
 }: {
@@ -68,6 +73,9 @@ export const TaskPage = ({
   /** A stored conversation, or null for a new one. */
   readonly conversationId: Uuid | null;
   readonly projectId: Uuid | null;
+  /** A question of the branch that was chosen or shown last. */
+  readonly branchId: Uuid | null;
+  readonly onBranch: (conversationId: Uuid, questionId: Uuid) => void;
   readonly state: LocalState;
   readonly workspace: Workspace;
 }) => {
@@ -78,19 +86,22 @@ export const TaskPage = ({
     draft && isChatMode(draft.taskType) ? draft.taskType : 'ask',
   );
   const [choices, setChoices] = useState(NO_CHOICES);
+  /** The unsent text of every question that is being edited. */
+  const [edits, setEdits] = useState<Readonly<Record<Uuid, string>>>({});
   // After a reset the choices start again too. A new key would take the focus away instead.
   const [epoch, setEpoch] = useState(state.epoch);
   if (epoch !== state.epoch) {
     setEpoch(state.epoch);
     setChatMode('ask');
     setChoices(NO_CHOICES);
+    setEdits({});
   }
   const prompt = useRef<HTMLTextAreaElement>(null);
   const threadEnd = useRef<HTMLDivElement>(null);
 
   const taskType = view === 'chat' ? chatMode : VIEW_TASK[view];
   const enabled = models.filter((model) => model.enabled);
-  const model = enabled.find(({ id }) => id === draft?.modelId) ?? enabled[0];
+  const { model, isBlocked } = chosenModel(models, draft?.modelId ?? null);
   const second = choices.second !== null && choices.second !== model?.id ? choices.second : null;
   const effective: Choices = {
     ...choices,
@@ -159,29 +170,62 @@ export const TaskPage = ({
   const estimate = run && isQuoting ? null : shown;
   const unavailable = estimate?.error === 'CAPABILITY_UNAVAILABLE';
 
-  const messages = conversation
-    ? state.messages.filter((message) => message.conversationId === conversation.id)
-    : [];
-  const shownRun = visibleRun(run, state, conversationId);
+  const messages = useMemo(
+    () => state.messages.filter((message) => message.conversationId === conversationId),
+    [state.messages, conversationId],
+  );
+  const branch = useMemo(() => branchOf(messages, branchId), [messages, branchId]);
+  const shownRun = visibleRun(run, state, conversationId, branch);
 
-  const begin = (again?: { questionId: Uuid; prompt: string }): void => {
+  // Keeps this branch on the screen when another tab edits a question.
+  const { lastQuestionId } = branch;
+  useEffect(() => {
+    if (conversationId && lastQuestionId && lastQuestionId !== branchId) {
+      onBranch(conversationId, lastQuestionId);
+    }
+  }, [conversationId, lastQuestionId, branchId, onBranch]);
+
+  const begin = (
+    task: Pick<StartInput, 'prompt' | 'questionId' | 'parentId'>,
+    attachmentId = options.attachmentId,
+    onStarted?: () => void,
+  ): void => {
     setIsQuoting(shown === null);
     // Whoever has moved to another view or conversation in the meantime stays there.
     const from = location.hash;
     void start({
-      options: again ? { ...options, attachmentId: null } : options,
+      ...task,
+      options: { ...options, attachmentId },
       uiLocale: locale,
       accepted: lastCost,
       onQuoted: (quoted) => {
         replaceEstimate(quoted);
         setIsQuoting(false);
       },
-      ...(again && { again }),
-      onAccepted: (accepted) => {
+      onAccepted: (accepted, questionId) => {
+        onStarted?.();
+        if (questionId) onBranch(accepted, questionId);
         if (location.hash !== from) return;
         navigate({ view, conversation: accepted, project: null }, { replace: true });
       },
     });
+  };
+
+  const setEdit = (questionId: Uuid, text: string | null): void =>
+    setEdits((current) => {
+      const others = Object.entries(current).filter(([id]) => id !== questionId);
+      return Object.fromEntries(text === null ? others : [...others, [questionId, text]]);
+    });
+  const sendEdit = (question: Message): void => {
+    const file = question.contentParts.find((part) => part.type === 'attachment_ref');
+    begin(
+      {
+        prompt: edits[question.id] ?? '',
+        parentId: branch.turns.get(question.id)?.parentId ?? null,
+      },
+      file?.fileId ?? null,
+      () => setEdit(question.id, null),
+    );
   };
 
   const chooseSample = (sample: (typeof DEMO_SAMPLES)[number]): void => {
@@ -195,15 +239,16 @@ export const TaskPage = ({
   const liveLength = shownRun
     ? shownRun.answers.reduce((sum, answer) => sum + answer.text.length, 1) + shownRun.steps.length
     : 0;
-  const wasLive = useRef(false);
+  const followed = useRef<Uuid | null>(null);
+  const shownRunId = shownRun?.runId ?? null;
   useLayoutEffect(() => {
     const end = threadEnd.current;
-    const started = liveLength > 0 && !wasLive.current;
-    wasLive.current = liveLength > 0;
-    if (!end || liveLength === 0) return;
+    if (!end || shownRunId === null || liveLength === 0) return;
+    const started = followed.current !== shownRunId;
+    followed.current = shownRunId;
     const { top } = end.getBoundingClientRect();
     if (started || (top > 0 && top < innerHeight + 120)) end.scrollIntoView({ block: 'nearest' });
-  }, [liveLength]);
+  }, [liveLength, shownRunId]);
 
   const setMode = (mode: ChatMode): void => {
     setChatMode(mode);
@@ -247,11 +292,18 @@ export const TaskPage = ({
 
       <Conversation
         state={state}
-        messages={messages}
+        branch={branch}
+        storedCount={messages.length}
         models={models}
         run={shownRun}
-        canAnswerAgain={!run && view === 'chat' && chatMode === 'ask'}
-        onAgain={(question) => begin({ questionId: question.id, prompt: textOf(question) })}
+        canAnswerAgain={!run && !isBlocked && view === 'chat' && chatMode === 'ask'}
+        onAgain={(question) => begin({ questionId: question.id, prompt: textOf(question) }, null)}
+        edits={edits}
+        canSendEdit={!run && !isBlocked && !unavailable}
+        estimate={isBlocked ? null : <EstimateLine shown={estimate} />}
+        onEdit={setEdit}
+        onSendEdit={sendEdit}
+        onVersion={(questionId) => conversationId && onBranch(conversationId, questionId)}
       />
       <div ref={threadEnd} className="thread-end" />
 
@@ -286,7 +338,8 @@ export const TaskPage = ({
           draft={draft}
           taskType={taskType}
           models={models}
-          model={model}
+          modelId={model?.id ?? draft.modelId}
+          isBlocked={isBlocked}
           choices={effective}
           attachments={attachments}
           notesAvailable={notesAvailable}
@@ -296,7 +349,7 @@ export const TaskPage = ({
           promptRef={prompt}
           onDraft={(change) => setDraft({ taskType, ...change })}
           onChoices={(change) => setChoices((current) => ({ ...current, ...change }))}
-          onStart={() => begin()}
+          onStart={() => begin({ parentId: branch.messages.at(-1)?.id ?? null })}
           onStop={stop}
         />
       )}

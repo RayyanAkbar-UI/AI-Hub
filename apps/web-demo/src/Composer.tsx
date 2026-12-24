@@ -1,7 +1,7 @@
 import type { Artifact, Draft, ModelDescriptor, OutputFormat, TaskType } from '@ai-hub/contracts';
 import { MAX_PROMPT_CHARS } from '@ai-hub/contracts';
 import { ERROR_MESSAGE_KEYS } from '@ai-hub/i18n';
-import { Play, Square } from 'lucide-react';
+import { CircleOff, Play, Square } from 'lucide-react';
 import { useId, type KeyboardEvent, type Ref } from 'react';
 import { formatText } from './demo-text.ts';
 import { usePreferences } from './preferences.tsx';
@@ -14,24 +14,40 @@ const ModelSelect = ({
   models,
   value,
   disabled,
+  describedBy,
   onChange,
 }: {
   readonly label: string;
   readonly models: readonly ModelDescriptor[];
   readonly value: string | undefined;
   readonly disabled: boolean;
+  readonly describedBy?: string | undefined;
   readonly onChange: (id: string) => void;
 }) => {
   const { t } = usePreferences();
   return (
     <label className="field">
       {label}
-      <select value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
+      <select
+        value={value}
+        disabled={disabled}
+        aria-describedby={describedBy}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        {/* Stored by another version. It stays the choice until the person makes a new one. */}
+        {value !== undefined && models.length > 0 && !models.some(({ id }) => id === value) && (
+          <option value={value} disabled>
+            {t('composer.modelUnavailable', { name: value, reason: t('model.unlisted') })}
+          </option>
+        )}
         {models.map((model) => (
           <option key={model.id} value={model.id} disabled={!model.enabled}>
-            {model.enabled
+            {model.unavailableReason === null
               ? model.displayName
-              : t('composer.modelUnavailable', { name: model.displayName })}
+              : t('composer.modelUnavailable', {
+                  name: model.displayName,
+                  reason: t(`model.${model.unavailableReason}`),
+                })}
           </option>
         ))}
       </select>
@@ -39,7 +55,7 @@ const ModelSelect = ({
   );
 };
 
-const EstimateLine = ({ shown }: { readonly shown: ShownEstimate | null }) => {
+export const EstimateLine = ({ shown }: { readonly shown: ShownEstimate | null }) => {
   const { t } = usePreferences();
   if (!shown) return <p className="estimate">{t('billing.estimateLoading')}</p>;
   if (!shown.estimate) {
@@ -112,7 +128,8 @@ export const Composer = ({
   draft,
   taskType,
   models,
-  model,
+  modelId,
+  isBlocked,
   choices,
   attachments,
   notesAvailable,
@@ -128,7 +145,10 @@ export const Composer = ({
   readonly draft: Draft;
   readonly taskType: TaskType;
   readonly models: readonly ModelDescriptor[];
-  readonly model: ModelDescriptor | undefined;
+  /** Null if no model is available and none was chosen. */
+  readonly modelId: string | null;
+  /** The chosen model is not available, so nothing can start. */
+  readonly isBlocked: boolean;
   readonly choices: Choices;
   readonly attachments: readonly Artifact[];
   readonly notesAvailable: boolean;
@@ -149,7 +169,7 @@ export const Composer = ({
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
-    if (!running && !unavailable) onStart();
+    if (!running && !unavailable && !isBlocked) onStart();
   };
 
   return (
@@ -177,14 +197,15 @@ export const Composer = ({
         <ModelSelect
           label={t('composer.model')}
           models={models}
-          value={model?.id}
+          value={modelId ?? undefined}
           disabled={running}
-          onChange={(modelId) => onDraft({ modelId })}
+          describedBy={isBlocked ? `${id}-blocked` : undefined}
+          onChange={(chosen) => onDraft({ modelId: chosen })}
         />
         {taskType === 'compare' && (
           <ModelSelect
             label={t('composer.secondModel')}
-            models={models.filter(({ id: other }) => other !== model?.id)}
+            models={models.filter(({ id: other }) => other !== modelId)}
             value={choices.second ?? undefined}
             disabled={running}
             onChange={(second) => onChoices({ second })}
@@ -253,14 +274,20 @@ export const Composer = ({
           </label>
         )}
       </div>
-      <EstimateDetails shown={estimate} models={models} />
+      {isBlocked && (
+        <p id={`${id}-blocked`} className="warning">
+          <CircleOff size={20} aria-hidden="true" />
+          {t('composer.modelBlocked')}
+        </p>
+      )}
+      <EstimateDetails shown={isBlocked ? null : estimate} models={models} />
       <div className="composer-actions">
-        <EstimateLine shown={estimate} />
+        {!isBlocked && <EstimateLine shown={estimate} />}
         {/* One button in one place, so keyboard focus survives the change. */}
         <button
           type="submit"
           className={running ? 'button button-secondary' : 'button'}
-          disabled={!running && unavailable}
+          disabled={!running && (unavailable || isBlocked)}
         >
           {running ? (
             <Square size={16} aria-hidden="true" />

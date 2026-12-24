@@ -4,6 +4,8 @@ The bilingual demo workspace, in Bahasa Indonesia (default) and English: chat, c
 
 The address after `#` names the view, for example `#research` or `#projects/<id>`. Every text comes from `packages/i18n/src/catalogs`, in both languages. The interface uses only the client contract, so it does not know which client answers.
 
+A person can edit a question. The new text is stored as another version in the same place, and the old one keeps its answers and everything asked after it. `src/branches.ts` decides which branch is on the screen. The app remembers it until the page is reloaded, and then shows the newest one.
+
 ## Run it
 
 Requires Node 26.15.1 or later in the 26 line, and pnpm 12.30.1 (`npm install --global pnpm@12.30.1`).

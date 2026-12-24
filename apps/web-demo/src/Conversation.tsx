@@ -4,15 +4,18 @@ import type {
   LocalState,
   Message,
   ModelDescriptor,
+  Uuid,
 } from '@ai-hub/contracts';
 import { formatTimestamp } from '@ai-hub/i18n';
 import { CircleAlert, CircleCheck, LoaderCircle, RotateCcw } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { ArtifactReference, ArtifactTile } from './ArtifactTile.tsx';
+import type { Branch } from './branches.ts';
 import { stageText } from './demo-text.ts';
 import { useFiles } from './files.ts';
 import { usePreferences } from './preferences.tsx';
-import { groupMessages, type ActiveRun, type LiveAnswer } from './run-view.ts';
+import { QuestionActions, QuestionEditor } from './Question.tsx';
+import { groupMessages, textOf, type ActiveRun, type LiveAnswer } from './run-view.ts';
 
 const Sources = ({ citations }: { readonly citations: readonly Citation[] }) => {
   const { t } = usePreferences();
@@ -61,10 +64,15 @@ const MessageCard = ({
   message,
   citations,
   modelName,
+  editor,
+  actions,
 }: {
   readonly message: Message;
   readonly citations: readonly Citation[];
   readonly modelName: (modelId: string | null) => string;
+  /** Shown instead of the text while a question is being edited. */
+  readonly editor?: ReactNode;
+  readonly actions?: ReactNode;
 }) => {
   const { t, locale } = usePreferences();
   const { samples } = useFiles();
@@ -94,14 +102,16 @@ const MessageCard = ({
           {time}
         </AnswerMeta>
       )}
-      <p className="message-text">
-        {message.contentParts.map((part, index) => {
-          if (part.type === 'text') return part.text;
-          if (part.type !== 'citation_ref') return null;
-          const number = cited.findIndex(({ id }) => id === part.citationId) + 1;
-          return number > 0 ? <sup key={index}>[{number}]</sup> : null;
-        })}
-      </p>
+      {editor || (
+        <p className="message-text">
+          {message.contentParts.map((part, index) => {
+            if (part.type === 'text') return part.text;
+            if (part.type !== 'citation_ref') return null;
+            const number = cited.findIndex(({ id }) => id === part.citationId) + 1;
+            return number > 0 ? <sup key={index}>[{number}]</sup> : null;
+          })}
+        </p>
+      )}
       {message.contentParts.map((part, index) => {
         switch (part.type) {
           case 'artifact_ref':
@@ -125,6 +135,7 @@ const MessageCard = ({
         }
       })}
       <Sources citations={cited} />
+      {actions}
     </article>
   );
 };
@@ -195,22 +206,41 @@ const Progress = ({ run }: { readonly run: ActiveRun }) => {
 
 export const Conversation = ({
   state,
-  messages,
+  branch,
+  storedCount,
   models,
   run,
   canAnswerAgain,
   onAgain,
+  edits,
+  canSendEdit,
+  estimate,
+  onEdit,
+  onSendEdit,
+  onVersion,
 }: {
   readonly state: LocalState;
-  /** The messages of the conversation on the screen. */
-  readonly messages: readonly Message[];
+  /** The part of the conversation on the screen. */
+  readonly branch: Branch;
+  /** All messages of the conversation, on every branch. */
+  readonly storedCount: number;
   readonly models: readonly ModelDescriptor[];
   readonly run: ActiveRun | null;
   /** The model that is selected in the composer answers. */
   readonly canAnswerAgain: boolean;
   readonly onAgain: (question: Message) => void;
+  /** The unsent text of the questions that are being edited. */
+  readonly edits: Readonly<Record<Uuid, string>>;
+  readonly canSendEdit: boolean;
+  /** What the next task costs. */
+  readonly estimate: ReactNode;
+  /** Null ends the editing without a new version. */
+  readonly onEdit: (questionId: Uuid, text: string | null) => void;
+  readonly onSendEdit: (question: Message) => void;
+  readonly onVersion: (questionId: Uuid) => void;
 }) => {
   const { t } = usePreferences();
+  const { messages, turns } = branch;
   const modelName = (modelId: string | null): string =>
     models.find(({ id }) => id === modelId)?.displayName ?? modelId ?? '';
 
@@ -231,18 +261,56 @@ export const Conversation = ({
     <section className="conversation" aria-labelledby="conversation-title">
       <h2 id="conversation-title">{t('history.title')}</h2>
       <ol className="messages">
-        {groups.map((group) => (
-          <li key={group[0]?.id} className={group.length > 1 ? 'comparison' : undefined}>
-            {group.map((message) => (
-              <MessageCard
-                key={message.id}
-                message={message}
-                citations={state.citations}
-                modelName={modelName}
-              />
-            ))}
-          </li>
-        ))}
+        {groups.map((group) => {
+          const [first] = group;
+          const turn = first && turns.get(first.id);
+          if (turn) {
+            const edited = edits[first.id];
+            return (
+              // Named after its place, so that the focus stays when another version is shown.
+              <li key={`after-${turn.previousId ?? 'nothing'}`}>
+                <MessageCard
+                  message={first}
+                  citations={state.citations}
+                  modelName={modelName}
+                  editor={
+                    edited !== undefined && (
+                      <QuestionEditor
+                        key={first.id}
+                        text={edited}
+                        canSend={canSendEdit}
+                        estimate={estimate}
+                        onChange={(text) => onEdit(first.id, text)}
+                        onSend={() => onSendEdit(first)}
+                        onCancel={() => onEdit(first.id, null)}
+                      />
+                    )
+                  }
+                  actions={
+                    <QuestionActions
+                      turn={turn}
+                      isEditing={edited !== undefined}
+                      onEdit={() => onEdit(first.id, textOf(first))}
+                      onVersion={onVersion}
+                    />
+                  }
+                />
+              </li>
+            );
+          }
+          return (
+            <li key={first?.id} className={group.length > 1 ? 'comparison' : undefined}>
+              {group.map((message) => (
+                <MessageCard
+                  key={message.id}
+                  message={message}
+                  citations={state.citations}
+                  modelName={modelName}
+                />
+              ))}
+            </li>
+          );
+        })}
         {run && run.answers.length > 0 && (
           <li
             className={
@@ -267,7 +335,7 @@ export const Conversation = ({
       ))}
       {run && <Sources citations={run.citations} />}
       <div className="conversation-footer">
-        <p className="helper">{t('history.count', { count: messages.length })}</p>
+        <p className="helper">{t('history.count', { count: storedCount })}</p>
         {lastQuestion && canAnswerAgain && (
           <button
             type="button"
