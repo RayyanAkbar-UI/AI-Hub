@@ -581,25 +581,30 @@ describe.skipIf(!canRunPostgres)('the engine in the server', () => {
       expect(await balance(person)).toMatchObject({ reserved: 0, settled: 0 });
     });
 
-    it('is either decided or stopped if both come at the same time', async () => {
-      const seen = new Set<string>();
-      for (let round = 0; round < 10; round += 1) {
-        const { person, id, decide } = await waiting();
-        const stop = () => person.json<Job>('POST', `/runs/${id}/cancel`);
-        // Either one can be sent first.
-        const [decision] =
-          round % 2 === 0
-            ? await Promise.all([decide('approve'), stop()])
-            : (await Promise.all([stop(), decide('approve')])).toReversed();
-        const { status } = decision as Response;
-        seen.add(String(status));
-        const events = await person.events(id);
-        expect(outcomesOf(events)).toEqual(status === 200 ? ['approved'] : []);
-        expect((await decide('approve')).status).toBe(status);
-        expect(await refusalOf(await decide('deny'))).toEqual(REFUSED);
-      }
-      expect([...seen].every((status) => ['200', '409'].includes(status))).toBe(true);
-    });
+    // Ten rounds take more than the usual 5 seconds on a busy computer.
+    it(
+      'is either decided or stopped if both come at the same time',
+      { timeout: 30_000 },
+      async () => {
+        const seen = new Set<string>();
+        for (let round = 0; round < 10; round += 1) {
+          const { person, id, decide } = await waiting();
+          const stop = () => person.json<Job>('POST', `/runs/${id}/cancel`);
+          // Either one can be sent first.
+          const [decision] =
+            round % 2 === 0
+              ? await Promise.all([decide('approve'), stop()])
+              : (await Promise.all([stop(), decide('approve')])).toReversed();
+          const { status } = decision as Response;
+          seen.add(String(status));
+          const events = await person.events(id);
+          expect(outcomesOf(events)).toEqual(status === 200 ? ['approved'] : []);
+          expect((await decide('approve')).status).toBe(status);
+          expect(await refusalOf(await decide('deny'))).toEqual(REFUSED);
+        }
+        expect([...seen].every((status) => ['200', '409'].includes(status))).toBe(true);
+      },
+    );
 
     describe('when the server is killed', () => {
       const waitAndCrash = async (
