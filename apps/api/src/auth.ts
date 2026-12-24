@@ -5,6 +5,7 @@ import { assertNoForeignSettings } from './config.ts';
 export interface SignedIn {
   readonly accountId: string;
   readonly displayName: string;
+  readonly email: string;
 }
 
 export interface Auth {
@@ -71,7 +72,9 @@ export const createAuth = (options: {
     find: async (request) => {
       if (!request.has('cookie')) return undefined;
       const session = await api.getSession({ headers: cookieOnly(request) });
-      return session ? { accountId: session.user.id, displayName: session.user.name } : undefined;
+      if (!session) return undefined;
+      const { id, name, email } = session.user;
+      return { accountId: id, displayName: name, email };
     },
   };
 };

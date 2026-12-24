@@ -73,8 +73,10 @@ Row security compares each row with the signed-in person, whom the server sets f
 | Name, address, password and sessions | Ledger entries and reservations, because the totals must stay correct |
 | Runs with all their events and answers | The version, language and times of the consent, marked as withdrawn |
 | Estimates | Audit records: which kind of action happened and when |
+| | The used invite: its hash, role, credits and times, and the random ID of the account |
+| | The counter of sign-in attempts: a hash of the address, removed at the first attempt after one day |
 
-What is kept carries only the random ID of the account. Nothing links that ID to a person any more.
+What is kept in the first four rows carries only the random ID of the account. Nothing links that ID to a person any more. The hash of an invite only shows that somebody who still has the invite once used it.
 
 ## Tests
 
@@ -93,6 +95,7 @@ The tests start a temporary PostgreSQL on 127.0.0.1 with the programs already on
 ## Limits
 
 - No model is connected yet. The orchestrator follows after P2-01, and until then every estimate is refused.
+- The server stops a whole run after `limits.timeoutSeconds`. The engine uses the same field for the longest silence of one answer (30 seconds), and it waits up to 2 minutes for an approval. Whoever connects the orchestrator has to give the runner a total time that covers every answer and the approval, or longer runs would be stopped too early.
 - There is no route yet to approve or deny an action during a run. An action that needs approval has to expire.
 - Credits of a run with unknown usage stay reserved. The function that settles them exists and is tested, but no route offers it yet.
 - All callers on one computer share the limit for sign-in attempts. Hosting would need a limit for each address.

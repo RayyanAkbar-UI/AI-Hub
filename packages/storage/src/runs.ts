@@ -54,13 +54,22 @@ const readRun = async (client: Client, ownerId: Uuid, runId: Uuid): Promise<Stor
 export const findRun = (app: Pool, ownerId: Uuid, runId: Uuid): Promise<StoredRun> =>
   asAccount(app, ownerId, (client) => readRun(client, ownerId, runId));
 
-export const listRuns = (app: Pool, ownerId: Uuid): Promise<StoredRun[]> =>
+/** All runs of a person with their events, which hold the answers. */
+export const listRuns = (
+  app: Pool,
+  ownerId: Uuid,
+): Promise<{ readonly run: StoredRun; readonly events: readonly RunEvent[] }[]> =>
   asAccount(app, ownerId, async (client) => {
-    const { rows } = await client.query<StoredRun>(
-      `${RUN} WHERE runs.owner_id = $1 ORDER BY runs.created_at, runs.id`,
+    // One statement, so that a run and its events are from the same moment.
+    const { rows } = await client.query<StoredRun & { events: RunEvent[] }>(
+      `SELECT found.*, (
+         SELECT coalesce(jsonb_agg(event ORDER BY seq), '[]') FROM run_events
+         WHERE owner_id = $1 AND run_id = found.id
+       ) AS events
+       FROM (${RUN} WHERE runs.owner_id = $1) AS found ORDER BY "createdAt", id`,
       [ownerId],
     );
-    return rows;
+    return rows.map(({ events, ...run }) => ({ run, events }));
   });
 
 /** The epoch the client knows must be the one of the account. A shared lock keeps it so. */
@@ -365,7 +374,12 @@ export const finishRun = (
   runId: Uuid,
   result: RunResult,
   overrun: Omit<RunResult, 'usage'> = result,
-): Promise<{ readonly run: StoredRun; readonly isFirst: boolean }> =>
+): Promise<{
+  readonly run: StoredRun;
+  readonly isFirst: boolean;
+  /** Also true for a repeat, whose first answer may have been lost. */
+  readonly isAboveReservation: boolean;
+}> =>
   asAccount(app, ownerId, async (client) => {
     const reservation = await lockReservation(client, ownerId, runId);
     const { rows } = await client.query<{ finished_at: Date | null }>(
@@ -373,7 +387,16 @@ export const finishRun = (
       [ownerId, runId],
     );
     if (single(rows).finished_at) {
-      return { run: await readRun(client, ownerId, runId), isFirst: false };
+      const { rowCount: overruns } = await client.query(
+        `SELECT FROM audit_events
+         WHERE actor_id = $1 AND action = 'charge.above_reservation' AND resource_id = $2`,
+        [ownerId, reservation.id],
+      );
+      return {
+        run: await readRun(client, ownerId, runId),
+        isFirst: false,
+        isAboveReservation: overruns !== 0,
+      };
     }
     const booking = await book(client, ownerId, reservation, result.usage);
     const { status, errorCode, resultRefs = [], events } = booking === 'overrun' ? overrun : result;
@@ -391,7 +414,11 @@ export const finishRun = (
       seq += 1;
       await insertEvent(client, ownerId, { ...event, seq });
     }
-    return { run: await readRun(client, ownerId, runId), isFirst: true };
+    return {
+      run: await readRun(client, ownerId, runId),
+      isFirst: true,
+      isAboveReservation: booking === 'overrun',
+    };
   });
 
 /**

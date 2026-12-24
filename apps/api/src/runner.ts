@@ -102,7 +102,9 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
   const store = async (ownerId: Uuid, runId: Uuid, results: [RunResult, RunResult]) => {
     for (let attempt = 1; ; attempt += 1) {
       try {
-        const { run } = await finishRun(app, ownerId, runId, ...results);
+        const { run, isAboveReservation } = await finishRun(app, ownerId, runId, ...results);
+        // Explains why new runs are paused from now on.
+        if (isAboveReservation) log('run.charge_above_reservation', { runId });
         log('run.finished', { runId, code: run.errorCode ?? run.status });
         return;
       } catch (error) {

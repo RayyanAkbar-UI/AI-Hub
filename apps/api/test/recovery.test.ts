@@ -123,7 +123,7 @@ describe.skipIf(!canRunPostgres)('restart, limits and logs', () => {
       server.breakNextCommit('reserve:', 'after');
       expect(await refusalOf(await send())).toEqual(FAILED);
       const { runs } = await person.json<AccountExport>('GET', '/me/data');
-      const job = await person.json<Job>('POST', `/runs/${runs[0]?.id ?? ''}/cancel`);
+      const job = await person.json<Job>('POST', `/runs/${runs[0]?.job.id ?? ''}/cancel`);
       expect(job.status).toBe('cancelled');
       const { balance } = CreditStatementSchema.parse(await person.json('GET', '/credits'));
       expect(balance).toMatchObject({ reserved: 0, settled: 0 });

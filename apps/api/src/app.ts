@@ -210,11 +210,12 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
 
   const signIn = async (c: Request, email: string, password: string): Promise<Response> => {
     const cookies = await auth.signIn(email, password);
-    if (!cookies) throw new Refusal('NOT_SIGNED_IN');
+    // NOT_SIGNED_IN would ask the person to do what they just did.
+    if (!cookies) throw new Refusal('INVALID_INPUT');
     const cookie = cookies.map((line) => line.split(';')[0]).join('; ');
     const person = await auth.find(new Headers({ cookie }));
     const account = person && (await findAccount(pool, person.accountId));
-    if (!account) throw new Refusal('NOT_SIGNED_IN');
+    if (!account) throw new Refusal('INVALID_INPUT');
     const body = await describeAccount({ ...account, ...person });
     for (const line of cookies) c.header('Set-Cookie', line, { append: true });
     return c.json(body);
@@ -327,8 +328,12 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
     const { entries } = await readCredits(pool, account.id);
     const data: AccountExport = {
       account: await describeAccount(account),
+      email: account.email,
       consents: (await listConsents(pool, account.id)).map(toConsent),
-      runs: (await listRuns(pool, account.id)).map((run) => toJob(account.id, run)),
+      runs: (await listRuns(pool, account.id)).map(({ run, events }) => ({
+        job: toJob(account.id, run),
+        events: [...events],
+      })),
       ledger: entries.map(toEntry),
     };
     return c.json(data);

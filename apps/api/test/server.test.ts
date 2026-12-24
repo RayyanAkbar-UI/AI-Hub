@@ -41,6 +41,7 @@ const originOf = async (browser: Browser): Promise<string> =>
   new URL((await browser.send('GET', '/me')).url).origin;
 
 const NOT_SIGNED_IN = [401, toContractCode('NOT_SIGNED_IN')];
+const WRONG_SIGN_IN = [400, 'INVALID_INPUT'];
 const PAUSED = [503, toContractCode('RUNS_PAUSED')];
 const NOT_FOUND = [404, 'INVALID_INPUT'];
 
@@ -160,8 +161,8 @@ describe.skipIf(!canRunPostgres)('local server', () => {
       const password = 'wrong password 1';
       const attempt = (address: string) =>
         server.browser().send('POST', '/auth/sign-in', { email: address, password });
-      expect(await refusalOf(await attempt(email))).toEqual(NOT_SIGNED_IN);
-      expect(await refusalOf(await attempt('nobody@example.test'))).toEqual(NOT_SIGNED_IN);
+      expect(await refusalOf(await attempt(email))).toEqual(WRONG_SIGN_IN);
+      expect(await refusalOf(await attempt('nobody@example.test'))).toEqual(WRONG_SIGN_IN);
     });
 
     it('ends the session on the server as well', async () => {
@@ -493,6 +494,24 @@ describe.skipIf(!canRunPostgres)('local server', () => {
     await server.admin.json('POST', '/admin/beta/pause', { isPaused: false });
   });
 
+  it.each(['before', 'after'] as const)(
+    'logs a charge above the estimate once, also with a fault %s the commit',
+    async (moment) => {
+      const person = await server.addPerson(100);
+      server.breakNextCommit('charge.above_reservation', moment);
+      const { id } = await runScript(person, 'too-expensive');
+      const written = () =>
+        server.log
+          .map((line) => JSON.parse(line) as Record<string, unknown>)
+          .filter(({ runId }) => runId === id)
+          .map(({ event }) => event);
+      // After a fault, the run is stored a moment before the server knows it.
+      await expect.poll(written).toContain('run.finished');
+      expect(written()).toEqual(['run.charge_above_reservation', 'run.finished']);
+      await server.admin.json('POST', '/admin/beta/pause', { isPaused: false });
+    },
+  );
+
   it('lists what the executor offers', async () => {
     const person = await server.addPerson();
     expect(ModelListSchema.parse(await person.json('GET', '/models')).models).toEqual([]);
@@ -500,14 +519,27 @@ describe.skipIf(!canRunPostgres)('local server', () => {
 
   it('exports and deletes the data of a person', async () => {
     const person = await server.addPerson(100);
-    await runScript(person, 'answer');
+    const job = await runScript(person, 'answer');
+    const events = await person.events(job.id);
+    const refused = await start(person, taskRequest('refuse'));
+    await person.events(refused.id);
     const data = AccountExportSchema.parse(await person.json('GET', '/me/data'));
     expect(data).toMatchObject({
       account: { id: person.account.id },
+      email: person.email,
       consents: [{ consentVersion: 'test-1', displayedLocale: 'id', revokedAt: null }],
-      runs: [{ status: 'completed' }],
+      runs: [{ job: { status: 'completed' } }, { job: { status: 'failed' } }],
     });
-    expect(data.ledger).toHaveLength(4);
+    // The answer is in the events. The stand-in answers with the prompt.
+    expect(data.runs[0]).toEqual({ job, events });
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        kind: 'text.delta',
+        payload: expect.objectContaining({ text: 'answer' }) as unknown,
+      }),
+    );
+    expect(data.runs[1]?.events.map(({ kind }) => kind)).toEqual(['run.started', 'run.failed']);
+    expect(data.ledger).toHaveLength(6);
 
     const { cookie } = person;
     expect((await person.send('DELETE', '/me/data')).status).toBe(204);
@@ -515,6 +547,6 @@ describe.skipIf(!canRunPostgres)('local server', () => {
     expect(await refusalOf(await person.send('GET', '/me'))).toEqual(NOT_SIGNED_IN);
     const { email, password } = person;
     const again = await server.browser().send('POST', '/auth/sign-in', { email, password });
-    expect(await refusalOf(again)).toEqual(NOT_SIGNED_IN);
+    expect(await refusalOf(again)).toEqual(WRONG_SIGN_IN);
   });
 });
