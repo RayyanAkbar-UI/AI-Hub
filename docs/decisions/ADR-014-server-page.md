@@ -15,7 +15,7 @@ The local server (ADR-013) had no page of its own. A person needs one to redeem 
 - The page is a second build of `apps/web-demo`, stored in `apps/api/dist/page`. The local server delivers it from 127.0.0.1, so page and API have one origin.
 - The policy of the page is `connect-src 'self'`. It is in the file and in the headers of the server. No setting can point the page at another address.
 - There is no service worker, so an old page cannot stay in front of a new server.
-- Both builds use the same interface, which knows only the `AiHubClient` contract. The new package `packages/server-client` implements it over HTTP. Only the entry file of the new build may import that package, and lint enforces it. It needs no new package from npm.
+- Both builds use the same interface, which knows only the `AiHubClient` contract. The new package `packages/server-client` implements it over HTTP. Only the entry file of the new build may import that package. Lint enforces it, and a test follows every import of the demo. It needs no new package from npm.
 
 ### Where data lives
 
@@ -23,7 +23,7 @@ The local server (ADR-013) had no page of its own. A person needs one to redeem 
 | --- | --- |
 | Server | Account, consent, runs, events with the simulated answers, estimates, credits |
 | Browser, in IndexedDB | Conversations with questions and answers, projects, notes, and the list of runs that are not finished |
-| Browser, in `localStorage` | Language, theme, whether the introduction was seen, and a note while a deletion is not finished. The note holds the epoch of the account and whether the server confirmed the deletion. |
+| Browser, in `localStorage` | Language, theme, whether the introduction was seen, and one note for each deletion that is not finished. A note holds the epoch of the account, the time and whether the server confirmed the deletion. |
 | `HttpOnly` cookie | The session. No script can read it. |
 
 - The server does not store questions, as ADR-013 says.
@@ -59,7 +59,9 @@ The interface knows only the epoch of the browser. The client compares it, sends
 ### Export and deletion
 
 - The export is one file with the data of the server and that of this browser.
-- A deletion is noted first, then done on the server, then in the browser. If the page closes in between, it continues at the next visit. If the browser does not delete, the page says so and offers to try again. If the server refuses, both sides stay as they are.
+- A deletion is noted first, then done on the server, and only after the server confirms it, in the browser. If the server refuses, both sides stay as they are.
+- Only the server's own answer to the deletion confirms it. If that answer is lost and the person is no longer signed in, the session may just as well have expired, so the page keeps the data and says that the deletion is not confirmed. A refused sign-in proves nothing either. The person can sign in, which shows that the account still exists, or delete only the data in this browser after a separate question.
+- Each account has a note of its own, so several unfinished deletions do not affect each other. A confirmed one continues at the next visit. If the browser still does not delete the data, the entrance and the account page of whoever is signed in next say so and offer to try again. An unconfirmed one is shown at the entrance only.
 - The page names what the server keeps, as listed in ADR-013.
 
 ## Tests
@@ -82,6 +84,7 @@ The interface knows only the epoch of the browser. The client compares it, sends
 
 - Conversations stay in the browser after signing out, and they are not encrypted. Somebody who uses the same profile of the browser can read them with its developer tools. The page says so. Each person should have a profile of their own.
 - Conversations do not move to another browser. Deleting the account does not reach data in other browsers, and the page says so.
+- If the answer to a deletion is lost, the page cannot find out by itself whether the account was deleted. The server answers a deleted account and an expired session in the same way.
 - Credits of a run with unknown usage stay held. The page shows and explains them but cannot release them, because the server has no route for that yet (ADR-013).
 - The list of credit entries ends after the newest 100. The totals always cover everything.
 - A run may start on the server although its question could not be stored in the browser. The page then stops it, but answers that were complete by then are charged.

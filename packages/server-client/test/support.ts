@@ -70,9 +70,12 @@ export const createProfile = (server: TestServer) => {
   const stores = new Map<Uuid, StateStore>();
   const storage = new Map<string, string>();
   const signalFor = createBus();
-  const brokenStores = new Set<'read' | 'update' | 'delete'>();
+  const brokenStores = new Set<'read' | 'update'>();
+  /** Accounts whose data this browser fails to delete. */
+  const stuckStores = new Set<Uuid>();
   const tabs: Tab[] = [];
-  let answered: { readonly path: RegExp; readonly call: () => void } | undefined;
+  let requested: { readonly path: RegExp; readonly call: () => void } | undefined;
+  let answered: typeof requested;
 
   /** Ends the stream after some events, as a lost connection does. */
   const cut = (response: Response, events: number): Response => {
@@ -102,6 +105,10 @@ export const createProfile = (server: TestServer) => {
       ({ path: pattern, remaining }) => remaining > 0 && pattern.test(`${method} ${path}`),
     );
     if (fault) fault.remaining -= 1;
+    if (requested?.path.test(`${method} ${path}`)) {
+      requested.call();
+      requested = undefined;
+    }
     if (fault?.trouble === 'lost') throw new TypeError('Failed to fetch');
     if (network.cookie) headers.set('cookie', network.cookie);
     if (method !== 'GET') headers.set('origin', network.origin);
@@ -148,7 +155,7 @@ export const createProfile = (server: TestServer) => {
       },
       openStore,
       deleteStore: async (epoch) => {
-        if (brokenStores.has('delete')) throw new Error('The disk is full');
+        if (stuckStores.has(epoch)) throw new Error('The disk is full');
         stores.delete(epoch);
       },
       tabs: signalFor('session'),
@@ -156,6 +163,7 @@ export const createProfile = (server: TestServer) => {
         getItem: (key) => storage.get(key) ?? null,
         setItem: (key, value) => void storage.set(key, value),
         removeItem: (key) => void storage.delete(key),
+        keys: () => [...storage.keys()],
       },
       // Faults are repeated at once, but the limit for a silent server is not reached.
       wait: (milliseconds, signal) =>
@@ -189,12 +197,18 @@ export const createProfile = (server: TestServer) => {
     storage,
     stores,
     brokenStores,
+    stuckStores,
     fail: (path: RegExp, trouble: Trouble, times = 1): void => {
       faults.push({ path, trouble, remaining: times });
     },
     repair: (): void => {
       faults.length = 0;
       brokenStores.clear();
+      stuckStores.clear();
+    },
+    /** Calls back once when the page sends such a request, before the server gets it. */
+    onRequest: (path: RegExp, call: () => void): void => {
+      requested = { path, call };
     },
     /** Calls back between an answer of the server and the page. */
     onAnswer: (path: RegExp, call: () => void): void => {

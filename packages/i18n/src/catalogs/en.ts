@@ -351,16 +351,25 @@ export const en = {
     'The account could not be created. The invite code may be wrong, used or expired, or the email address may already be taken.',
   'server.signInRefused': 'The email address or the password is wrong.',
   'server.signedOut': 'You have signed out.',
-  'server.sessionEnded':
-    'Your session has ended. Sign in again to continue. Your conversations are still in this browser.',
+  'server.sessionEnded': 'Your session has ended. Sign in again to continue.',
   'server.accountDeleted': 'Your account was deleted from the server.',
-  'server.deletionUnconfirmed':
-    'The server has not confirmed that your account was deleted. Try to sign in. If that still works, delete the account once more.',
+  'server.deletionUnconfirmed': 'The server has not confirmed that your account was deleted.',
   'server.localDeleted':
     'The conversations and other data of that account in this browser were deleted as well.',
   'server.localLeft':
-    'The conversations and other data of that account in this browser could not be deleted yet. Close other AI Hub tabs, then try again.',
+    'The account that was deleted on {time} still has conversations and other data in this browser. Close other AI Hub tabs, then try again.',
   'server.localRetry': 'Delete from this browser',
+  'server.localUnconfirmed':
+    'The server has not confirmed the deletion of an account that was requested on {time}. The conversations and other data of that account are still in this browser.',
+  'server.localUnconfirmedHelp':
+    'Try to sign in to that account. If it works, the account was not deleted and you can delete it again. If it does not, you can delete its data from this browser only.',
+  'server.localAsk': 'Delete the data of that account from this browser?',
+  'server.localWhat':
+    'The conversations, projects and notes of that account are stored only in this browser and will be lost. The account on the server is not deleted by this. This cannot be undone.',
+  'server.localFailed':
+    'The data could not be deleted yet. Close other AI Hub tabs, make sure that the server is running, then try again.',
+  'server.localOnlyDeleted':
+    'The data of that account in this browser was deleted. The server has not confirmed that the account was deleted as well.',
   'server.creditsIntro': 'All numbers on this page come from the server and are only simulated.',
   'server.creditsLoading': 'Loading credits…',
   'server.creditsAvailable': 'Available',
@@ -425,7 +434,7 @@ export const en = {
   'server.exportDone': 'Your data was downloaded.',
   'server.deleteTitle': 'Delete the account',
   'server.deleteIntro':
-    'The account is deleted from the server, and then its data is deleted from this browser. Data in other browsers is not deleted.',
+    'The account is deleted from the server. Once the server confirms it, its data is deleted from this browser. Data in other browsers is not deleted.',
   'server.deleteAction': 'Delete my account',
   'server.deleteAsk': 'Delete this account?',
   'server.deleteWhat':
@@ -435,7 +444,7 @@ export const en = {
   'server.deleteRunning':
     'A task is still running. Stop it or wait for it, then delete the account again. Nothing was deleted yet.',
   'server.deleteUnclear':
-    'The server did not answer, so it is not clear whether the account was deleted. This page will check on its own.',
+    'The server did not answer, so it is not clear whether the account was deleted. The data in this browser was not deleted. If you are still signed in when the server answers again, delete the account once more.',
   'server.aboutStorage':
     'The conversations, drafts, projects, notes and preferences of this account are stored in this browser without encryption, also after you sign out. The local server on this computer stores the account, the answers and the credits. Nothing is sent to the internet.',
   'server.dataTitle': 'The data is stored on this computer',

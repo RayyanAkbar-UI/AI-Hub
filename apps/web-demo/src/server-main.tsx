@@ -56,6 +56,7 @@ const createSession = () =>
       getItem: (key) => localStorage.getItem(key),
       setItem: (key, value) => localStorage.setItem(key, value),
       removeItem: (key) => localStorage.removeItem(key),
+      keys: () => Object.keys(localStorage),
     },
   });
 type Session = ReturnType<typeof createSession>;
@@ -91,6 +92,7 @@ const Workspace = ({
 }) => {
   const connection = useReadable(session.connection);
   const statement = useReadable(client.statement);
+  const pending = useReadable(session.pending);
   const service = useMemo(
     (): RunService => ({
       statement: client.statement,
@@ -118,11 +120,13 @@ const Workspace = ({
             onSignOut={session.signOut}
             onExport={session.exportData}
             onDelete={session.deleteAccount}
+            pending={pending}
+            onDeleteLeftovers={session.deleteLeftovers}
           />
         ),
       },
     ],
-    [session, client],
+    [session, client, pending],
   );
   const isLost = connection === 'lost';
   const isPaused = statement?.isPaused ?? false;
@@ -202,6 +206,7 @@ const Message = ({ text }: { readonly text: 'server.unreachableBody' }) => {
 const ServerPage = ({ session }: { readonly session: Session }) => {
   const view = useReadable(session.view);
   const connection = useReadable(session.connection);
+  const pending = useReadable(session.pending);
   /** True once the entrance was on the screen, so that a sign-in moves the focus. */
   const [cameFromGate, setCameFromGate] = useState(false);
   const isSignedOut = view.status === 'signed_out';
@@ -228,7 +233,7 @@ const ServerPage = ({ session }: { readonly session: Session }) => {
         <Texts stores={gate.stores}>
           <Gate
             reason={view.reason}
-            hasLeftovers={view.hasLeftovers}
+            pending={pending}
             isConnected={connection === 'ok'}
             onSignIn={session.signIn}
             onRedeem={session.redeem}

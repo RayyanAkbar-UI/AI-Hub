@@ -17,6 +17,7 @@ import {
   type SubmitEvent,
 } from 'react';
 import { ModeBadge } from './Header.tsx';
+import { Leftovers, type Leftover } from './Leftovers.tsx';
 import { usePreferences } from './preferences.tsx';
 import { LanguageChoice, ThemeChoice } from './Segmented.tsx';
 
@@ -31,6 +32,8 @@ type GateText = Exclude<
   | 'server.runCredits'
   | 'server.runHeld'
   | 'server.accountConsentAt'
+  | 'server.localLeft'
+  | 'server.localUnconfirmed'
 >;
 
 /** The entrance and every other screen without a workspace. It says that all is simulated. */
@@ -47,7 +50,10 @@ export const GateFrame = ({
   const { t } = usePreferences();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (takesFocus) heading.current?.focus({ preventScroll: true });
+    if (!takesFocus) return;
+    heading.current?.focus({ preventScroll: true });
+    // The page was scrolled to a button of the workspace.
+    window.scrollTo(0, 0);
   }, [takesFocus]);
   return (
     <>
@@ -207,12 +213,12 @@ const EntranceForm = <T,>({
 };
 
 export interface GateProps {
-  readonly reason: 'signed_out' | 'ended' | 'deleted' | 'deletion_unconfirmed' | null;
-  readonly hasLeftovers: boolean;
+  readonly reason: keyof typeof REASONS | null;
+  readonly pending: readonly Leftover[];
   readonly isConnected: boolean;
   readonly onSignIn: (input: SignInRequest) => Promise<void>;
   readonly onRedeem: (input: RedeemInviteRequest) => Promise<void>;
-  readonly onDeleteLeftovers: () => Promise<void>;
+  readonly onDeleteLeftovers: (epoch: string) => Promise<void>;
 }
 
 const REASONS = {
@@ -220,23 +226,24 @@ const REASONS = {
   ended: 'server.sessionEnded',
   deleted: 'server.accountDeleted',
   deletion_unconfirmed: 'server.deletionUnconfirmed',
+  local_deleted: 'server.localOnlyDeleted',
 } as const;
 
 export const Gate = ({
   reason,
-  hasLeftovers,
+  pending,
   isConnected,
   onSignIn,
   onRedeem,
   onDeleteLeftovers,
 }: GateProps) => {
   const { t, locale } = usePreferences();
-  const isDeletion = reason === 'deleted' || reason === 'deletion_unconfirmed';
+  const isAllDeleted = reason === 'deleted' && !pending.some(({ isConfirmed }) => isConfirmed);
   return (
     <GateFrame titleKey="server.gateTitle" takesFocus={reason !== null}>
       <div role="status" className="status">
         {reason && t(REASONS[reason])}
-        {isDeletion && !hasLeftovers && <> {t('server.localDeleted')}</>}
+        {isAllDeleted && <> {t('server.localDeleted')}</>}
       </div>
       {!isConnected && (
         <p className="warning">
@@ -244,24 +251,7 @@ export const Gate = ({
           {t('server.unreachableTitle')}
         </p>
       )}
-      {hasLeftovers && (
-        <div className="panel">
-          <p className="warning">
-            <TriangleAlert size={20} aria-hidden="true" />
-            {t('server.localLeft')}
-          </p>
-          <div className="button-row">
-            <button
-              type="button"
-              className="button button-danger"
-              // It stays on the screen if this fails.
-              onClick={() => void onDeleteLeftovers().catch(() => undefined)}
-            >
-              {t('server.localRetry')}
-            </button>
-          </div>
-        </div>
-      )}
+      <Leftovers pending={pending} onDelete={onDeleteLeftovers} />
       <p className="intro">{t('server.gateIntro')}</p>
 
       <EntranceForm<SignInRequest>

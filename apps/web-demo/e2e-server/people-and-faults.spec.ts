@@ -3,6 +3,7 @@ import {
   chooseLanguage,
   enter,
   expect,
+  expectAccessible,
   newPerson,
   notice,
   redeem,
@@ -188,34 +189,127 @@ test('says after a reload that a task never reached the server', async ({ page, 
   await expect(page.locator('.credits')).toHaveText(text.id.balance(100));
 });
 
-test('says when the browser keeps the data of a deleted account', async ({ page, server }) => {
-  await page.addInitScript(() => {
+/** Lets a test decide when this browser can delete a database. */
+const breakDeletion = (page: Page) =>
+  page.addInitScript(() => {
     const original = indexedDB.deleteDatabase.bind(indexedDB);
-    IDBFactory.prototype.deleteDatabase = function (name) {
+    IDBFactory.prototype.deleteDatabase = (name) => {
       if (Reflect.get(globalThis, 'isRepaired')) return original(name);
       throw new DOMException('Broken for this test');
     };
   });
-  const person = await enter(page, server);
-  await page.goto('/#account');
-  await page.getByRole('button', { name: text.id.deleteAccount }).click();
-  await page.getByRole('dialog').getByRole('button', { name: text.id.deleteAccount }).click();
-  await expect(page.getByText(text.id.deleted)).toBeVisible();
-  const retry = page.getByRole('button', { name: 'Hapus dari peramban ini' });
-  await retry.click();
-  await page.reload();
-  await expect(retry).toBeVisible();
-  await page.evaluate(() => Object.assign(globalThis, { isRepaired: true }));
-  await retry.click();
-  await expect(retry).toHaveCount(0);
-  expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
+const repairDeletion = (page: Page) =>
+  page.evaluate(() => Object.assign(globalThis, { isRepaired: true }));
+const databases = (page: Page) => page.evaluate(async () => (await indexedDB.databases()).length);
 
-  const form = page.locator('form').first();
-  await form.getByLabel(text.id.email).fill(person.email);
-  await form.getByLabel(text.id.password).fill(person.password);
-  await form.getByRole('button', { name: text.id.signIn }).click();
-  await expect(page.getByText('Alamat email atau kata sandi salah.')).toBeVisible();
-});
+const askForDeletion = async (page: Page, locale: Locale): Promise<void> => {
+  const name = text[locale].deleteAccount;
+  await page.goto('/#account');
+  await page.getByRole('button', { name }).click();
+  await page.getByRole('dialog').getByRole('button', { name }).click();
+};
+
+for (const locale of LOCALES) {
+  const t = text[locale];
+
+  test(`finishes the deletions of two accounts later (${locale})`, async ({ page, server }) => {
+    await breakDeletion(page);
+    await enter(page, server, { locale });
+    await askForDeletion(page, locale);
+    await expect(page.getByText(t.deleted)).toBeVisible();
+    const retry = page.getByRole('button', { name: t.deleteHere });
+    // The button has another name while it works, so the text shows what is left.
+    const left = page.getByText(t.leftOver);
+    await expect(left).toHaveCount(1);
+
+    // The next person sees it as well, and deletes their own account.
+    await redeem(page, await newPerson(server), locale);
+    await page.goto('/#account');
+    await expect(left).toHaveCount(1);
+    await expectAccessible(page, 'account with leftovers');
+    await askForDeletion(page, locale);
+    await expect(left).toHaveCount(2);
+    await page.reload();
+    await expect(left).toHaveCount(2);
+    await retry.first().click();
+    await expect(page.getByText(t.deleteHereFailed)).toBeVisible();
+    await expect(left).toHaveCount(2);
+
+    // Both can be finished, and a third account keeps its data.
+    await redeem(page, await newPerson(server), locale);
+    await startTask(page, locale, 'Halo');
+    await expect(notice(page)).toHaveText(t.completed);
+    await page.goto('/#account');
+    await expect(left).toHaveCount(2);
+    await repairDeletion(page);
+    await retry.first().click();
+    await expect(left).toHaveCount(1);
+    await retry.click();
+    await expect(left).toHaveCount(0);
+    expect(await databases(page)).toBe(1);
+    await page.reload();
+    await expect(left).toHaveCount(0);
+    await page.goto('/#chat');
+    await expect(page.locator('main')).toContainText('Halo');
+  });
+
+  test(`keeps the data here while a deletion is not confirmed (${locale})`, async ({
+    page,
+    context,
+    server,
+  }) => {
+    const person = await enter(page, server, { locale });
+    await startTask(page, locale, 'Halo');
+    await expect(notice(page)).toHaveText(t.completed);
+    // The first request never arrives, and then the session is over.
+    let isFirst = true;
+    await page.route('**/api/v1/me/data', async (route) => {
+      if (!isFirst) return route.continue();
+      isFirst = false;
+      await context.clearCookies();
+      return route.abort();
+    });
+    await askForDeletion(page, locale);
+    await expect(page.getByText(t.unconfirmed, { exact: true })).toBeVisible();
+    await expect(page.getByText(t.deleted)).toHaveCount(0);
+    await expect(page.getByText(t.unconfirmedHere)).toBeVisible();
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+    await expectAccessible(page, 'unconfirmed deletion');
+
+    // It still exists, so nothing is lost.
+    await page.reload();
+    await expect(page.getByText(t.unconfirmedHere)).toBeVisible();
+    await signIn(page, person, locale);
+    await page.goto('/#chat');
+    await expect(page.locator('main')).toContainText('Halo');
+    await page.unroute('**/api/v1/me/data');
+
+    // This time the server deletes the account, but its answer is lost.
+    isFirst = true;
+    await page.route('**/api/v1/me/data', async (route) => {
+      if (!isFirst) return route.continue();
+      isFirst = false;
+      await route.fetch();
+      return route.abort();
+    });
+    await askForDeletion(page, locale);
+    await expect(page.getByText(t.unconfirmed, { exact: true })).toBeVisible();
+    expect(await databases(page)).toBe(1);
+
+    // Only the person can delete the last copy, after a question.
+    await page.getByRole('button', { name: t.deleteHere }).click();
+    const dialog = page.getByRole('dialog');
+    await expectAccessible(page, 'question about the last copy');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    expect(await databases(page)).toBe(1);
+    await page.getByRole('button', { name: t.deleteHere }).click();
+    await dialog.getByRole('button', { name: t.deleteHere }).click();
+    await expect(page.getByText(t.deletedHereOnly)).toBeVisible();
+    await expect(page.getByText(t.unconfirmedHere)).toHaveCount(0);
+    expect(await databases(page)).toBe(0);
+  });
+}
 
 test('keeps the account when the server refuses its deletion', async ({ page, server }) => {
   await enter(page, server);

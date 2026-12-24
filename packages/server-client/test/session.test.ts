@@ -24,7 +24,7 @@ describe.skipIf(!canRunPostgres)('the session of a browser', () => {
   it('redeems an invite, signs out and signs in again', async () => {
     const profile = newProfile();
     const tab = await profile.openTab();
-    expect(tab.view()).toEqual({ status: 'signed_out', reason: null, hasLeftovers: false });
+    expect(tab.view()).toEqual({ status: 'signed_out', reason: null });
 
     const person = await newPerson(server);
     await tab.session.redeem(person);
@@ -80,9 +80,7 @@ describe.skipIf(!canRunPostgres)('the session of a browser', () => {
     await expect.poll(() => two.view().status).toBe('signed_in');
 
     await one.session.signOut();
-    await expect
-      .poll(two.view)
-      .toEqual({ status: 'signed_out', reason: 'ended', hasLeftovers: false });
+    await expect.poll(two.view).toEqual({ status: 'signed_out', reason: 'ended' });
   });
 
   it('refuses a task from a tab that has not noticed the change', async () => {
@@ -161,7 +159,7 @@ describe.skipIf(!canRunPostgres)('the session of a browser', () => {
       const { profile, tab, person, epoch } = await prepare();
       const second = await profile.openTab();
       await tab.session.deleteAccount();
-      expect(tab.view()).toEqual({ status: 'signed_out', reason: 'deleted', hasLeftovers: false });
+      expect(tab.view()).toEqual({ status: 'signed_out', reason: 'deleted' });
       expect(profile.stores.has(epoch)).toBe(false);
       expect(profile.storage.size).toBe(0);
       await expect.poll(() => second.view().status).toBe('signed_out');
@@ -186,61 +184,173 @@ describe.skipIf(!canRunPostgres)('the session of a browser', () => {
       await client.cancel(id);
     });
 
-    it('also if the answer of the server is lost', async () => {
-      const { profile, tab, epoch } = await prepare();
-      profile.fail(/^DELETE/, 'unanswered');
-      await tab.session.deleteAccount();
-      expect(tab.view()).toMatchObject({ reason: 'deleted', hasLeftovers: false });
-      expect(profile.stores.has(epoch)).toBe(false);
-    });
-
     it('and says so if the browser keeps its part', async () => {
       const { profile, tab, epoch } = await prepare();
-      profile.brokenStores.add('delete');
+      profile.stuckStores.add(epoch);
       await tab.session.deleteAccount();
-      expect(tab.view()).toMatchObject({ reason: 'deleted', hasLeftovers: true });
-      await expect(tab.session.deleteLeftovers()).rejects.toThrow();
+      expect(tab.view()).toMatchObject({ reason: 'deleted' });
+      expect(tab.session.pending.get()).toMatchObject([{ epoch, isConfirmed: true }]);
+      await expect(tab.session.deleteLeftovers(epoch)).rejects.toThrow();
       // A reload does not forget it.
       const next = await profile.openTab();
-      expect(next.view()).toMatchObject({ reason: 'deleted', hasLeftovers: true });
+      expect(next.view()).toMatchObject({ reason: 'deleted' });
+      expect(next.session.pending.get()).toMatchObject([{ epoch, isConfirmed: true }]);
       profile.repair();
-      await next.session.deleteLeftovers();
-      expect(next.view()).toMatchObject({ reason: 'deleted', hasLeftovers: false });
+      await next.session.deleteLeftovers(epoch);
+      expect(next.view()).toMatchObject({ reason: 'deleted' });
+      expect(next.session.pending.get()).toEqual([]);
+      await expect.poll(tab.session.pending.get).toEqual([]);
       expect(profile.stores.has(epoch)).toBe(false);
+      expect(profile.storage.size).toBe(0);
     });
 
-    it('later in the browser, if the page was closed too early', async () => {
+    it('later in the browser, if the page was closed after the confirmation', async () => {
       const { profile, tab, epoch } = await prepare();
-      // The first try deletes the account, but the page never learns it.
-      profile.fail(/^DELETE/, 'unanswered', 1);
-      profile.fail(/^DELETE/, 'lost', 2);
-      await expect(tab.session.deleteAccount()).rejects.toMatchObject({
-        data: { code: 'SERVER_FAILED' },
-      });
+      profile.stuckStores.add(epoch);
+      await tab.session.deleteAccount();
       await profile.closeTab(tab);
+      profile.repair();
       const next = await profile.openTab();
-      expect(next.view()).toEqual({
-        status: 'signed_out',
-        reason: 'deletion_unconfirmed',
-        hasLeftovers: false,
-      });
+      expect(next.view()).toEqual({ status: 'signed_out', reason: 'deleted' });
+      expect(next.session.pending.get()).toEqual([]);
       expect(profile.stores.has(epoch)).toBe(false);
     });
 
-    it('not in the browser if the server never got the request', async () => {
-      const { profile, tab, epoch } = await prepare();
+    /** Ends the session on the server, as its expiry does, before the next request. */
+    const expire = (profile: Profile): void => {
+      profile.network.cookie = '';
+    };
+
+    it('and keeps the browser data if the answer of the server is lost', async () => {
+      const { profile, tab, person, epoch } = await prepare();
+      profile.fail(/^DELETE/, 'unanswered');
+      await tab.session.deleteAccount();
+      expect(tab.view()).toEqual({ status: 'signed_out', reason: 'deletion_unconfirmed' });
+      expect(tab.session.pending.get()).toMatchObject([{ epoch, isConfirmed: false }]);
+      expect(profile.stores.has(epoch)).toBe(true);
+      // The account is gone, but a refused sign-in is no proof of that either.
+      await expect(tab.session.signIn(person)).rejects.toMatchObject({
+        data: { code: 'INVALID_INPUT' },
+      });
+      const next = await profile.openTab();
+      expect(next.view()).toEqual({ status: 'signed_out', reason: null });
+      expect(next.session.pending.get()).toMatchObject([{ epoch, isConfirmed: false }]);
+      expect(profile.stores.has(epoch)).toBe(true);
+
+      // Only the person decides about the last copy.
+      await next.session.deleteLeftovers(epoch);
+      expect(next.view()).toEqual({ status: 'signed_out', reason: 'local_deleted' });
+      expect(next.session.pending.get()).toEqual([]);
+      expect(profile.stores.has(epoch)).toBe(false);
+      expect(profile.storage.size).toBe(0);
+    });
+
+    it('not at all if the request is lost and the session expires', async () => {
+      const { profile, tab, person, epoch } = await prepare();
+      profile.fail(/^DELETE/, 'lost');
+      profile.onRequest(/^DELETE/, () => expire(profile));
+      await tab.session.deleteAccount();
+      expect(tab.view()).toEqual({ status: 'signed_out', reason: 'deletion_unconfirmed' });
+      expect(profile.stores.has(epoch)).toBe(true);
+
+      // The account still exists, with everything in this browser.
+      await tab.session.signIn(person);
+      expect(tab.client().account.epoch).toBe(epoch);
+      expect((await tab.client().loadState()).messages).toHaveLength(2);
+      expect(tab.session.pending.get()).toEqual([]);
+      expect(profile.storage.size).toBe(0);
+      await tab.session.deleteAccount();
+      expect(tab.view()).toEqual({ status: 'signed_out', reason: 'deleted' });
+      expect(profile.stores.has(epoch)).toBe(false);
+    });
+
+    it.each(['lost', 'unanswered'] as const)(
+      'and keeps the browser data if every try is %s and the page closes',
+      async (trouble) => {
+        const { profile, tab, epoch } = await prepare();
+        profile.fail(/^DELETE/, trouble, 1);
+        profile.fail(/^DELETE/, 'lost', 2);
+        await expect(tab.session.deleteAccount()).rejects.toMatchObject({
+          data: { code: 'SERVER_FAILED' },
+        });
+        await profile.closeTab(tab);
+        expire(profile);
+        const next = await profile.openTab();
+        expect(next.view()).toEqual({ status: 'signed_out', reason: null });
+        expect(next.session.pending.get()).toMatchObject([{ epoch, isConfirmed: false }]);
+        expect(profile.stores.has(epoch)).toBe(true);
+      },
+    );
+
+    it('not if the server never got the request', async () => {
+      const { profile, tab, person, epoch } = await prepare();
       profile.fail(/^DELETE/, 'lost', 3);
       await expect(tab.session.deleteAccount()).rejects.toThrow();
-      await expect.poll(() => profile.storage.size).toBe(0);
+      await expect.poll(() => tab.session.connection.get()).toBe('ok');
       expect(tab.view().status).toBe('signed_in');
+      expect(tab.session.pending.get()).toEqual([]);
       expect(profile.stores.has(epoch)).toBe(true);
+      // Signing out proves that the account was there.
+      await tab.session.signOut();
+      expect(tab.view()).toEqual({ status: 'signed_out', reason: 'signed_out' });
+      expect(tab.session.pending.get()).toEqual([]);
+      await tab.session.signIn(person);
+      expect((await tab.client().loadState()).messages).toHaveLength(2);
+    });
+
+    it('and does not delete the data of an account that is signed in elsewhere', async () => {
+      const { profile, tab, person, epoch } = await prepare();
+      profile.fail(/^DELETE/, 'lost');
+      profile.onRequest(/^DELETE/, () => expire(profile));
+      await tab.session.deleteAccount();
+      // Another program of this browser signs in, without a signal.
+      const { email, password } = person;
+      const answer = await profile.network.send('POST', '/auth/sign-in', { email, password });
+      expect(answer.status).toBe(200);
+      await tab.session.deleteLeftovers(epoch);
+      expect(tab.view()).toMatchObject({ status: 'signed_in', account: { epoch } });
+      expect(profile.stores.has(epoch)).toBe(true);
+    });
+
+    it('without forgetting the unfinished deletion of another one', async () => {
+      const { profile, tab, epoch: first } = await prepare();
+      profile.stuckStores.add(first);
+      await tab.session.deleteAccount();
+
+      await tab.session.redeem(await newPerson(server));
+      const second = tab.client().account.epoch;
+      // The next person can still finish it.
+      expect(tab.session.pending.get()).toMatchObject([{ epoch: first }]);
+      profile.stuckStores.add(second);
+      await tab.session.deleteAccount();
+      await profile.closeTab(tab);
+
+      const next = await profile.openTab();
+      const epochs = () => next.session.pending.get().map(({ epoch }) => epoch);
+      expect(epochs()).toEqual([first, second]);
+      await next.session.redeem(await newPerson(server));
+      const third = next.client().account.epoch;
+
+      profile.stuckStores.delete(second);
+      await next.session.deleteLeftovers(second);
+      expect(epochs()).toEqual([first]);
+      await expect(next.session.deleteLeftovers(first)).rejects.toThrow();
+      expect(epochs()).toEqual([first]);
+      profile.repair();
+      await next.session.deleteLeftovers(first);
+      expect(epochs()).toEqual([]);
+      expect([...profile.stores.keys()]).toEqual([third]);
+      expect(next.view()).toMatchObject({ status: 'signed_in', account: { epoch: third } });
+      expect(profile.storage.size).toBe(0);
     });
   });
 
   it('keeps an unknown note about a deletion from doing anything', async () => {
     const profile = newProfile();
-    profile.storage.set('ai-hub.server.deletion', JSON.stringify({ epoch: randomUUID() }));
+    const epoch = randomUUID();
+    profile.storage.set(`ai-hub.server.deletion.${epoch}`, JSON.stringify({ epoch }));
+    profile.storage.set('ai-hub.server.deletion.other', 'no JSON');
     const tab = await profile.openTab();
-    expect(tab.view()).toEqual({ status: 'signed_out', reason: null, hasLeftovers: false });
+    expect(tab.view()).toEqual({ status: 'signed_out', reason: null });
   });
 });

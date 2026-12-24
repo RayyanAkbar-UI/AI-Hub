@@ -11,6 +11,7 @@ export {
 export {
   createServerSession,
   type FullExport,
+  type PendingDeletion,
   type ServerSession,
   type SessionOptions,
   type SessionView,

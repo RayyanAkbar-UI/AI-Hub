@@ -29,7 +29,19 @@ export type SignedOutReason =
   | 'ended'
   | 'deleted'
   /** The person asked for the deletion, but the server never confirmed it. */
-  | 'deletion_unconfirmed';
+  | 'deletion_unconfirmed'
+  /** The person deleted the data in this browser, whatever became of the account. */
+  | 'local_deleted';
+
+const DeletionSchema = z.strictObject({
+  /** The one of the account. */
+  epoch: z.uuid(),
+  at: z.iso.datetime(),
+  /** Only the answer of the server to this deletion makes it true. */
+  isConfirmed: z.boolean(),
+});
+/** A deletion that is not finished in this browser. */
+export type PendingDeletion = Readonly<z.infer<typeof DeletionSchema>>;
 
 export type SessionView =
   | { readonly status: 'loading' }
@@ -38,8 +50,6 @@ export type SessionView =
   | {
       readonly status: 'signed_out';
       readonly reason: SignedOutReason | null;
-      /** The data in this browser could not be deleted. */
-      readonly hasLeftovers: boolean;
     }
   | { readonly status: 'signed_in'; readonly account: Account; readonly client: ServerClient };
 
@@ -52,16 +62,24 @@ export interface FullExport {
 export interface ServerSession {
   readonly view: Observable<SessionView>;
   readonly connection: Observable<ConnectionState>;
+  /**
+   * Deletions of any account that left data in this browser, the oldest first. Without the
+   * unconfirmed one of the person who is signed in, because that account still exists.
+   */
+  readonly pending: Observable<readonly PendingDeletion[]>;
   /** Asks who is signed in. Call it once. */
   readonly start: () => void;
   readonly redeem: (input: RedeemInviteRequest) => Promise<void>;
   readonly signIn: (input: SignInRequest) => Promise<void>;
   readonly signOut: () => Promise<void>;
   readonly exportData: () => Promise<FullExport>;
-  /** Deletes the account on the server, and then its data in this browser. */
+  /**
+   * Deletes the account on the server, and only after its answer the data in this browser. Without
+   * an answer, the data stays and the deletion is `pending`.
+   */
   readonly deleteAccount: () => Promise<void>;
-  /** Tries again to delete what `hasLeftovers` is about. */
-  readonly deleteLeftovers: () => Promise<void>;
+  /** Deletes the data of a `pending` account in this browser. Says nothing to the server. */
+  readonly deleteLeftovers: (epoch: Uuid) => Promise<void>;
   readonly close: () => Promise<void>;
 }
 
@@ -75,16 +93,25 @@ export interface SessionOptions {
   readonly deleteStore: (epoch: Uuid) => Promise<void>;
   /** Tells the other tabs that the session or the credits have changed. */
   readonly tabs?: TabSignal | undefined;
-  /** For the note that a deletion has begun. Never for a password, an invite or a session. */
-  readonly storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+  /** For notes about deletions. Never for a password, an invite or a session. */
+  readonly storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> & {
+    readonly keys: () => readonly string[];
+  };
   readonly wait?: Wait;
   readonly now?: () => Date;
   readonly newId?: () => Uuid;
 }
 
-const DELETION_KEY = 'ai-hub.server.deletion';
-const DeletionSchema = z.strictObject({ epoch: z.uuid(), isConfirmed: z.boolean() });
-type Deletion = z.infer<typeof DeletionSchema>;
+/** One note for each account, so that no deletion can replace the note of another. */
+const DELETION_KEY = 'ai-hub.server.deletion.';
+
+const parseJson = (text: string | null): unknown => {
+  try {
+    return JSON.parse(text ?? 'null');
+  } catch {
+    return null;
+  }
+};
 
 const LOCK = 'ai-hub-server-session';
 const ATTEMPTS = 3;
@@ -99,6 +126,7 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
   const wait = options.wait ?? defaultWait;
   const view = createObservable<SessionView>({ status: 'loading' });
   const connection = createObservable<ConnectionState>('ok');
+  const pending = createObservable<readonly PendingDeletion[]>([]);
   const closing = new AbortController();
   const isClosed = (): boolean => closing.signal.aborted;
 
@@ -159,55 +187,60 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
     }
   };
 
-  /** Only for a browser that refuses to store the note. */
-  let unstored: Deletion | null = null;
-  const readDeletion = (): Deletion | null => {
-    if (unstored) return unstored;
+  /** Only for a browser that refuses to store the notes. Works until the page is closed. */
+  const unstored = new Map<Uuid, PendingDeletion>();
+  const readDeletions = (): readonly PendingDeletion[] => {
+    const found = new Map<Uuid, PendingDeletion>();
     try {
-      const stored: unknown = JSON.parse(storage.getItem(DELETION_KEY) ?? 'null');
-      return DeletionSchema.safeParse(stored).data ?? null;
+      for (const key of storage.keys()) {
+        if (!key.startsWith(DELETION_KEY)) continue;
+        const { data } = DeletionSchema.safeParse(parseJson(storage.getItem(key)));
+        if (data && key === DELETION_KEY + data.epoch) found.set(data.epoch, data);
+      }
     } catch {
-      return null;
+      // Only the ones of this page are known.
+    }
+    for (const deletion of unstored.values()) found.set(deletion.epoch, deletion);
+    return [...found.values()].sort((a, b) => a.at.localeCompare(b.at));
+  };
+  const noteDeletion = (deletion: PendingDeletion): void => {
+    unstored.delete(deletion.epoch);
+    try {
+      storage.setItem(DELETION_KEY + deletion.epoch, JSON.stringify(deletion));
+    } catch {
+      unstored.set(deletion.epoch, deletion);
     }
   };
-  const noteDeletion = (deletion: Deletion | null): void => {
-    unstored = null;
+  const forgetDeletion = (epoch: Uuid): void => {
+    unstored.delete(epoch);
     try {
-      if (deletion) storage.setItem(DELETION_KEY, JSON.stringify(deletion));
-      else storage.removeItem(DELETION_KEY);
+      storage.removeItem(DELETION_KEY + epoch);
     } catch {
-      // Works until the page is closed.
-      unstored = deletion;
+      // It was never stored.
+    }
+  };
+  /** This account answers, so nothing was deleted. */
+  const accountExists = ({ epoch }: Account): void => {
+    if (readDeletions().some((one) => one.epoch === epoch && !one.isConfirmed)) {
+      forgetDeletion(epoch);
     }
   };
 
-  const deleteLocal = async ({ epoch }: Deletion): Promise<boolean> => {
+  const publishPending = (account: Account | null): void => {
+    const next = readDeletions().filter(
+      ({ epoch, isConfirmed }) => isConfirmed || epoch !== account?.epoch,
+    );
+    if (JSON.stringify(next) !== JSON.stringify(pending.get())) pending.set(next);
+  };
+
+  const deleteLocal = async (epoch: Uuid): Promise<boolean> => {
     try {
       await options.deleteStore(epoch);
-      noteDeletion(null);
+      forgetDeletion(epoch);
       return true;
     } catch {
       return false;
     }
-  };
-
-  /**
-   * Continues a deletion that a closed page or a lost connection interrupted. The account cannot
-   * sign in after a deletion, so if it is signed in, nothing was deleted.
-   */
-  const continueDeletion = async (
-    account: Account | null,
-  ): Promise<{ reason: SignedOutReason; hasLeftovers: boolean } | undefined> => {
-    const deletion = readDeletion();
-    if (!deletion) return undefined;
-    if (!deletion.isConfirmed && deletion.epoch === account?.epoch) {
-      noteDeletion(null);
-      return undefined;
-    }
-    return {
-      reason: deletion.isConfirmed ? 'deleted' : 'deletion_unconfirmed',
-      hasLeftovers: !(await deleteLocal(deletion)),
-    };
   };
 
   const clientOf = (): ServerClient | undefined => {
@@ -215,28 +248,40 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
     return current.status === 'signed_in' ? current.client : undefined;
   };
 
-  /** Only with the lock. Shows the workspace of this account, or the entrance. */
+  /**
+   * Only with the lock. Shows the workspace of this account, or the entrance. Finishes deletions
+   * that the server has confirmed. All others wait for the person: an account that is no longer
+   * signed in may be deleted, but its session may just as well have expired.
+   */
   const apply = async (account: Account | null, reason: SignedOutReason): Promise<void> => {
     if (isClosed()) return;
-    const before = view.get();
+    const { status } = view.get();
     const client = clientOf();
-    if (account && client?.account.epoch === account.epoch) {
-      await continueDeletion(account);
+    const isSame = account ? client?.account.epoch === account.epoch : status === 'signed_out';
+    if (isSame) {
+      publishPending(account);
       return;
     }
     // Off the screen first. Then nothing of the first person can be stored any more.
     if (client) view.set({ status: 'loading' });
     await client?.close();
-    const deletion = await continueDeletion(account);
+    const deletions = readDeletions();
+    const confirmed = deletions.filter(({ isConfirmed }) => isConfirmed);
+    await Promise.all(confirmed.map(({ epoch }) => deleteLocal(epoch)));
+    publishPending(account);
     if (account) {
       view.set({ status: 'signed_in', account, client: openClient(account) });
       return;
     }
-    if (before.status === 'signed_out' && !deletion) return;
+    const own = deletions.find(({ epoch }) => epoch === client?.account.epoch);
     view.set({
       status: 'signed_out',
-      reason: deletion?.reason ?? (client ? reason : null),
-      hasLeftovers: deletion?.hasLeftovers ?? false,
+      reason: ((): SignedOutReason | null => {
+        if (own) return own.isConfirmed ? 'deleted' : 'deletion_unconfirmed';
+        if (client) return reason;
+        // The page was closed between the two parts of a deletion.
+        return confirmed.length > 0 ? 'deleted' : null;
+      })(),
     });
   };
 
@@ -304,7 +349,11 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
     http.send('POST', '/auth/sign-in', { body: { email, password }, schema: AccountSchema });
 
   const enter = async (work: () => Promise<Account>): Promise<void> => {
-    await locked('exclusive', async () => apply(await work(), 'ended'));
+    await locked('exclusive', async () => {
+      const account = await work();
+      accountExists(account);
+      await apply(account, 'ended');
+    });
     tabs?.post();
   };
 
@@ -316,6 +365,7 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
   return {
     view,
     connection,
+    pending,
 
     start: () => {
       void check();
@@ -343,6 +393,7 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
       // What the person typed last belongs to their data.
       await client.settled();
       await withAccount(client.account, 'exclusive', async () => {
+        accountExists(client.account);
         await repeat(() => http.send('POST', '/auth/sign-out'));
         await apply(null, 'signed_out');
       }).catch((error: unknown) => {
@@ -367,35 +418,51 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
       const client = requireClient();
       const { epoch } = client.account;
       await withAccount(client.account, 'exclusive', async () => {
-        noteDeletion({ epoch, isConfirmed: false });
-        await repeat(async (attempt) => {
+        const at = (options.now?.() ?? new Date()).toISOString();
+        noteDeletion({ epoch, at, isConfirmed: false });
+        const isConfirmed = await repeat(async (attempt) => {
           try {
             await http.send('DELETE', '/me/data');
+            return true;
           } catch (error) {
-            // The answer to an earlier try was lost, but the try was not.
-            if (attempt > 1 && hasCode(error, 'NOT_SIGNED_IN')) return;
+            // An earlier try had no answer. It may have deleted the account, or the session may
+            // have expired. The server gives the same answer to both.
+            if (attempt > 1 && hasCode(error, 'NOT_SIGNED_IN')) return false;
             // A refusal. The account and its data in this browser stay as they are.
-            if (!isFault(error)) noteDeletion(null);
+            if (!isFault(error)) forgetDeletion(epoch);
             throw error;
           }
         });
-        noteDeletion({ epoch, isConfirmed: true });
+        if (isConfirmed) noteDeletion({ epoch, at, isConfirmed });
         // The other tabs close their stores.
         tabs?.post();
-        await apply(null, 'deleted');
+        await apply(null, 'ended');
       }).catch((error: unknown) => {
         throw told(error);
       });
     },
 
-    deleteLeftovers: async () => {
-      const deletion = readDeletion();
-      if (deletion && !(await deleteLocal(deletion))) {
-        throw refusal('SERVER_FAILED', 'The browser did not delete the data');
-      }
-      const current = view.get();
-      if (current.status === 'signed_out') view.set({ ...current, hasLeftovers: false });
-    },
+    deleteLeftovers: (epoch) =>
+      locked('exclusive', async () => {
+        const deletion = readDeletions().find((one) => one.epoch === epoch);
+        const account = deletion?.isConfirmed === false ? await readAccount() : null;
+        if (account?.epoch === epoch) {
+          // Signed in from another tab, so the account exists and its data is in use.
+          await apply(account, 'ended');
+          return;
+        }
+        if (deletion && !(await deleteLocal(epoch))) {
+          throw refusal('SERVER_FAILED', 'The browser did not delete the data');
+        }
+        publishPending(clientOf()?.account ?? null);
+        if (deletion && view.get().status === 'signed_out') {
+          const reason = deletion.isConfirmed ? 'deleted' : 'local_deleted';
+          view.set({ status: 'signed_out', reason });
+        }
+        tabs?.post();
+      }).catch((error: unknown) => {
+        throw told(error);
+      }),
 
     close: async () => {
       closing.abort();

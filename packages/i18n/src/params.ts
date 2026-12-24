@@ -33,6 +33,8 @@ export const messageParams = {
   'server.runCredits': { used: 'number', released: 'number' },
   'server.runHeld': { held: 'number' },
   'server.accountConsentAt': { time: 'string' },
+  'server.localLeft': { time: 'string' },
+  'server.localUnconfirmed': { time: 'string' },
 } as const satisfies Partial<Record<MessageKey, Readonly<Record<string, ParamType>>>>;
 
 type Declared = typeof messageParams;

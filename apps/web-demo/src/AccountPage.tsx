@@ -3,6 +3,7 @@ import { ERROR_MESSAGE_KEYS, formatTimestamp } from '@ai-hub/i18n';
 import { CircleAlert, Download, LogOut, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
 import { saveFile } from './files.ts';
+import { Leftovers, type Leftover } from './Leftovers.tsx';
 import { Modal } from './Modal.tsx';
 import { usePreferences } from './preferences.tsx';
 
@@ -18,12 +19,16 @@ export const AccountPage = ({
   onSignOut,
   onExport,
   onDelete,
+  pending,
+  onDeleteLeftovers,
 }: {
   readonly account: Account;
   readonly onSignOut: () => Promise<void>;
   /** Everything the server and this browser store about the person. */
   readonly onExport: () => Promise<unknown>;
   readonly onDelete: () => Promise<void>;
+  readonly pending: readonly Leftover[];
+  readonly onDeleteLeftovers: (epoch: string) => Promise<void>;
 }) => {
   const { t, locale } = usePreferences();
   const id = useId();
@@ -76,6 +81,12 @@ export const AccountPage = ({
     <>
       <h1 tabIndex={-1}>{t('nav.account')}</h1>
       <p className="intro">{t('server.accountIntro')}</p>
+      {/* An unconfirmed one may still be an account in use, so only its owner decides, who has to
+          sign out here first. */}
+      <Leftovers
+        pending={pending.filter(({ isConfirmed }) => isConfirmed)}
+        onDelete={onDeleteLeftovers}
+      />
 
       <section className="panel" aria-labelledby={`${id}-account`}>
         <h2 id={`${id}-account`}>{t('nav.account')}</h2>

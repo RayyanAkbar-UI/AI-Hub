@@ -352,15 +352,24 @@ export const id = {
     'Akun tidak dapat dibuat. Kode undangan mungkin salah, sudah dipakai, atau kedaluwarsa, atau alamat email itu sudah dipakai.',
   'server.signInRefused': 'Alamat email atau kata sandi salah.',
   'server.signedOut': 'Anda telah keluar.',
-  'server.sessionEnded':
-    'Sesi Anda telah berakhir. Masuk lagi untuk melanjutkan. Percakapan Anda masih tersimpan di peramban ini.',
+  'server.sessionEnded': 'Sesi Anda telah berakhir. Masuk lagi untuk melanjutkan.',
   'server.accountDeleted': 'Akun Anda telah dihapus dari server.',
-  'server.deletionUnconfirmed':
-    'Server belum memastikan bahwa akun Anda telah dihapus. Coba masuk lagi. Jika masih berhasil, hapus akun sekali lagi.',
+  'server.deletionUnconfirmed': 'Server belum memastikan bahwa akun Anda telah dihapus.',
   'server.localDeleted': 'Percakapan dan data lain akun itu di peramban ini juga telah dihapus.',
   'server.localLeft':
-    'Percakapan dan data lain akun itu di peramban ini belum dapat dihapus. Tutup tab AI Hub yang lain, lalu coba lagi.',
+    'Akun yang dihapus pada {time} masih meninggalkan percakapan dan data lain di peramban ini. Tutup tab AI Hub yang lain, lalu coba lagi.',
   'server.localRetry': 'Hapus dari peramban ini',
+  'server.localUnconfirmed':
+    'Penghapusan akun yang diminta pada {time} belum dipastikan oleh server. Percakapan dan data lain akun itu masih ada di peramban ini.',
+  'server.localUnconfirmedHelp':
+    'Coba masuk dengan akun itu. Jika berhasil, akun belum dihapus dan Anda dapat menghapusnya lagi. Jika tidak, Anda dapat menghapus datanya hanya dari peramban ini.',
+  'server.localAsk': 'Hapus data akun itu dari peramban ini?',
+  'server.localWhat':
+    'Percakapan, proyek, dan catatan akun itu hanya tersimpan di peramban ini dan akan hilang. Akun di server tidak ikut dihapus. Tindakan ini tidak dapat dibatalkan.',
+  'server.localFailed':
+    'Data belum dapat dihapus. Tutup tab AI Hub yang lain, pastikan server berjalan, lalu coba lagi.',
+  'server.localOnlyDeleted':
+    'Data akun itu di peramban ini telah dihapus. Server belum memastikan bahwa akunnya juga dihapus.',
   'server.creditsIntro': 'Semua angka di halaman ini berasal dari server dan hanya simulasi.',
   'server.creditsLoading': 'Memuat kredit…',
   'server.creditsAvailable': 'Tersedia',
@@ -423,7 +432,7 @@ export const id = {
   'server.exportDone': 'Data Anda telah diunduh.',
   'server.deleteTitle': 'Hapus akun',
   'server.deleteIntro':
-    'Akun dihapus dari server, lalu data akun ini dihapus dari peramban ini. Data di peramban lain tidak ikut terhapus.',
+    'Akun dihapus dari server. Setelah server memastikannya, data akun ini dihapus dari peramban ini. Data di peramban lain tidak ikut terhapus.',
   'server.deleteAction': 'Hapus akun saya',
   'server.deleteAsk': 'Hapus akun ini?',
   'server.deleteWhat':
@@ -433,7 +442,7 @@ export const id = {
   'server.deleteRunning':
     'Masih ada tugas yang berjalan. Hentikan atau tunggu tugas itu, lalu hapus akun lagi. Belum ada yang dihapus.',
   'server.deleteUnclear':
-    'Server tidak menjawab, jadi belum jelas apakah akun sudah dihapus. Halaman ini akan memeriksanya sendiri.',
+    'Server tidak menjawab, jadi belum jelas apakah akun sudah dihapus. Data di peramban ini belum dihapus. Jika Anda masih masuk setelah server menjawab lagi, hapus akun sekali lagi.',
   'server.aboutStorage':
     'Percakapan, draf, proyek, catatan, dan preferensi akun ini disimpan di peramban ini tanpa enkripsi, juga setelah Anda keluar. Server lokal di komputer ini menyimpan akun, jawaban, dan kredit. Tidak ada yang dikirim ke internet.',
   'server.dataTitle': 'Data tersimpan di komputer ini',
