@@ -293,8 +293,10 @@ export const en = {
 
   'error.title': 'Something went wrong',
   'error.invalidInput': 'The request is not valid. Check your input and try again.',
+  'error.notSignedIn': 'You are not signed in, or your session has ended. Sign in to continue.',
   'error.forbidden': 'You do not have permission to do this.',
   'error.modeDisabled': 'This mode is not enabled.',
+  'error.runsPaused': 'New tasks are paused for everyone. Try again later.',
   'error.unavailable': 'This feature is not available yet.',
   'error.quotaExceeded': 'Insufficient credits.',
   'error.estimateExpired': 'The estimate has expired. Run the task again.',
@@ -307,6 +309,7 @@ export const en = {
   'error.validationFailed':
     'The demo data on this device cannot be read. Delete the demo data to start again.',
   'error.unknownUsage': 'Usage could not be confirmed yet.',
+  'error.serverFailed': 'The server had a problem. Try again in a moment.',
   'error.stateReset': 'The demo data was deleted. Run the task again.',
   'error.appOutdated':
     'A newer version of AI Hub is already in use. Close all AI Hub tabs, then open it again.',
