@@ -4,8 +4,8 @@
 - **Checked commit:** `74b662211c36d6b4985544e174b41569a1b4dd21` on `phase/p1`. The pull request of this document corrects one test, adds seven tests in two test files, and changes records and this review. It changes no product code.
 - **Approved baseline:** `cf7a8e3f1f29c9e8e0706c00c42a09b0901befa0` (G0 closure)
 - **Founder approval for this phase:** the G0 decision of 2026-12-23, item 8, in [G0-ACCEPTANCE.md](G0-ACCEPTANCE.md)
-- **Gate recommendation:** **CONDITIONAL**. Every criterion that was tested in the web demo passes. The installer is excluded until its test on Windows 11 is done.
-- **Founder decision:** pending. This review approves nothing, and nothing has been distributed.
+- **Gate recommendation:** **CONDITIONAL**. Every criterion that was tested in the web demo passes. The test on Windows 11 passed on 2026-12-24, after the decision. The remaining condition is QA-11.
+- **Founder decision:** conditional pass, 2026-12-24, see [G1-ACCEPTANCE.md](G1-ACCEPTANCE.md). This review approves nothing, and nothing has been distributed.
 
 ## Tasks
 
@@ -19,7 +19,7 @@
 | P1-02 bilingual interface | Accepted | 13 | `5bcebd3` |
 | P1-03 demo copy and tester tasks | Accepted, private | none | not in this repository |
 | P1-04 Windows app and integrated demo | Accepted | 14 | `74b6622` |
-| P1-05 this check | In review | this one | none |
+| P1-05 this check | Accepted, conditional pass | 15 | `bf29618` |
 
 Since the baseline, 196 files changed. The pull requests describe the implementation in detail.
 
@@ -33,13 +33,13 @@ Since the baseline, 196 files changed. The pull requests describe the implementa
 | --- | --- | --- |
 | R01 Two mock models with labels, switch in one conversation | Walk through journeys 1 and 2, both languages | PASS |
 | R02 Every module can be explored, tasks can be stopped, files can be downloaded | Nine journeys of `docs/08` by hand, both languages, screenshots below | PASS |
-| R03 Installs without setup and works offline, with a web fallback | Server: PASS. Web: PASS with the server switched off. Laptop: not run yet. | PASS, except Windows 11: NOT RUN |
+| R03 Installs without setup and works offline, with a web fallback | Server: PASS. Web: PASS with the server switched off. Laptop: PASS in airplane mode. | PASS |
 | R19 Indonesian first, full English, switch without reload | First start in Indonesian on an English browser. The switch keeps messages, draft, theme, titles, credits and the address. Restart, offline, invalid preference and reset behave as specified. | PASS |
 | No raw key, mixed language or cut text | 240 layouts: 12 views, 5 widths, 2 languages, 2 themes | PASS |
 | Keyboard, focus and names | Every stop named and visibly focused, dialog keeps the focus, Escape denies or stops. 96 axe runs without a violation. Real 200% zoom in both languages. | PASS |
 | Simulated output is labeled | Label on every answer, document page, slide, sheet, image, video and usage display. No real provider or model is named. | PASS |
 | Sample files open | All 13 downloaded and compared with the catalog. DOCX, XLSX, PPTX and PDF opened and drawn with LibreOffice and Poppler, formulas recalculated, videos decoded. | PASS |
-| Sample files in Microsoft Office | Part of the laptop test, if Office is installed there | NOT RUN |
+| Sample files in Microsoft Office | Laptop: the 6 DOCX, XLSX and PPTX files opened in Word, Excel and PowerPoint 16.0 | PASS |
 | No provider key or outside request | 0 outside requests in both walks. No key in the build, in the 45 files unpacked from the installer or in the history (gitleaks 8.30.1, 36 commits). | PASS |
 | Installer hash and support note | Hashes below, unsigned, see [INSTALL.md](../../apps/desktop/INSTALL.md) | PASS |
 | Firefox, Safari, screen readers, independent Indonesian proofread | None available | NOT RUN |
@@ -48,7 +48,7 @@ The installer cannot be reproduced byte for byte, so each build has its own hash
 
 | Built from | Size in bytes | SHA-256 | Used for |
 | --- | --- | --- | --- |
-| `1f0c0a6`, the head of PR 14, with the same files as `74b6622` | 2,627,077 | `c7953393cbfeee21d82f9eb06e1946ba10e22ad3c8334a4653a2d150570b7280` | Unpacked and searched here, and meant for the laptop |
+| `1f0c0a6`, the head of PR 14, with the same files as `74b6622` | 2,627,077 | `c7953393cbfeee21d82f9eb06e1946ba10e22ad3c8334a4653a2d150570b7280` | Unpacked and searched here, and tested on the laptop |
 | `74b6622`, the checked commit | 2,627,079 | `feba1540512cdcc4b6649c1d665348d643681b69a767754f0e244ed0c9ad3035` | 13 steps on Windows Server only |
 | `f41c68a`, the first version of this pull request | 2,627,082 | `db863ff42b7b46dee1d43cfe679017f17907ee76255930b42c2fd5da45775eb4` | 13 steps on Windows Server only |
 | `58b4357`, the second version of this pull request | 2,627,084 | `e5c814567e9962c679a3236781db0b613e199b419bfb40f4915add8dbdd482e0` | 13 steps on Windows Server only |
@@ -73,9 +73,21 @@ The first English walk recorded one failed check out of 28, "developer is marked
 
 ## Windows 11 laptop
 
-Rayyan approved this test for this laptop only, on 2026-12-23. The preparation passed: Windows 11 Home Single Language 10.0.26300 (64-bit), an ordinary user without administrator rights, WebView2 159.0.4402.78 present, the installer has the recorded hash, and no earlier copy or data was found.
+Rayyan approved this test for this laptop only, and it ran on 2026-12-24. **Tested build:** the installer from `1f0c0a6` in the table above, without the correction of QA-11. **Computer:** Windows 11 Home Single Language 10.0.26300 (64-bit), an ordinary user without administrator rights, Smart App Control off, WebView2 159.0.4402.78 already present. Rayyan installed the app by hand the first time, and a script did the rest.
 
-The test itself is **NOT RUN**: the app was not installed within the 45 minutes that the script waits. It still needs installing by hand, what SmartScreen shows, first start, restart, closing, offline use, sample files, removing and installing again.
+| Step | Result |
+| --- | --- |
+| What Windows shows | For a copy with the internet mark, Rayyan saw a Windows Defender window with a "Don't run" button and did not go on. The copy without the mark showed no warning. |
+| First start | PASS: Bahasa Indonesia, dark, introduction, no data |
+| Restart | PASS: language, theme, history, draft and credits are kept |
+| Closing | PASS, see "Closing the demo" |
+| Start and one task in airplane mode | PASS |
+| Uninstall and install again | PASS: the data is kept and appears again |
+| Sample files | PASS: all 13 saved in Downloads, same hashes as in the catalog. 16 more downloads of one file, after forced ends, two windows and restarts: 16 of 16 saved. |
+| Microsoft Office 16.0 | PASS: 2 DOCX, 2 XLSX and 2 PPTX files opened |
+| Uninstall with "Delete the application data" | PASS: program, data, list entry and shortcuts are gone |
+
+**Two steps of the test failed first, because of the test.** It looked for the first button with the name of the file. That is the preview button, so no file was saved. In Chromium, with the same version of the interface, the preview button saves nothing and the download button saves the file. With the right button, both steps passed. The demo was not changed.
 
 ## Verification of earlier findings
 
@@ -103,12 +115,12 @@ The test sometimes failed because it read the stored data while a tab was still 
 
 | Moment | Result |
 | --- | --- |
-| Right after typing | Web: the browser asks first. Server: text kept in 10 of 10. Laptop: NOT RUN. |
-| During a task | The question stays, nothing is charged, there is no partial answer, and "Answer again" works. Laptop: NOT RUN. |
-| Right after deleting the demo data | Normal storage: deleted. Slow storage: **the data stays without a warning**, see QA-11. Laptop: NOT RUN. |
+| Right after typing | Web: the browser asks first. Server: text kept in 10 of 10. Laptop: 5 of 5. |
+| During a task | The question stays, nothing is charged, there is no partial answer, and "Answer again" works. Laptop: question kept, nothing charged, a new task works. |
+| Right after deleting the demo data | Normal storage: deleted. Slow storage: **the data stays without a warning**, see QA-11. Laptop, normal storage: deleted in 3 of 3. |
 | With blocked storage | Web: message, and the browser asks first. Server: the window stays open with a warning, a second close ends the app. |
-| With two windows | Server: both stay in step. Laptop: NOT RUN. |
-| Ended by force | NOT RUN on Windows |
+| With two windows | Server and laptop: both stay in step, and text typed just before both close is kept. |
+| Ended by force | Laptop: at once and 1 second after typing, the data stayed readable and the text was kept, 1 run each. |
 | Windows shuts down | NOT RUN |
 
 ## Open findings
@@ -133,7 +145,7 @@ For QA-12, these places also start a task right after opening a page without wai
 | Limit | Effect |
 | --- | --- |
 | Deleting the demo data while storage is slow (QA-11) | If the demo is closed right after confirming a deletion while storage is slow, the data can still be there on the next start. |
-| The installer is not signed | Windows may warn or refuse. Nobody is asked to turn protection off. The web demo is the alternative. |
+| The installer is not signed | Windows warned on the laptop when the file had the internet mark, and it may refuse elsewhere. Nobody is asked to turn protection off. The web demo is the alternative. |
 | A missing WebView2 is downloaded from Microsoft, NOT RUN | On a computer without it, installing needs internet and may behave differently. |
 | WebView2 may contact Microsoft on its own | The demo sends nothing, but the Windows component can have its own traffic. It was not recorded. |
 | Demo data is not encrypted | Anyone who uses the same Windows account can read it. The introduction says so. |
@@ -155,13 +167,12 @@ For QA-12, these places also start a task right after opening a page without wai
 - **Cost:** Rp0. No provider was called and no paid service used. GitHub's machines are free for a public repository. Claude plan usage is not measured here.
 - **Decision records:** ADR-009, ADR-010 and ADR-011 are accepted.
 - **Private evidence:** complete output, all single screenshots and the downloaded files are in the project's private folder.
-- **Independent review:** ChatGPT reviewed each Phase 1 pull request. On each of the first two versions of this packet (`f41c68a` and `58b4357`) it gave two verdicts, "pending evidence" and "conditional pass". The evidence still missing is the Windows 11 test and the fix of QA-11. This version corrects records only.
+- **Independent review:** ChatGPT reviewed each Phase 1 pull request. On each of the first two versions of this packet (`f41c68a` and `58b4357`) it gave two verdicts, "pending evidence" and "conditional pass". On the final version it did the same and asked for no further change. The evidence it still missed was the Windows 11 test, which is now done, and the fix of QA-11.
 
 ## Recommended next steps
 
-1. Rayyan decides on G1, on closing QA-07, QA-08 and QA-09, and separately on whether anyone may receive the demo.
-2. Fix QA-11 and QA-12, and check QA-11 independently across closing and starting again. Nobody receives the demo before that.
-3. Run the Windows 11 test before anyone receives the installer.
-4. If Rayyan approves Phase 2: first QA-04, QA-05, the new error codes (contract 2.2.0) and P1-R3-A, then P2-01. At most two implementation threads.
+1. Finish P1-06, the fix of QA-11 and QA-12, with the independent check of QA-11. Nobody receives the demo before that.
+2. Rayyan decides separately whether anyone may receive the demo.
+3. If Rayyan approves Phase 2: first QA-04, QA-05, the new error codes (contract 2.2.0) and P1-R3-A, then P2-01. At most two implementation threads.
 
 Phase 2 does not start without Rayyan's explicit approval.

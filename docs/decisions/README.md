@@ -20,9 +20,12 @@ Rayyan accepted ADR-001 to ADR-008 at gate G0 on 2026-12-23, including their doc
 
 ## Fixed defects
 
-P0-03 QA found both defects. P1-R3 verified the fixes independently on the integrated code, and Rayyan closed both on 2026-12-23. The [remediation plan](../../planning/P1-REMEDIATION-PLAN.md) has the acceptance criteria.
+P0-03 QA found all five defects. P1-R3 verified the fixes of QA-01 and QA-02 independently on the integrated code, and Rayyan closed both on 2026-12-23. P1-05 did the same for QA-07 to QA-09, and Rayyan closed them on 2026-12-24. The [remediation plan](../../planning/P1-REMEDIATION-PLAN.md) has the acceptance criteria.
 
 | Defect | Fixed in | Tests |
 | --- | --- | --- |
 | QA-01: once the offline worker is installed, the third-party licenses link opens the app instead of the license text | PR 8 | `tests/e2e/regression.spec.ts` |
 | QA-02: a tab can bring deleted messages back, and the last tab to save removes the other tab's messages | PR 9 | `tests/e2e/tabs.spec.ts`, `tests/e2e/upgrade.spec.ts`, `tests/e2e/verification.spec.ts`, `packages/mock-client/test` |
+| QA-07: a stopped answer is saved without a mark | PR 13 | `apps/web-demo/e2e/workspace.spec.ts`, `tests/e2e/verification.spec.ts` |
+| QA-08: the message is unclear when the browser blocks storage | PR 13 | `apps/web-demo/e2e/workspace.spec.ts` |
+| QA-09: the mock service accepts an output limit above the limit of the model | PR 12 | `packages/mock-client/test/journeys.test.ts`, `tests/integration/mock-service.test.ts` |
