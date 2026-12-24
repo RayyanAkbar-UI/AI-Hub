@@ -1,0 +1,537 @@
+import type {
+  ErrorCode,
+  Job,
+  JobStatus,
+  RunEvent,
+  SimulatedCredits,
+  TaskType,
+  Uuid,
+} from '@ai-hub/contracts';
+import {
+  availableCredits,
+  closeReservation,
+  entryKey,
+  refuseReservation,
+  type CreditAccount,
+  type LedgerEntryType,
+  type Reservation,
+  type UsageOutcome,
+} from '@ai-hub/ledger';
+import { asAccount, single, StorageError, type Client, type Pool } from './database.ts';
+
+export interface StoredRun {
+  readonly id: Uuid;
+  readonly epoch: Uuid;
+  readonly estimateId: Uuid;
+  readonly reservationId: Uuid;
+  readonly taskType: TaskType;
+  readonly timeoutSeconds: number;
+  /** `queued` means that no work has begun. */
+  readonly status: JobStatus;
+  readonly errorCode: ErrorCode | null;
+  readonly resultRefs: Job['resultRefs'];
+  readonly cancelRequested: boolean;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+  readonly finishedAt: Date | null;
+}
+
+const RUN = `SELECT runs.id, runs.epoch, estimate_id AS "estimateId",
+  reservations.id AS "reservationId", task_type AS "taskType",
+  timeout_seconds AS "timeoutSeconds", runs.status,
+  error_code AS "errorCode", result_refs AS "resultRefs", cancel_requested AS "cancelRequested",
+  runs.created_at AS "createdAt", runs.updated_at AS "updatedAt", finished_at AS "finishedAt"
+  FROM runs JOIN reservations ON reservations.run_id = runs.id`;
+
+const readRun = async (client: Client, ownerId: Uuid, runId: Uuid): Promise<StoredRun> => {
+  const { rows } = await client.query<StoredRun>(
+    `${RUN} WHERE runs.owner_id = $1 AND runs.id = $2`,
+    [ownerId, runId],
+  );
+  return single(rows);
+};
+
+export const findRun = (app: Pool, ownerId: Uuid, runId: Uuid): Promise<StoredRun> =>
+  asAccount(app, ownerId, (client) => readRun(client, ownerId, runId));
+
+/** All runs of a person with their events, which hold the answers. */
+export const listRuns = (
+  app: Pool,
+  ownerId: Uuid,
+): Promise<{ readonly run: StoredRun; readonly events: readonly RunEvent[] }[]> =>
+  asAccount(app, ownerId, async (client) => {
+    // One statement, so that a run and its events are from the same moment.
+    const { rows } = await client.query<StoredRun & { events: RunEvent[] }>(
+      `SELECT found.*, (
+         SELECT coalesce(jsonb_agg(event ORDER BY seq), '[]') FROM run_events
+         WHERE owner_id = $1 AND run_id = found.id
+       ) AS events
+       FROM (${RUN} WHERE runs.owner_id = $1) AS found ORDER BY "createdAt", id`,
+      [ownerId],
+    );
+    return rows.map(({ events, ...run }) => ({ run, events }));
+  });
+
+/** The epoch the client knows must be the one of the account. A shared lock keeps it so. */
+const requireEpoch = async (client: Client, ownerId: Uuid, epoch: Uuid): Promise<void> => {
+  const { rows } = await client.query<{ epoch: Uuid }>(
+    "SELECT epoch FROM accounts WHERE id = $1 AND status = 'active' FOR SHARE",
+    [ownerId],
+  );
+  if (rows[0]?.epoch !== epoch) throw new StorageError('epoch_replaced');
+};
+
+export interface NewEstimate {
+  readonly id: Uuid;
+  readonly ownerId: Uuid;
+  readonly epoch: Uuid;
+  readonly payloadHash: string;
+  readonly worstCase: SimulatedCredits;
+  readonly priceVersion: string;
+  /** The run is stopped after this time. */
+  readonly timeoutSeconds: number;
+  readonly lifetimeSeconds: number;
+}
+
+export const saveEstimate = (app: Pool, estimate: NewEstimate): Promise<Date> =>
+  asAccount(app, estimate.ownerId, async (client) => {
+    await requireEpoch(client, estimate.ownerId, estimate.epoch);
+    // Most estimates are only looked at. A run keeps the ID, not the row.
+    await client.query('DELETE FROM estimates WHERE owner_id = $1 AND expires_at < now()', [
+      estimate.ownerId,
+    ]);
+    const { rows } = await client.query<{ expires_at: Date }>(
+      `INSERT INTO estimates
+         (id, owner_id, epoch, payload_hash, worst_case, price_version, timeout_seconds,
+          expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(secs => $8)) RETURNING expires_at`,
+      [
+        estimate.id,
+        estimate.ownerId,
+        estimate.epoch,
+        estimate.payloadHash,
+        estimate.worstCase,
+        estimate.priceVersion,
+        estimate.timeoutSeconds,
+        estimate.lifetimeSeconds,
+      ],
+    );
+    return single(rows).expires_at;
+  });
+
+const readAllowance = async (client: Client, ownerId: Uuid, lock = ''): Promise<CreditAccount> => {
+  const { rows } = await client.query<CreditAccount>(
+    `SELECT granted AS "limit", reserved, settled FROM allowances WHERE owner_id = $1 ${lock}`,
+    [ownerId],
+  );
+  return single(rows);
+};
+
+const addEntry = (
+  client: Client,
+  ownerId: Uuid,
+  type: Exclude<LedgerEntryType, 'grant'>,
+  reservationId: Uuid,
+  amount: SimulatedCredits,
+): Promise<unknown> =>
+  client.query(
+    `INSERT INTO ledger_entries (owner_id, type, amount, reservation_id, idempotency_key)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [ownerId, type, amount, reservationId, entryKey[type](reservationId)],
+  );
+
+export interface NewRun {
+  readonly id: Uuid;
+  readonly reservationId: Uuid;
+  readonly ownerId: Uuid;
+  readonly epoch: Uuid;
+  readonly clientRequestId: Uuid;
+  readonly payloadHash: string;
+  readonly estimateId: Uuid;
+  readonly taskType: TaskType;
+}
+
+/**
+ * Creates a run and reserves its worst case, or returns the run that the same request created
+ * before. The caller may start work only after this has been stored.
+ *
+ * Every function that changes a balance locks in the same order: period, person, reservation.
+ * That way two of them can wait for each other, but never in a circle.
+ */
+export const reserveRun = (
+  app: Pool,
+  run: NewRun,
+): Promise<{ readonly run: StoredRun; readonly isNew: boolean }> =>
+  asAccount(app, run.ownerId, async (client) => {
+    const { ownerId } = run;
+    const { rows: periods } = await client.query<CreditAccount & { id: Uuid }>(
+      `SELECT id, limit_credits AS "limit", reserved, settled FROM budget_periods
+       WHERE starts_at <= now() AND ends_at > now() ORDER BY starts_at LIMIT 1 FOR UPDATE`,
+    );
+    const person = await readAllowance(client, ownerId, 'FOR UPDATE');
+    await requireEpoch(client, ownerId, run.epoch);
+
+    const { rows: earlier } = await client.query<{ id: Uuid; payload_hash: string }>(
+      'SELECT id, payload_hash FROM runs WHERE owner_id = $1 AND client_request_id = $2',
+      [ownerId, run.clientRequestId],
+    );
+    if (earlier[0]) {
+      if (earlier[0].payload_hash !== run.payloadHash) {
+        throw new StorageError('same_key_other_content');
+      }
+      return {
+        run: await readRun(client, ownerId, earlier[0].id),
+        isNew: false,
+      };
+    }
+
+    const { rows: estimates } = await client.query<{
+      worst_case: SimulatedCredits;
+      timeout_seconds: number;
+      is_expired: boolean;
+    }>(
+      // clock_timestamp(), because this transaction may have waited for the locks above.
+      `SELECT worst_case, timeout_seconds, expires_at <= clock_timestamp() AS is_expired FROM estimates
+       WHERE id = $1 AND owner_id = $2 AND epoch = $3 AND payload_hash = $4`,
+      [run.estimateId, ownerId, run.epoch, run.payloadHash],
+    );
+    const [estimate] = estimates;
+    if (!estimate) throw new StorageError('estimate_mismatch');
+    if (estimate.is_expired) throw new StorageError('estimate_expired');
+
+    const [period] = periods;
+    // The shared lock makes a pause wait for this reservation, or this one for the pause.
+    const { rows: states } = await client.query<{ is_paused: boolean }>(
+      'SELECT is_paused FROM service_state FOR SHARE',
+    );
+    const isPaused = single(states).is_paused;
+    if (!period) throw new StorageError(isPaused ? 'paused' : 'period_limit');
+    const amount = estimate.worst_case;
+    const refusal = refuseReservation({ isPaused, period, person, amount });
+    if (refusal) throw new StorageError(refusal);
+
+    await client.query('UPDATE budget_periods SET reserved = reserved + $2 WHERE id = $1', [
+      period.id,
+      amount,
+    ]);
+    await client.query('UPDATE allowances SET reserved = reserved + $2 WHERE owner_id = $1', [
+      ownerId,
+      amount,
+    ]);
+    await client.query(
+      `INSERT INTO runs
+         (id, owner_id, client_request_id, payload_hash, estimate_id, epoch, task_type,
+          timeout_seconds)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [
+        run.id,
+        ownerId,
+        run.clientRequestId,
+        run.payloadHash,
+        run.estimateId,
+        run.epoch,
+        run.taskType,
+        estimate.timeout_seconds,
+      ],
+    );
+    await client.query(
+      `INSERT INTO reservations (id, owner_id, period_id, run_id, amount)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [run.reservationId, ownerId, period.id, run.id, amount],
+    );
+    await addEntry(client, ownerId, 'reserve', run.reservationId, amount);
+    return {
+      run: await readRun(client, ownerId, run.id),
+      isNew: true,
+    };
+  });
+
+/**
+ * Notes that work is about to start. False if the run has ended or was started before, and then
+ * the caller must not start it.
+ */
+export const markDispatched = (app: Pool, ownerId: Uuid, runId: Uuid): Promise<boolean> =>
+  asAccount(app, ownerId, async (client) => {
+    const { rowCount } = await client.query(
+      `UPDATE runs SET status = 'running', dispatched_at = now(), updated_at = now()
+       WHERE owner_id = $1 AND id = $2 AND status = 'queued' AND NOT cancel_requested`,
+      [ownerId, runId],
+    );
+    return rowCount === 1;
+  });
+
+/** Has no effect on a finished run. */
+export const setRunStatus = (
+  app: Pool,
+  ownerId: Uuid,
+  runId: Uuid,
+  status: 'running' | 'waiting_approval',
+): Promise<void> =>
+  asAccount(app, ownerId, async (client) => {
+    await client.query(
+      `UPDATE runs SET status = $3, updated_at = now()
+       WHERE owner_id = $1 AND id = $2 AND finished_at IS NULL AND dispatched_at IS NOT NULL`,
+      [ownerId, runId, status],
+    );
+  });
+
+/** Idempotent. Says that the person wants to stop, and returns the run as it is now. */
+export const requestCancel = (app: Pool, ownerId: Uuid, runId: Uuid): Promise<StoredRun> =>
+  asAccount(app, ownerId, async (client) => {
+    await client.query(
+      `UPDATE runs SET cancel_requested = true, updated_at = now()
+       WHERE owner_id = $1 AND id = $2 AND finished_at IS NULL AND NOT cancel_requested`,
+      [ownerId, runId],
+    );
+    return readRun(client, ownerId, runId);
+  });
+
+/** Locks period, person and reservation, in this order. */
+const lockReservation = async (
+  client: Client,
+  ownerId: Uuid,
+  runId: Uuid,
+): Promise<Reservation & { readonly periodId: Uuid }> => {
+  await client.query(
+    `SELECT FROM budget_periods WHERE id =
+       (SELECT period_id FROM reservations WHERE owner_id = $1 AND run_id = $2) FOR UPDATE`,
+    [ownerId, runId],
+  );
+  await client.query('SELECT FROM allowances WHERE owner_id = $1 FOR UPDATE', [ownerId]);
+  const { rows } = await client.query<Reservation & { periodId: Uuid }>(
+    `SELECT id, period_id AS "periodId", amount, status, settled_amount AS "settledAmount"
+     FROM reservations WHERE owner_id = $1 AND run_id = $2 FOR UPDATE`,
+    [ownerId, runId],
+  );
+  return single(rows);
+};
+
+export type Booking = ReturnType<typeof closeReservation>['kind'];
+
+/** Runs under the locks of `lockReservation`. */
+const book = async (
+  client: Client,
+  ownerId: Uuid,
+  reservation: Reservation & { readonly periodId: Uuid },
+  usage: UsageOutcome,
+): Promise<Booking> => {
+  const closing = closeReservation(reservation, usage);
+  if (closing.kind === 'hold' || closing.kind === 'overrun') {
+    await client.query(
+      "UPDATE reservations SET status = 'unresolved', updated_at = now() WHERE id = $1",
+      [reservation.id],
+    );
+  }
+  if (closing.kind === 'overrun') {
+    await client.query('UPDATE service_state SET is_paused = true, changed_at = now()');
+    await client.query(
+      `INSERT INTO audit_events (actor_id, action, resource_id)
+       VALUES ($1, 'charge.above_reservation', $2)`,
+      [ownerId, reservation.id],
+    );
+  }
+  if (closing.kind !== 'close') return closing.kind;
+
+  const { settled, released } = closing;
+  const change = 'SET reserved = reserved - $2, settled = settled + $3';
+  await client.query(`UPDATE budget_periods ${change} WHERE id = $1`, [
+    reservation.periodId,
+    reservation.amount,
+    settled,
+  ]);
+  await client.query(`UPDATE allowances ${change} WHERE owner_id = $1`, [
+    ownerId,
+    reservation.amount,
+    settled,
+  ]);
+  const isCharged = usage.kind === 'confirmed';
+  await client.query(
+    `UPDATE reservations SET status = $2, settled_amount = $3, updated_at = now() WHERE id = $1`,
+    [reservation.id, isCharged ? 'settled' : 'released', isCharged ? settled : null],
+  );
+  if (isCharged) await addEntry(client, ownerId, 'settle', reservation.id, settled);
+  if (released > 0) await addEntry(client, ownerId, 'release', reservation.id, released);
+  return 'close';
+};
+
+export interface RunResult {
+  readonly status: 'completed' | 'failed' | 'cancelled';
+  readonly usage: UsageOutcome;
+  readonly errorCode?: ErrorCode;
+  readonly resultRefs?: Job['resultRefs'];
+  /** The last events of the run, stored together with its result. They get their numbers here. */
+  readonly events: readonly RunEvent[];
+}
+
+/**
+ * Stores how a run ended, once. Whoever comes second, for example a stop during the completion,
+ * changes nothing and gets the first result. A charge above the reservation turns the run into
+ * a failed one, so the caller gives the events for that case as well.
+ */
+export const finishRun = (
+  app: Pool,
+  ownerId: Uuid,
+  runId: Uuid,
+  result: RunResult,
+  overrun: Omit<RunResult, 'usage'> = result,
+): Promise<{
+  readonly run: StoredRun;
+  readonly isFirst: boolean;
+  /** Also true for a repeat, whose first answer may have been lost. */
+  readonly isAboveReservation: boolean;
+}> =>
+  asAccount(app, ownerId, async (client) => {
+    const reservation = await lockReservation(client, ownerId, runId);
+    const { rows } = await client.query<{ finished_at: Date | null }>(
+      'SELECT finished_at FROM runs WHERE owner_id = $1 AND id = $2 FOR UPDATE',
+      [ownerId, runId],
+    );
+    if (single(rows).finished_at) {
+      const { rowCount: overruns } = await client.query(
+        `SELECT FROM audit_events
+         WHERE actor_id = $1 AND action = 'charge.above_reservation' AND resource_id = $2`,
+        [ownerId, reservation.id],
+      );
+      return {
+        run: await readRun(client, ownerId, runId),
+        isFirst: false,
+        isAboveReservation: overruns !== 0,
+      };
+    }
+    const booking = await book(client, ownerId, reservation, result.usage);
+    const { status, errorCode, resultRefs = [], events } = booking === 'overrun' ? overrun : result;
+    await client.query(
+      `UPDATE runs SET status = $3, error_code = $4, result_refs = $5, finished_at = now(), updated_at = now()
+       WHERE owner_id = $1 AND id = $2`,
+      [ownerId, runId, status, errorCode ?? null, JSON.stringify(resultRefs)],
+    );
+    const { rows: earlier } = await client.query<{ last: number }>(
+      'SELECT coalesce(max(seq), 0) AS last FROM run_events WHERE run_id = $1',
+      [runId],
+    );
+    let { last: seq } = single(earlier);
+    for (const event of events) {
+      seq += 1;
+      await insertEvent(client, ownerId, { ...event, seq });
+    }
+    return {
+      run: await readRun(client, ownerId, runId),
+      isFirst: true,
+      isAboveReservation: booking === 'overrun',
+    };
+  });
+
+/**
+ * Books usage that became known after the run had ended without it. The same result again
+ * changes nothing. Another one is refused, because entries are never changed.
+ */
+export const resolveUsage = (
+  app: Pool,
+  ownerId: Uuid,
+  runId: Uuid,
+  usage: Exclude<UsageOutcome, { kind: 'unknown' }>,
+): Promise<Booking> =>
+  asAccount(app, ownerId, async (client) => {
+    const booking = await book(
+      client,
+      ownerId,
+      await lockReservation(client, ownerId, runId),
+      usage,
+    );
+    if (booking === 'conflict') throw new StorageError('result_conflict');
+    return booking;
+  });
+
+const insertEvent = (client: Client, ownerId: Uuid, event: RunEvent): Promise<unknown> =>
+  client.query('INSERT INTO run_events (run_id, seq, owner_id, event) VALUES ($1, $2, $3, $4)', [
+    event.runId,
+    event.seq,
+    ownerId,
+    JSON.stringify(event),
+  ]);
+
+/** False if the run has ended, so that no event can follow the last one. */
+export const appendEvent = (app: Pool, ownerId: Uuid, event: RunEvent): Promise<boolean> =>
+  asAccount(app, ownerId, async (client) => {
+    const { rowCount } = await client.query(
+      'SELECT FROM runs WHERE owner_id = $1 AND id = $2 AND finished_at IS NULL FOR SHARE',
+      [ownerId, event.runId],
+    );
+    if (rowCount !== 1) return false;
+    await insertEvent(client, ownerId, event);
+    return true;
+  });
+
+export const listEvents = (
+  app: Pool,
+  ownerId: Uuid,
+  runId: Uuid,
+  afterSeq = 0,
+): Promise<RunEvent[]> =>
+  asAccount(app, ownerId, async (client) => {
+    const { rows } = await client.query<{ event: RunEvent }>(
+      `SELECT event FROM run_events WHERE owner_id = $1 AND run_id = $2 AND seq > $3
+       ORDER BY seq`,
+      [ownerId, runId, afterSeq],
+    );
+    return rows.map(({ event }) => event);
+  });
+
+export interface UnfinishedRun {
+  readonly runId: Uuid;
+  readonly ownerId: Uuid;
+  /** Work may have begun, so it is not known what it used. */
+  readonly wasDispatched: boolean;
+}
+
+/** Runs of everybody that a stopped server has left behind. */
+export const listUnfinishedRuns = async (app: Pool): Promise<UnfinishedRun[]> => {
+  const { rows } = await app.query<{ run_id: Uuid; owner_id: Uuid }>(
+    'SELECT run_id, owner_id FROM unfinished_runs()',
+  );
+  const found: UnfinishedRun[] = [];
+  for (const { run_id: runId, owner_id: ownerId } of rows) {
+    const details = await asAccount(app, ownerId, async (client) => {
+      const { rows: states } = await client.query<{ wasDispatched: boolean }>(
+        `SELECT dispatched_at IS NOT NULL AS "wasDispatched" FROM runs WHERE owner_id = $1 AND id = $2`,
+        [ownerId, runId],
+      );
+      return single(states);
+    });
+    found.push({ runId, ownerId, ...details });
+  }
+  return found;
+};
+
+export interface CreditOverview {
+  readonly balance: CreditAccount & { readonly available: SimulatedCredits };
+  readonly isPaused: boolean;
+  readonly entries: readonly {
+    readonly id: Uuid;
+    readonly type: LedgerEntryType;
+    readonly amount: SimulatedCredits;
+    readonly runId: Uuid | null;
+    readonly createdAt: Date;
+  }[];
+}
+
+/** The newest entries first. Without a limit, all of them. */
+export const readCredits = (app: Pool, ownerId: Uuid, limit?: number): Promise<CreditOverview> =>
+  asAccount(app, ownerId, async (client) => {
+    const balance = await readAllowance(client, ownerId);
+    const { rows: states } = await client.query<{ is_paused: boolean }>(
+      'SELECT is_paused FROM service_state',
+    );
+    const { rows: entries } = await client.query<CreditOverview['entries'][number]>(
+      `SELECT ledger_entries.id, type, ledger_entries.amount, run_id AS "runId",
+         ledger_entries.created_at AS "createdAt"
+       FROM ledger_entries LEFT JOIN reservations ON reservations.id = reservation_id
+       WHERE ledger_entries.owner_id = $1 ORDER BY position DESC LIMIT $2`,
+      [ownerId, limit ?? null],
+    );
+    return {
+      balance: { ...balance, available: availableCredits(balance) },
+      isPaused: single(states).is_paused,
+      entries,
+    };
+  });
