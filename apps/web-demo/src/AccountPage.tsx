@@ -19,6 +19,7 @@ export const AccountPage = ({
   onSignOut,
   onExport,
   onDelete,
+  isNotStorable,
   pending,
   onDeleteLeftovers,
 }: {
@@ -27,6 +28,8 @@ export const AccountPage = ({
   /** Everything the server and this browser store about the person. */
   readonly onExport: () => Promise<unknown>;
   readonly onDelete: () => Promise<void>;
+  /** True for a deletion that never began, because this browser cannot store anything. */
+  readonly isNotStorable: (error: unknown) => boolean;
   readonly pending: readonly Leftover[];
   readonly onDeleteLeftovers: (epoch: string) => Promise<void>;
 }) => {
@@ -58,6 +61,7 @@ export const AccountPage = ({
   const errorText = ({ action, error }: Result): string => {
     const code = error instanceof AiHubError ? error.data.code : null;
     if (action === 'delete') {
+      if (isNotStorable(error)) return t('server.deleteNotNoted');
       if (code === 'INVALID_INPUT') return t('server.deleteRunning');
       if (code === 'SERVER_FAILED') return t('server.deleteUnclear');
     }

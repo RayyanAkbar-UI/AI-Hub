@@ -357,7 +357,7 @@ export const en = {
   'server.localDeleted':
     'The conversations and other data of that account in this browser were deleted as well.',
   'server.localLeft':
-    'The account that was deleted on {time} still has conversations and other data in this browser. Close other AI Hub tabs, then try again.',
+    'Not all data of the account that was deleted on {time} has been removed from this browser yet. Close other AI Hub tabs, then try again.',
   'server.localRetry': 'Delete from this browser',
   'server.localUnconfirmed':
     'The server has not confirmed the deletion of an account that was requested on {time}. The conversations and other data of that account are still in this browser.',
@@ -445,6 +445,8 @@ export const en = {
     'A task is still running. Stop it or wait for it, then delete the account again. Nothing was deleted yet.',
   'server.deleteUnclear':
     'The server did not answer, so it is not clear whether the account was deleted. The data in this browser was not deleted. If you are still signed in when the server answers again, delete the account once more.',
+  'server.deleteNotNoted':
+    'Nothing was deleted yet. This browser cannot store data right now, so an interrupted deletion could not be finished later. Allow this page to store data or free up storage space, then try again.',
   'server.aboutStorage':
     'The conversations, drafts, projects, notes and preferences of this account are stored in this browser without encryption, also after you sign out. The local server on this computer stores the account, the answers and the credits. Nothing is sent to the internet.',
   'server.dataTitle': 'The data is stored on this computer',

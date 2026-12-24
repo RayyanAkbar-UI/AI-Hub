@@ -238,6 +238,24 @@ const breakDeletion = (page: Page) =>
       throw new DOMException('Broken for this test');
     };
   });
+/** Blocks one kind of access to the settings whose names begin like this. */
+const breakSettings = (page: Page, method: 'setItem' | 'removeItem', prefix: string) =>
+  page.addInitScript(
+    ([name, start]) => {
+      const original = Object.getOwnPropertyDescriptor(Storage.prototype, name)?.value as (
+        ...input: string[]
+      ) => void;
+      Object.assign(Storage.prototype, {
+        [name](this: Storage, key: string, ...rest: string[]) {
+          if (key.startsWith(start) && !Reflect.get(globalThis, 'isRepaired')) {
+            throw new DOMException('Broken for this test', 'QuotaExceededError');
+          }
+          original.call(this, key, ...rest);
+        },
+      });
+    },
+    [method, prefix] as const,
+  );
 const repairDeletion = (page: Page) =>
   page.evaluate(() => Object.assign(globalThis, { isRepaired: true }));
 const databases = (page: Page) => page.evaluate(async () => (await indexedDB.databases()).length);
@@ -291,6 +309,58 @@ for (const locale of LOCALES) {
     await expect(left).toHaveCount(0);
     await page.goto('/#chat');
     await expect(page.locator('main')).toContainText('Halo');
+  });
+
+  test(`deletes nothing if the browser cannot note it (${locale})`, async ({ page, server }) => {
+    await breakSettings(page, 'setItem', 'ai-hub.server.deletion.');
+    const deletions: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'DELETE') deletions.push(request.url());
+    });
+    await enter(page, server, { locale });
+    await startTask(page, locale, 'Halo');
+    await expect(notice(page)).toHaveText(t.completed);
+    await askForDeletion(page, locale);
+    await expect(page.getByText(t.notStorable)).toBeVisible();
+    await expectAccessible(page, 'refused deletion');
+    expect(deletions).toEqual([]);
+    // The account and the conversation are still there, also after a reload.
+    await page.reload();
+    await expect(page.locator('.credits')).toHaveText(t.balance(95));
+    await page.goto('/#chat');
+    await expect(page.locator('main')).toContainText('Halo');
+
+    await repairDeletion(page);
+    await askForDeletion(page, locale);
+    await expect(page.getByText(t.deleted)).toBeVisible();
+    expect(await databases(page)).toBe(0);
+  });
+
+  test(`deletes the conversations although the settings stay (${locale})`, async ({
+    page,
+    server,
+  }) => {
+    await breakSettings(page, 'removeItem', 'ai-hub.locale.');
+    await enter(page, server, { locale });
+    await chooseLanguage(page, locale === 'id' ? 'en' : 'id');
+    await chooseLanguage(page, locale);
+    const ownSettings = () =>
+      page.evaluate(() =>
+        Object.keys(localStorage).filter((key) => /^ai-hub\.(?!server).*-.*-/.test(key)),
+      );
+    expect(await ownSettings()).not.toEqual([]);
+    await askForDeletion(page, locale);
+    await expect(page.getByText(t.leftOver)).toBeVisible();
+    expect(await databases(page)).toBe(0);
+    await page.reload();
+    await expect(page.getByText(t.leftOver)).toBeVisible();
+    expect(await ownSettings()).not.toEqual([]);
+
+    await repairDeletion(page);
+    await page.getByRole('button', { name: t.deleteHere }).click();
+    await expect(page.getByText(t.leftOver)).toHaveCount(0);
+    expect(await ownSettings()).toEqual([]);
+    expect(await databases(page)).toBe(0);
   });
 
   test(`keeps the data here while a deletion is not confirmed (${locale})`, async ({

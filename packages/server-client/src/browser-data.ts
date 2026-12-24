@@ -38,7 +38,7 @@ export const createBrowserData = (options: {
   readonly settings: readonly string[];
 }): {
   readonly openStore: (epoch: Uuid) => { readonly store: StateStore; readonly tabs: TabSignal };
-  readonly deleteStore: (epoch: Uuid) => Promise<void>;
+  readonly deleteStore: (epoch: Uuid, stateEpoch: Uuid | null) => Promise<void>;
 } => {
   const { page, factory, settings } = options;
   const open = (epoch: Uuid): StateStore =>
@@ -48,12 +48,25 @@ export const createBrowserData = (options: {
       store: open(epoch),
       tabs: createBrowserTabSignal(page, nameOf(epoch)),
     }),
-    deleteStore: async (epoch) => {
-      const state = parseServerState(await open(epoch).read());
-      if (state) {
-        for (const setting of settings) page.localStorage.removeItem(`${setting}.${state.epoch}`);
+    deleteStore: async (epoch, stateEpoch) => {
+      // Usually the same one. A reset after the note was written gives a new one.
+      const current = await open(epoch)
+        .read()
+        .then((stored) => parseServerState(stored)?.epoch ?? null)
+        .catch(() => null);
+      let failure: unknown = null;
+      try {
+        for (const id of new Set([stateEpoch, current])) {
+          if (id === null) continue;
+          for (const setting of settings) page.localStorage.removeItem(`${setting}.${id}`);
+        }
+      } catch (error) {
+        // The conversations matter more, so they are deleted anyway. The next try has the epoch
+        // from the note, not from the database.
+        failure = error;
       }
       await deleteDatabase(factory, nameOf(epoch));
+      if (failure !== null) throw new Error('The settings are still stored', { cause: failure });
     },
   };
 };

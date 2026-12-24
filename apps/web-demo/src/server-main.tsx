@@ -5,6 +5,7 @@ import {
   createBrowserData,
   createBrowserTabSignal,
   createServerSession,
+  DeletionNotNotedError,
   QuestionNotStoredError,
   type ServerClient,
 } from '@ai-hub/server-client';
@@ -120,6 +121,7 @@ const Workspace = ({
             onSignOut={session.signOut}
             onExport={session.exportData}
             onDelete={session.deleteAccount}
+            isNotStorable={(error) => error instanceof DeletionNotNotedError}
             pending={pending}
             onDeleteLeftovers={session.deleteLeftovers}
           />

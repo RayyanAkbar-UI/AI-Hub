@@ -36,12 +36,22 @@ export type SignedOutReason =
 const DeletionSchema = z.strictObject({
   /** The one of the account. */
   epoch: z.uuid(),
+  /** The one of the browser, which names the settings outside the database. Null if unknown. */
+  stateEpoch: z.uuid().nullable(),
   at: z.iso.datetime(),
   /** Only the answer of the server to this deletion makes it true. */
   isConfirmed: z.boolean(),
 });
 /** A deletion that is not finished in this browser. */
 export type PendingDeletion = Readonly<z.infer<typeof DeletionSchema>>;
+
+/**
+ * This browser cannot keep the note about a deletion. Nothing was sent to the server, because an
+ * interrupted deletion could leave data here that nobody would know about.
+ */
+export class DeletionNotNotedError extends Error {
+  override readonly name = 'DeletionNotNotedError';
+}
 
 export type SessionView =
   | { readonly status: 'loading' }
@@ -75,7 +85,8 @@ export interface ServerSession {
   readonly exportData: () => Promise<FullExport>;
   /**
    * Deletes the account on the server, and only after its answer the data in this browser. Without
-   * an answer, the data stays and the deletion is `pending`.
+   * an answer, the data stays and the deletion is `pending`. Fails before it asks the server if
+   * the browser cannot note the deletion.
    */
   readonly deleteAccount: () => Promise<void>;
   /** Deletes the data of a `pending` account in this browser. Says nothing to the server. */
@@ -89,8 +100,8 @@ export interface SessionOptions {
   readonly locks: Pick<LockManager, 'request'>;
   /** Each account has data of its own in this browser, named after its epoch. */
   readonly openStore: (epoch: Uuid) => { readonly store: StateStore; readonly tabs?: TabSignal };
-  /** Deletes all data of this account in the browser. */
-  readonly deleteStore: (epoch: Uuid) => Promise<void>;
+  /** Deletes all data of this account in the browser. Fails if anything of it may be left. */
+  readonly deleteStore: (epoch: Uuid, stateEpoch: Uuid | null) => Promise<void>;
   /** Tells the other tabs that the session or the credits have changed. */
   readonly tabs?: TabSignal | undefined;
   /** For notes about deletions. Never for a password, an invite or a session. */
@@ -187,36 +198,47 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
     }
   };
 
-  /** Only for a browser that refuses to store the notes. Works until the page is closed. */
+  /**
+   * Confirmations that the browser refused to store. After the page is closed, the stored note
+   * counts again, which calls the deletion unconfirmed and leaves the rest to the person.
+   */
   const unstored = new Map<Uuid, PendingDeletion>();
-  const readDeletions = (): readonly PendingDeletion[] => {
-    const found = new Map<Uuid, PendingDeletion>();
+  const readNotes = (): readonly PendingDeletion[] => {
     try {
-      for (const key of storage.keys()) {
-        if (!key.startsWith(DELETION_KEY)) continue;
+      return storage.keys().flatMap((key) => {
+        if (!key.startsWith(DELETION_KEY)) return [];
         const { data } = DeletionSchema.safeParse(parseJson(storage.getItem(key)));
-        if (data && key === DELETION_KEY + data.epoch) found.set(data.epoch, data);
-      }
+        return data && key === DELETION_KEY + data.epoch ? [data] : [];
+      });
     } catch {
-      // Only the ones of this page are known.
+      return [];
     }
+  };
+  const readDeletions = (): readonly PendingDeletion[] => {
+    const found = new Map(readNotes().map((deletion) => [deletion.epoch, deletion]));
     for (const deletion of unstored.values()) found.set(deletion.epoch, deletion);
     return [...found.values()].sort((a, b) => a.at.localeCompare(b.at));
   };
-  const noteDeletion = (deletion: PendingDeletion): void => {
-    unstored.delete(deletion.epoch);
+  /** True if a note about this account is really stored, also if it is an older one. */
+  const noteDeletion = (deletion: PendingDeletion): boolean => {
     try {
       storage.setItem(DELETION_KEY + deletion.epoch, JSON.stringify(deletion));
     } catch {
-      unstored.set(deletion.epoch, deletion);
+      // Read below, because not every browser says that it has stored nothing.
     }
+    return readNotes().some(({ epoch }) => epoch === deletion.epoch);
+  };
+  const confirmDeletion = (deletion: PendingDeletion): void => {
+    noteDeletion(deletion);
+    const isStored = readNotes().some((one) => one.epoch === deletion.epoch && one.isConfirmed);
+    if (!isStored) unstored.set(deletion.epoch, deletion);
   };
   const forgetDeletion = (epoch: Uuid): void => {
     unstored.delete(epoch);
     try {
       storage.removeItem(DELETION_KEY + epoch);
     } catch {
-      // It was never stored.
+      // It is shown again. To delete the same data twice does no harm.
     }
   };
   /** This account answers, so nothing was deleted. */
@@ -233,9 +255,9 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
     if (JSON.stringify(next) !== JSON.stringify(pending.get())) pending.set(next);
   };
 
-  const deleteLocal = async (epoch: Uuid): Promise<boolean> => {
+  const deleteLocal = async ({ epoch, stateEpoch }: PendingDeletion): Promise<boolean> => {
     try {
-      await options.deleteStore(epoch);
+      await options.deleteStore(epoch, stateEpoch);
       forgetDeletion(epoch);
       return true;
     } catch {
@@ -267,7 +289,7 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
     await client?.close();
     const deletions = readDeletions();
     const confirmed = deletions.filter(({ isConfirmed }) => isConfirmed);
-    await Promise.all(confirmed.map(({ epoch }) => deleteLocal(epoch)));
+    await Promise.all(confirmed.map(deleteLocal));
     publishPending(account);
     if (account) {
       view.set({ status: 'signed_in', account, client: openClient(account) });
@@ -417,9 +439,16 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
     deleteAccount: async () => {
       const client = requireClient();
       const { epoch } = client.account;
+      const stateEpoch = await client.loadState().then(
+        (state) => state.epoch,
+        () => null,
+      );
       await withAccount(client.account, 'exclusive', async () => {
         const at = (options.now?.() ?? new Date()).toISOString();
-        noteDeletion({ epoch, at, isConfirmed: false });
+        const note = { epoch, stateEpoch, at, isConfirmed: false };
+        if (!noteDeletion(note)) {
+          throw new DeletionNotNotedError('The browser did not store the note about a deletion');
+        }
         const isConfirmed = await repeat(async (attempt) => {
           try {
             await http.send('DELETE', '/me/data');
@@ -433,7 +462,7 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
             throw error;
           }
         });
-        if (isConfirmed) noteDeletion({ epoch, at, isConfirmed });
+        if (isConfirmed) confirmDeletion({ ...note, isConfirmed });
         // The other tabs close their stores.
         tabs?.post();
         await apply(null, 'ended');
@@ -451,7 +480,7 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
           await apply(account, 'ended');
           return;
         }
-        if (deletion && !(await deleteLocal(epoch))) {
+        if (deletion && !(await deleteLocal(deletion))) {
           throw refusal('SERVER_FAILED', 'The browser did not delete the data');
         }
         publishPending(clientOf()?.account ?? null);

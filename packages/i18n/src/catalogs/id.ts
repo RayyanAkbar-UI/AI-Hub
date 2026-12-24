@@ -357,7 +357,7 @@ export const id = {
   'server.deletionUnconfirmed': 'Server belum memastikan bahwa akun Anda telah dihapus.',
   'server.localDeleted': 'Percakapan dan data lain akun itu di peramban ini juga telah dihapus.',
   'server.localLeft':
-    'Akun yang dihapus pada {time} masih meninggalkan percakapan dan data lain di peramban ini. Tutup tab AI Hub yang lain, lalu coba lagi.',
+    'Data akun yang dihapus pada {time} belum semuanya terhapus dari peramban ini. Tutup tab AI Hub yang lain, lalu coba lagi.',
   'server.localRetry': 'Hapus dari peramban ini',
   'server.localUnconfirmed':
     'Penghapusan akun yang diminta pada {time} belum dipastikan oleh server. Percakapan dan data lain akun itu masih ada di peramban ini.',
@@ -443,6 +443,8 @@ export const id = {
     'Masih ada tugas yang berjalan. Hentikan atau tunggu tugas itu, lalu hapus akun lagi. Belum ada yang dihapus.',
   'server.deleteUnclear':
     'Server tidak menjawab, jadi belum jelas apakah akun sudah dihapus. Data di peramban ini belum dihapus. Jika Anda masih masuk setelah server menjawab lagi, hapus akun sekali lagi.',
+  'server.deleteNotNoted':
+    'Belum ada yang dihapus. Peramban ini tidak dapat menyimpan data sekarang, jadi penghapusan yang terputus tidak dapat dilanjutkan nanti. Izinkan halaman ini menyimpan data atau kosongkan ruang penyimpanan, lalu coba lagi.',
   'server.aboutStorage':
     'Percakapan, draf, proyek, catatan, dan preferensi akun ini disimpan di peramban ini tanpa enkripsi, juga setelah Anda keluar. Server lokal di komputer ini menyimpan akun, jawaban, dan kredit. Tidak ada yang dikirim ke internet.',
   'server.dataTitle': 'Data tersimpan di komputer ini',

@@ -10,6 +10,7 @@ export {
 } from './client.ts';
 export {
   createServerSession,
+  DeletionNotNotedError,
   type FullExport,
   type PendingDeletion,
   type ServerSession,

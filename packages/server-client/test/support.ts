@@ -71,6 +71,8 @@ export const createProfile = (server: TestServer) => {
   const storage = new Map<string, string>();
   const signalFor = createBus();
   const brokenStores = new Set<'read' | 'update'>();
+  /** `lose`: it stores nothing and does not say so. */
+  const brokenStorage = new Set<'read' | 'write' | 'lose' | 'remove'>();
   /** Accounts whose data this browser fails to delete. */
   const stuckStores = new Set<Uuid>();
   const tabs: Tab[] = [];
@@ -146,6 +148,10 @@ export const createProfile = (server: TestServer) => {
     return { store, tabs: signalFor(`state-${epoch}`) };
   };
 
+  const refuse = (kind: 'read' | 'write' | 'remove'): void => {
+    if (brokenStorage.has(kind)) throw new Error('The storage is blocked');
+  };
+
   const openTab = async (): Promise<Tab> => {
     const session = createServerSession({
       fetch: fakeFetch,
@@ -160,10 +166,22 @@ export const createProfile = (server: TestServer) => {
       },
       tabs: signalFor('session'),
       storage: {
-        getItem: (key) => storage.get(key) ?? null,
-        setItem: (key, value) => void storage.set(key, value),
-        removeItem: (key) => void storage.delete(key),
-        keys: () => [...storage.keys()],
+        getItem: (key) => {
+          refuse('read');
+          return storage.get(key) ?? null;
+        },
+        setItem: (key, value) => {
+          refuse('write');
+          if (!brokenStorage.has('lose')) storage.set(key, value);
+        },
+        removeItem: (key) => {
+          refuse('remove');
+          storage.delete(key);
+        },
+        keys: () => {
+          refuse('read');
+          return [...storage.keys()];
+        },
       },
       // Faults are repeated at once, but the limit for a silent server is not reached.
       wait: (milliseconds, signal) =>
@@ -198,6 +216,7 @@ export const createProfile = (server: TestServer) => {
     stores,
     brokenStores,
     stuckStores,
+    brokenStorage,
     fail: (path: RegExp, trouble: Trouble, times = 1): void => {
       faults.push({ path, trouble, remaining: times });
     },
@@ -205,6 +224,7 @@ export const createProfile = (server: TestServer) => {
       faults.length = 0;
       brokenStores.clear();
       stuckStores.clear();
+      brokenStorage.clear();
     },
     /** Calls back once when the page sends such a request, before the server gets it. */
     onRequest: (path: RegExp, call: () => void): void => {

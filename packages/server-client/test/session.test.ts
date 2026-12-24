@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createEngine } from '../../../apps/api/src/engine.ts';
 import { createTestServer, type TestServer } from '../../../apps/api/test/support.ts';
+import { DeletionNotNotedError } from '../src/session.ts';
 import { begin, collect, createProfile, newPerson, task, type Profile } from './support.ts';
 
 describe.skipIf(!canRunPostgres)('the session of a browser', () => {
@@ -310,6 +311,61 @@ describe.skipIf(!canRunPostgres)('the session of a browser', () => {
       await tab.session.deleteLeftovers(epoch);
       expect(tab.view()).toMatchObject({ status: 'signed_in', account: { epoch } });
       expect(profile.stores.has(epoch)).toBe(true);
+    });
+
+    it.each([
+      ['is full', ['write']],
+      ['is blocked', ['read', 'write', 'remove']],
+      ['loses everything', ['lose']],
+    ] as const)('not if the storage for the note %s', async (_name, faults) => {
+      const { profile, tab, person, epoch } = await prepare();
+      for (const fault of faults) profile.brokenStorage.add(fault);
+      await expect(tab.session.deleteAccount()).rejects.toBeInstanceOf(DeletionNotNotedError);
+      // The server was never asked, and both sides still have everything.
+      expect(profile.requests.filter(({ method }) => method === 'DELETE')).toEqual([]);
+      expect(tab.view()).toMatchObject({ status: 'signed_in', account: { epoch } });
+      expect((await tab.client().loadState()).messages).toHaveLength(2);
+      expect(tab.session.pending.get()).toEqual([]);
+      profile.repair();
+      await tab.session.signOut();
+      expect(tab.view()).toEqual({ status: 'signed_out', reason: 'signed_out' });
+      await tab.session.signIn(person);
+      expect((await tab.client().loadState()).messages).toHaveLength(2);
+
+      await tab.session.deleteAccount();
+      expect(tab.view()).toEqual({ status: 'signed_out', reason: 'deleted' });
+      expect(profile.stores.has(epoch)).toBe(false);
+      expect(profile.storage.size).toBe(0);
+    });
+
+    it('also if the browser cannot store the confirmation', async () => {
+      const { profile, tab, epoch } = await prepare();
+      profile.onAnswer(/^DELETE/, () => profile.brokenStorage.add('write'));
+      await tab.session.deleteAccount();
+      expect(tab.view()).toEqual({ status: 'signed_out', reason: 'deleted' });
+      expect(profile.stores.has(epoch)).toBe(false);
+      expect(profile.storage.size).toBe(0);
+    });
+
+    it('and still knows what is left if neither the confirmation nor the clean-up worked', async () => {
+      const { profile, tab, epoch } = await prepare();
+      profile.stuckStores.add(epoch);
+      profile.onAnswer(/^DELETE/, () => profile.brokenStorage.add('write'));
+      await tab.session.deleteAccount();
+      expect(tab.view()).toEqual({ status: 'signed_out', reason: 'deleted' });
+      expect(tab.session.pending.get()).toMatchObject([{ epoch, isConfirmed: true }]);
+      await profile.closeTab(tab);
+
+      // Without the confirmation, the new page claims less, and it deletes nothing by itself.
+      profile.repair();
+      const next = await profile.openTab();
+      expect(next.view()).toEqual({ status: 'signed_out', reason: null });
+      expect(next.session.pending.get()).toMatchObject([{ epoch, isConfirmed: false }]);
+      expect(profile.stores.has(epoch)).toBe(true);
+      await next.session.deleteLeftovers(epoch);
+      expect(next.view()).toEqual({ status: 'signed_out', reason: 'local_deleted' });
+      expect(profile.stores.has(epoch)).toBe(false);
+      expect(profile.storage.size).toBe(0);
     });
 
     it('without forgetting the unfinished deletion of another one', async () => {

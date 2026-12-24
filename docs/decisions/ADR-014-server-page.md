@@ -23,7 +23,7 @@ The local server (ADR-013) had no page of its own. A person needs one to redeem 
 | --- | --- |
 | Server | Account, consent, runs, events with the simulated answers, estimates, credits |
 | Browser, in IndexedDB | Conversations with questions and answers, projects, notes, and the list of runs that are not finished |
-| Browser, in `localStorage` | Language, theme, whether the introduction was seen, and one note for each deletion that is not finished. A note holds the epoch of the account, the time and whether the server confirmed the deletion. |
+| Browser, in `localStorage` | Language, theme, whether the introduction was seen, and one note for each deletion that is not finished. A note holds the epoch of the account and of its state in the browser, the time and whether the server confirmed the deletion. |
 | `HttpOnly` cookie | The session. No script can read it. |
 
 - The server does not store questions, as ADR-013 says.
@@ -60,6 +60,8 @@ The interface knows only the epoch of the browser. The client compares it, sends
 
 - The export is one file with the data of the server and that of this browser.
 - A deletion is noted first, then done on the server, and only after the server confirms it, in the browser. If the server refuses, both sides stay as they are.
+- Without a stored note there is no deletion. The page reads the note back before it asks the server. If the browser cannot store it, for example because its storage is full or blocked, the page deletes nothing on either side and says why. If only the confirmation cannot be stored, the page still finishes the deletion. If that is interrupted as well, the note counts as unconfirmed.
+- If the settings of an account cannot be deleted, its conversations are deleted anyway, and the note stays until both are gone.
 - Only the server's own answer to the deletion confirms it. If that answer is lost and the person is no longer signed in, the session may just as well have expired, so the page keeps the data and says that the deletion is not confirmed. A refused sign-in proves nothing either. The person can sign in, which shows that the account still exists, or delete only the data in this browser after a separate question.
 - Each account has a note of its own, so several unfinished deletions do not affect each other. A confirmed one continues at the next visit. If the browser still does not delete the data, the entrance and the account page of whoever is signed in next say so and offer to try again. An unconfirmed one is shown at the entrance only.
 - The page names what the server keeps, as listed in ADR-013.
