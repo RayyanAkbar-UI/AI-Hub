@@ -1,0 +1,115 @@
+Windows 11 test of the AI Hub demo, 2026-12-24 (UTC)
+
+Installer: SHA-256 c7953393cbfeee21d82f9eb06e1946ba10e22ad3c8334a4653a2d150570b7280, built from 1f0c0a6
+Computer: Windows 11 Home Single Language 10.0.26300 (64-bit), WebView2 159.0.4402.78
+The output of the test scripts, complete. Only the folder of the Windows user is replaced by <user>.
+"en" and "id" are the languages of the interface.
+The two FAIL steps come from the test. See "Windows 11 laptop" in G1-REVIEW.md.
+
+== Part 1: complete test
+2026-12-24T06:04:20.169Z waiting until the person has installed the app
+2026-12-24T06:06:19.400Z installed
+2026-12-24T06:06:23.425Z --- first start
+2026-12-24T06:06:25.063Z PASS Bahasa Indonesia, dark, introduction, empty {"lang":"id","theme":"dark","intro":true,"chats":0,"draft":"","credits":"1000","messages":[],"marks":[]}
+2026-12-24T06:06:30.717Z --- restart
+2026-12-24T06:06:32.081Z PASS language, theme, history, draft, credits after a restart {"lang":"en","theme":"light","intro":true,"chats":1,"draft":"My draft","credits":"995","messages":["user:50","assistant:814"],"marks":[]}
+2026-12-24T06:06:33.489Z --- close right after typing
+2026-12-24T06:06:37.021Z PASS text kept, round 1 last words 1
+2026-12-24T06:06:41.517Z PASS text kept, round 2 last words 2
+2026-12-24T06:06:46.121Z PASS text kept, round 3 last words 3
+2026-12-24T06:06:50.732Z PASS text kept, round 4 last words 4
+2026-12-24T06:06:55.235Z PASS text kept, round 5 last words 5
+2026-12-24T06:06:56.340Z --- close during a running task
+2026-12-24T06:06:59.438Z closed after ms: 1086
+2026-12-24T06:07:02.070Z PASS nothing charged, question kept, nothing keeps running {"lang":"en","theme":"light","intro":true,"chats":2,"draft":"","credits":"995","messages":["user:20"],"marks":[]}
+2026-12-24T06:07:04.175Z --- two windows
+2026-12-24T06:07:06.202Z PASS two programs
+2026-12-24T06:07:07.787Z PASS the first window shows the task of the second ["From the second window","Closed while running","Buat jadwal belajar 7 hari untuk ujian statistika."]
+2026-12-24T06:07:10.054Z PASS text typed just before both windows close is kept typed in window one
+2026-12-24T06:07:11.409Z --- ended by force
+2026-12-24T06:07:18.972Z PASS data readable after a forced end at once {"typed":"forced 0","kept":"forced 0"}
+2026-12-24T06:07:28.417Z PASS data readable after a forced end after 1 s {"typed":"forced 1000","kept":"forced 1000"}
+2026-12-24T06:07:29.566Z --- sample files
+2026-12-24T06:08:01.203Z FAIL sample files Timed out: contoh-laporan-penjualan.docx is saved
+2026-12-24T06:08:03.748Z --- offline
+2026-12-24T06:08:03.750Z ACTION: please turn on airplane mode now
+2026-12-24T06:09:22.966Z PASS starts, keeps the data and runs a task offline {"offlineBefore":true,"offlineAfter":true}
+2026-12-24T06:09:24.090Z ACTION: airplane mode can be turned off again
+2026-12-24T06:09:24.092Z --- uninstall and install again
+2026-12-24T06:09:25.402Z PASS uninstalling keeps the data
+2026-12-24T06:09:28.847Z PASS the data is back after installing again {"lang":"en","theme":"light","intro":true,"chats":4,"draft":"","credits":"980","messages":["user:16","assistant:164"],"marks":[]}
+2026-12-24T06:09:30.008Z --- close right after deleting the demo data
+2026-12-24T06:09:35.490Z PASS the data stays deleted {"lang":"id","theme":"dark","intro":true,"chats":0,"draft":"","credits":"1000","messages":[],"marks":[]}
+2026-12-24T06:09:41.758Z PASS the data stays deleted {"lang":"id","theme":"dark","intro":true,"chats":0,"draft":"","credits":"1000","messages":[],"marks":[]}
+2026-12-24T06:09:48.121Z PASS the data stays deleted {"lang":"id","theme":"dark","intro":true,"chats":0,"draft":"","credits":"1000","messages":[],"marks":[]}
+2026-12-24T06:09:49.195Z --- remove everything
+2026-12-24T06:09:52.349Z PASS program, data, list entry and shortcuts are gone {"program":false,"data":false,"left":"0","links":"0"}
+2026-12-24T06:09:52.350Z finished with 1 failed
+
+== Part 2: sample files and Office
+2026-12-24T06:12:50.425Z downloads folder of the profile: C:\Users\<user>\Downloads of Windows: C:\Users\<user>\Downloads
+2026-12-24T06:12:51.448Z installed
+2026-12-24T06:12:52.334Z --- cause
+2026-12-24T06:12:55.095Z click by script, as in the first test: C:\Users\<user>\Downloads\contoh-laporan-penjualan.docx status: contoh-laporan-penjualan.docx diunduh.
+2026-12-24T06:12:55.297Z --- sample files
+2026-12-24T06:12:56.860Z PASS saved ai-hub-contoh-sample.md cc25be1b4bf424ecd45de2092eac3e3cf7349dedae7b3e3123c6264270bbe21a
+2026-12-24T06:12:56.863Z PASS saved contoh-laporan-penjualan.docx dcbed31e19a66ff01263e6856ed75b4be0964f8854e202d54704bb50ca4a4bbb
+2026-12-24T06:12:57.721Z PASS saved contoh-laporan-penjualan.xlsx 0d16f1b450de24c17d9a9b5032c21fb1c8f9ea172d0a001b03ff0c93e9a9b60f
+2026-12-24T06:12:58.589Z PASS saved contoh-laporan-penjualan.pptx 660d847ba715d628f26524afaf9f0383cb618dcb4b21ac55f1f675d1db80eff4
+2026-12-24T06:12:59.430Z PASS saved contoh-laporan-penjualan.pdf c61ae009db2272627363cb6dac0dbd45b24529ec198bb86a9cbaef2bd6f920c7
+2026-12-24T06:13:00.278Z PASS saved sample-sales-report.docx 24985a1d477b8ca45844d21840aa669c356b13911245aea6644e07cbf0a27f01
+2026-12-24T06:13:01.127Z PASS saved sample-sales-report.xlsx cffdba5344d9ba78c3593755e7373286d86252fd28e70517f1e19dac2f008a8c
+2026-12-24T06:13:01.961Z PASS saved sample-sales-report.pptx dda351c901f032e81ce1a942d53cb6bc6277a3ab7cea76aa4434148320b25e39
+2026-12-24T06:13:02.800Z PASS saved sample-sales-report.pdf 1890910dc7444bfabfdce2c496d00306565ac7ed8cc8aff838c7c09d6d713531
+2026-12-24T06:13:04.391Z PASS saved contoh-poster-acara-kopi.png d0d17146c375fdb69605dd7ff0ecf48f06698a997977511211450fec3767c1ac
+2026-12-24T06:13:05.242Z PASS saved contoh-video-acara-kopi.webm acf850c28c4c1e989632ef4c50763fd33aad4da186fe0a89eced9a62a4fb769c
+2026-12-24T06:13:06.106Z PASS saved sample-coffee-event-poster.png 251c1595083aad7710c2e0afe5a28788b4777f1da8e523ac48aae64c1a4bd8ee
+2026-12-24T06:13:06.947Z PASS saved sample-coffee-event-video.webm a07ad5dbacf2542e3580093512bc4fe6a34952e62ec3ab69563587b2cec62515
+2026-12-24T06:13:08.792Z --- Office
+2026-12-24T06:13:18.654Z Office contoh-laporan-penjualan.docx pages 1, first: Laporan Penjualan Bulanan | opened in version 16.0
+2026-12-24T06:13:28.456Z Office sample-sales-report.docx pages 1, first: Monthly Sales Report | opened in version 16.0
+2026-12-24T06:13:35.515Z Office contoh-laporan-penjualan.xlsx sheets 3, used $A$1:$B$8 | opened in version 16.0
+2026-12-24T06:13:38.718Z Office sample-sales-report.xlsx SKIPPED, the program is in use
+2026-12-24T06:13:44.606Z Office contoh-laporan-penjualan.pptx slides 4 | opened in version 16.0
+2026-12-24T06:13:49.818Z Office sample-sales-report.pptx slides 4 | opened in version 16.0
+2026-12-24T06:13:52.338Z --- remove everything
+2026-12-24T06:13:54.849Z PASS program and data are gone
+2026-12-24T06:13:54.850Z finished, all passed
+
+== Part 3: 16 repeated downloads
+2026-12-24T06:15:55.586Z installed
+2026-12-24T06:15:56.494Z --- data as in the first part
+2026-12-24T06:16:03.305Z --- after two forced ends, as in the first part
+2026-12-24T06:16:23.970Z saved forced ends 1 after ms 233
+2026-12-24T06:16:46.401Z saved forced ends 2 after ms 245
+2026-12-24T06:17:08.458Z saved forced ends 3 after ms 226
+2026-12-24T06:17:30.191Z saved forced ends 4 after ms 245
+2026-12-24T06:17:52.461Z saved forced ends 5 after ms 238
+2026-12-24T06:17:54.061Z --- directly after a forced end
+2026-12-24T06:18:02.207Z saved direct 1 after ms 217
+2026-12-24T06:18:11.907Z saved direct 2 after ms 172
+2026-12-24T06:18:22.455Z saved direct 3 after ms 201
+2026-12-24T06:18:23.914Z --- after two windows
+2026-12-24T06:18:28.945Z saved two windows 1 after ms 230
+2026-12-24T06:18:35.475Z saved two windows 2 after ms 227
+2026-12-24T06:18:41.933Z saved two windows 3 after ms 240
+2026-12-24T06:18:43.434Z --- after a normal restart
+2026-12-24T06:18:45.256Z saved restart 1 after ms 226
+2026-12-24T06:18:48.490Z saved restart 2 after ms 182
+2026-12-24T06:18:51.698Z saved restart 3 after ms 179
+2026-12-24T06:18:54.926Z saved restart 4 after ms 179
+2026-12-24T06:18:58.141Z saved restart 5 after ms 187
+2026-12-24T06:18:59.604Z downloads {"good":16,"bad":0}
+2026-12-24T06:18:59.605Z --- the Excel file that was skipped
+2026-12-24T06:19:16.413Z FAIL the Excel file that was skipped Timed out: the Excel file is saved
+2026-12-24T06:19:19.017Z --- remove everything
+2026-12-24T06:19:21.803Z PASS program and data are gone
+2026-12-24T06:19:21.805Z finished, every download was saved
+
+== Part 4: the last Excel file
+2026-12-24T06:20:57.521Z installed
+2026-12-24T06:20:58.405Z --- the Excel file that was skipped
+2026-12-24T06:21:05.436Z Excel sheets 3, used $A$1:$B$8 | opened in version 16.0
+2026-12-24T06:21:07.946Z --- remove everything
+2026-12-24T06:21:10.476Z PASS program and data are gone
+2026-12-24T06:21:10.479Z finished
