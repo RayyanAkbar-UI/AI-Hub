@@ -30,6 +30,7 @@ import {
 import { canRunPostgres, startCluster } from './cluster.ts';
 import {
   addPerson,
+  countWaiting,
   createTestDatabase,
   findImbalance,
   newInvite,
@@ -320,12 +321,7 @@ describe.skipIf(!canRunPostgres)('access to the database', () => {
   });
 
   describe('a deletion at the same time as another request', () => {
-    const waiting = async (): Promise<number> => {
-      const { rowCount } = await database.owner.query(
-        "SELECT FROM pg_stat_activity WHERE wait_event_type = 'Lock'",
-      );
-      return rowCount ?? 0;
-    };
+    const waiting = () => countWaiting(database);
     const expectNothingLeft = async (person: TestPerson) => {
       const { rows } = await database.owner.query(
         `SELECT FROM estimates WHERE owner_id = $1 UNION ALL SELECT FROM runs WHERE owner_id = $1

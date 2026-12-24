@@ -137,6 +137,10 @@ export const startRun = async (
   return run;
 };
 
+/** How many connections wait for a lock that another one holds. */
+export const countWaiting = async ({ owner }: TestDatabase): Promise<number> =>
+  (await owner.query("SELECT FROM pg_stat_activity WHERE wait_event_type = 'Lock'")).rowCount ?? 0;
+
 /** Undefined if everything adds up. Otherwise a list of what does not. */
 export const findImbalance = async ({ owner }: TestDatabase): Promise<unknown[] | undefined> => {
   const { rows } = await owner.query(`

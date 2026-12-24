@@ -22,6 +22,7 @@ import {
 import { canRunPostgres } from './cluster.ts';
 import {
   addPerson,
+  countWaiting,
   createTestDatabase,
   findImbalance,
   prepareRun,
@@ -339,6 +340,29 @@ describe.skipIf(!canRunPostgres)('simulated ledger on PostgreSQL', () => {
       const last = await prepareRun(database, person, 1);
       await expect(reserveRun(database.app, last)).rejects.toEqual(refusal('paused'));
       expect((await balance(person)).reserved).toBe(reserved);
+      await setPaused(database.app, admin.id, false);
+    });
+
+    it('waits for a reservation that has already passed the check', async () => {
+      const person = await addPerson(database, 100);
+      const run = await prepareRun(database, person, 1);
+      const blocker = await database.owner.connect();
+      await blocker.query('BEGIN');
+      // The same ID, not yet stored, holds the reservation back after its check.
+      await blocker.query(
+        `INSERT INTO runs (id, owner_id, client_request_id, payload_hash, estimate_id, epoch,
+           task_type, timeout_seconds)
+         VALUES ($1, $2, $1, repeat('a', 64), $1, $3, 'ask', 60)`,
+        [run.id, admin.id, admin.epoch],
+      );
+      const reservation = reserveRun(database.app, run);
+      await expect.poll(() => countWaiting(database)).toBe(1);
+      const pause = setPaused(database.app, admin.id, true);
+      await expect.poll(() => countWaiting(database)).toBe(2);
+      await blocker.query('ROLLBACK');
+      blocker.release();
+      expect((await reservation).isNew).toBe(true);
+      await pause;
       await setPaused(database.app, admin.id, false);
     });
 
