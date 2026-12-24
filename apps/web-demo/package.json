@@ -16,6 +16,7 @@
     "@ai-hub/contracts": "workspace:*",
     "@ai-hub/i18n": "workspace:*",
     "@ai-hub/mock-client": "workspace:*",
+    "@ai-hub/server-client": "workspace:*",
     "@ai-hub/ui": "workspace:*",
     "lucide-react": "1.92.0",
     "react": "19.3.1",

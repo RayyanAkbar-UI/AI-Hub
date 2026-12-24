@@ -206,6 +206,9 @@ importers:
       '@ai-hub/providers':
         specifier: workspace:*
         version: link:packages/providers
+      '@ai-hub/server-client':
+        specifier: workspace:*
+        version: link:packages/server-client
       '@ai-hub/ui':
         specifier: workspace:*
         version: link:packages/ui
@@ -311,6 +314,9 @@ importers:
       '@ai-hub/mock-client':
         specifier: workspace:*
         version: link:../../packages/mock-client
+      '@ai-hub/server-client':
+        specifier: workspace:*
+        version: link:../../packages/server-client
       '@ai-hub/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -425,6 +431,34 @@ importers:
       '@ai-hub/fixtures':
         specifier: workspace:*
         version: link:../fixtures
+
+  packages/server-client:
+    dependencies:
+      '@ai-hub/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@ai-hub/fixtures':
+        specifier: workspace:*
+        version: link:../fixtures
+      '@ai-hub/i18n':
+        specifier: workspace:*
+        version: link:../i18n
+      '@ai-hub/mock-client':
+        specifier: workspace:*
+        version: link:../mock-client
+      '@ai-hub/orchestrator':
+        specifier: workspace:*
+        version: link:../orchestrator
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@ai-hub/providers':
+        specifier: workspace:*
+        version: link:../providers
+      '@ai-hub/storage':
+        specifier: workspace:*
+        version: link:../storage
 
   packages/storage:
     dependencies:

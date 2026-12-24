@@ -1,0 +1,242 @@
+import {
+  simulatedCredits,
+  type Locale,
+  type RunEvent,
+  type TaskRequest,
+  type Uuid,
+} from '@ai-hub/contracts';
+import {
+  createMemoryStateStore,
+  type StateStore,
+  type TabSignal,
+} from '@ai-hub/mock-client/local-state';
+import { expect } from 'vitest';
+import { redeemBody, taskRequest, type TestServer } from '../../../apps/api/test/support.ts';
+import type { ServerClient } from '../src/client.ts';
+import { createServerSession, type ServerSession, type SessionView } from '../src/session.ts';
+
+/** `lost`: the request never arrives. `unanswered`: it does, but its answer is lost. */
+type Trouble = 'lost' | 'unanswered';
+
+interface Fault {
+  readonly path: RegExp;
+  readonly trouble: Trouble;
+  remaining: number;
+}
+
+/** Signals between the tabs of one browser. Like a BroadcastChannel, never to the sender. */
+const createBus = () => {
+  const channels = new Map<string, Set<{ readonly owner: object; readonly call: () => void }>>();
+  return (name: string): TabSignal => {
+    const owner = {};
+    const members = channels.get(name) ?? new Set();
+    channels.set(name, members);
+    return {
+      post: () => {
+        for (const member of [...members]) if (member.owner !== owner) queueMicrotask(member.call);
+      },
+      subscribe: (call) => {
+        const member = { owner, call };
+        members.add(member);
+        return () => members.delete(member);
+      },
+    };
+  };
+};
+
+export interface Tab {
+  readonly session: ServerSession;
+  readonly view: () => SessionView;
+  readonly client: () => ServerClient;
+}
+
+let profiles = 0;
+
+/**
+ * One browser with its cookies, storage, locks and tabs, against a real server. Its network can
+ * lose requests, answers and event streams.
+ */
+export const createProfile = (server: TestServer) => {
+  profiles += 1;
+  const prefix = `profile-${profiles}-`;
+  const network = server.browser();
+  const faults: Fault[] = [];
+  const cuts: number[] = [];
+  const requests: {
+    readonly method: string;
+    readonly path: string;
+    readonly after: string | null;
+  }[] = [];
+  const stores = new Map<Uuid, StateStore>();
+  const storage = new Map<string, string>();
+  const signalFor = createBus();
+  const brokenStores = new Set<'read' | 'update' | 'delete'>();
+  const tabs: Tab[] = [];
+  let answered: { readonly path: RegExp; readonly call: () => void } | undefined;
+
+  /** Ends the stream after some events, as a lost connection does. */
+  const cut = (response: Response, events: number): Response => {
+    let seen = 0;
+    const text = new TransformStream<Uint8Array, Uint8Array>({
+      transform: (chunk, controller) => {
+        const blocks = new TextDecoder().decode(chunk).split(/(?<=\n\n)/);
+        for (const block of blocks) {
+          if (seen >= events) {
+            controller.terminate();
+            return;
+          }
+          controller.enqueue(new TextEncoder().encode(block));
+          if (block.includes('data:')) seen += 1;
+        }
+      },
+    });
+    return new Response(response.body?.pipeThrough(text), response);
+  };
+
+  const fakeFetch = (async (url: string, init: RequestInit = {}) => {
+    const path = url.replace('/api/v1', '');
+    const method = init.method ?? 'GET';
+    const headers = new Headers(init.headers);
+    requests.push({ method, path, after: headers.get('last-event-id') });
+    const fault = faults.find(
+      ({ path: pattern, remaining }) => remaining > 0 && pattern.test(`${method} ${path}`),
+    );
+    if (fault) fault.remaining -= 1;
+    if (fault?.trouble === 'lost') throw new TypeError('Failed to fetch');
+    if (network.cookie) headers.set('cookie', network.cookie);
+    if (method !== 'GET') headers.set('origin', network.origin);
+    const response = await fetch(`${network.origin}${url}`, { ...init, headers });
+    const cookies = response.headers.getSetCookie();
+    if (cookies.length > 0) {
+      const kept = cookies.filter((line) => !/max-age=0/i.test(line));
+      network.cookie = kept.map((line) => line.split(';')[0]).join('; ');
+    }
+    if (answered?.path.test(`${method} ${path}`)) answered.call();
+    if (fault) {
+      await response.body?.cancel();
+      throw new TypeError('Failed to fetch');
+    }
+    const events = path.endsWith('/events') ? cuts.shift() : undefined;
+    return events === undefined ? response : cut(response, events);
+  }) as typeof fetch;
+
+  const openStore = (epoch: Uuid) => {
+    const saved = stores.get(epoch) ?? createMemoryStateStore();
+    stores.set(epoch, saved);
+    const fails = (kind: 'read' | 'update'): void => {
+      if (brokenStores.has(kind)) throw new Error('The disk is full');
+    };
+    const store: StateStore = {
+      read: async () => {
+        fails('read');
+        return saved.read();
+      },
+      update: async (change) => {
+        fails('update');
+        await saved.update(change);
+      },
+    };
+    return { store, tabs: signalFor(`state-${epoch}`) };
+  };
+
+  const openTab = async (): Promise<Tab> => {
+    const session = createServerSession({
+      fetch: fakeFetch,
+      locks: {
+        request: (name: string, ...rest: [never]) =>
+          navigator.locks.request(prefix + name, ...rest),
+      },
+      openStore,
+      deleteStore: async (epoch) => {
+        if (brokenStores.has('delete')) throw new Error('The disk is full');
+        stores.delete(epoch);
+      },
+      tabs: signalFor('session'),
+      storage: {
+        getItem: (key) => storage.get(key) ?? null,
+        setItem: (key, value) => void storage.set(key, value),
+        removeItem: (key) => void storage.delete(key),
+      },
+      // Faults are repeated at once, but the limit for a silent server is not reached.
+      wait: (milliseconds, signal) =>
+        new Promise((resolve) => {
+          const timer = setTimeout(resolve, milliseconds > 10_000 ? milliseconds : 5);
+          signal?.addEventListener('abort', () => {
+            clearTimeout(timer);
+            resolve();
+          });
+        }),
+    });
+    const tab: Tab = {
+      session,
+      view: session.view.get,
+      client: () => {
+        const view = session.view.get();
+        if (view.status !== 'signed_in') throw new Error(`The tab is ${view.status}`);
+        return view.client;
+      },
+    };
+    tabs.push(tab);
+    session.start();
+    await expect.poll(() => tab.view().status).not.toBe('loading');
+    return tab;
+  };
+
+  return {
+    openTab,
+    network,
+    requests,
+    storage,
+    stores,
+    brokenStores,
+    fail: (path: RegExp, trouble: Trouble, times = 1): void => {
+      faults.push({ path, trouble, remaining: times });
+    },
+    repair: (): void => {
+      faults.length = 0;
+      brokenStores.clear();
+    },
+    /** Calls back between an answer of the server and the page. */
+    onAnswer: (path: RegExp, call: () => void): void => {
+      answered = { path, call };
+    },
+    /** The next event streams end after this many events each. */
+    cutStreams: (...events: number[]): void => {
+      cuts.push(...events);
+    },
+    /** As if the browser was closed: nothing is said to the server. */
+    closeTab: (tab: Tab): Promise<void> => tab.session.close(),
+    close: () => Promise.all(tabs.map(({ session }) => session.close())),
+  };
+};
+export type Profile = ReturnType<typeof createProfile>;
+
+export const newPerson = async (server: TestServer, credits = 100) => {
+  // Also resets the limits for sign-ins, which one computer reaches after ten invites.
+  await server.addPerson(0);
+  const { invite } = await server.invite(credits);
+  return { ...redeemBody(invite), displayedLocale: 'id' as Locale };
+};
+
+export const task = (prompt: string, changes: Partial<TaskRequest> = {}): TaskRequest =>
+  taskRequest(prompt, {
+    modelId: 'mock-model-a',
+    maxCharge: { kind: 'simulated', simulatedCredits: simulatedCredits(100) },
+    ...changes,
+  });
+
+/** Estimates and starts a task, as the interface does. */
+export const begin = async (client: ServerClient, request: TaskRequest) => {
+  const { epoch, draft } = await client.loadState();
+  const { estimateId } = await client.estimate({ request, epoch });
+  return client.startRun({ request, estimateId, epoch, draftEditId: draft.editId });
+};
+
+export const collect = async (client: ServerClient, runId: Uuid): Promise<RunEvent[]> => {
+  const events: RunEvent[] = [];
+  for await (const event of client.subscribe(runId)) events.push(event);
+  return events;
+};
+
+export const textIn = (events: readonly RunEvent[]): string =>
+  events.map((event) => (event.kind === 'text.delta' ? event.payload.text : '')).join('');

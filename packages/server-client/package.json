@@ -1,0 +1,25 @@
+{
+  "name": "@ai-hub/server-client",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@ai-hub/contracts": "workspace:*",
+    "@ai-hub/i18n": "workspace:*",
+    "@ai-hub/fixtures": "workspace:*",
+    "@ai-hub/mock-client": "workspace:*",
+    "@ai-hub/orchestrator": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@ai-hub/providers": "workspace:*",
+    "@ai-hub/storage": "workspace:*"
+  }
+}
