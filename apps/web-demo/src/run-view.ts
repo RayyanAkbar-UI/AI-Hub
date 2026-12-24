@@ -7,6 +7,7 @@ import type {
   RunEvent,
   Uuid,
 } from '@ai-hub/contracts';
+import type { Branch } from './branches.ts';
 
 /** One answer that is being written. Compare and council runs have several. */
 export interface LiveAnswer {
@@ -33,6 +34,8 @@ export interface ActiveRun {
   /** Null until the service has accepted the task. */
   readonly runId: Uuid | null;
   readonly conversationId: Uuid | null;
+  /** The question that is being answered. */
+  readonly questionId: Uuid | null;
   readonly modelId: string;
   readonly lastSeq: number;
   readonly answers: readonly LiveAnswer[];
@@ -45,6 +48,7 @@ export interface ActiveRun {
 export const newRun = (modelId: string): ActiveRun => ({
   runId: null,
   conversationId: null,
+  questionId: null,
   modelId,
   lastSeq: 0,
   answers: [],
@@ -132,14 +136,17 @@ export const applyRunEvent = (run: ActiveRun, event: RunEvent): ActiveRun => {
 /**
  * The part of a run that this conversation may show. Its conversation must still be stored, so
  * late or repeated events never bring a deleted one back. A stored answer replaces the live one.
+ * The answer to a question on another branch is not shown.
  */
 export const visibleRun = (
   run: ActiveRun | null,
   state: LocalState,
   conversationId: Uuid | null,
+  { turns }: Pick<Branch, 'turns'>,
 ): ActiveRun | null => {
   if (!run || conversationId === null || run.conversationId !== conversationId) return null;
   if (!state.conversations.some(({ id }) => id === conversationId)) return null;
+  if (run.questionId !== null && !turns.has(run.questionId)) return null;
   const stored = new Set(state.messages.map(({ id }) => id));
   return { ...run, answers: run.answers.filter(({ messageId }) => !stored.has(messageId)) };
 };

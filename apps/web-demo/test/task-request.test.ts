@@ -14,6 +14,7 @@ import { describe, expect, it } from 'vitest';
 import { newTaskHref, parseRoute, routeHref, TASK_VIEWS } from '../src/route.ts';
 import {
   buildRequest,
+  chosenModel,
   findSample,
   formatsOf,
   quoteTask,
@@ -66,6 +67,65 @@ describe('buildRequest', () => {
     });
     expect('additionalModelIds' in request).toBe(['compare', 'council'].includes(taskType));
     expect('demoSample' in request).toBe(false);
+  });
+});
+
+describe('the place of a new question', () => {
+  const place = (conversationId: string | null, where: object) =>
+    buildRequest({
+      mode: 'mock',
+      prompt: 'Halo',
+      model,
+      options: {
+        taskType: 'ask',
+        conversationId,
+        projectId: null,
+        additionalModelIds: [],
+        outputFormat: null,
+        attachmentId: null,
+        useNotes: false,
+      },
+      state,
+      uiLocale: 'id',
+      ...where,
+    });
+
+  it('is named in a stored conversation, also if it is the first one', () => {
+    expect(place(id, { parentId: id })).toHaveProperty('parentId', id);
+    expect(place(id, { parentId: null })).toHaveProperty('parentId', null);
+  });
+
+  it('is left out where the contract does not allow it', () => {
+    for (const request of [
+      place(id, {}),
+      place(null, { parentId: null }),
+      place(id, { questionId: id, parentId: id }),
+    ]) {
+      expect(request).not.toHaveProperty('parentId');
+      expect(TaskRequestSchema.safeParse(request).error).toBeUndefined();
+    }
+  });
+});
+
+describe('chosenModel', () => {
+  const off = { ...model, id: 'off', enabled: false, unavailableReason: 'not_installed' } as const;
+  const other = { ...model, id: 'other' };
+  const models = [off, model, other];
+
+  it('has a default only for a person who has chosen nothing', () => {
+    expect(chosenModel(models, null)).toEqual({ model, isBlocked: false });
+    expect(chosenModel(models, 'other')).toEqual({ model: other, isBlocked: false });
+  });
+
+  it('never replaces a choice that is switched off or gone', () => {
+    for (const choice of ['off', 'removed']) {
+      expect(chosenModel(models, choice)).toEqual({ model: undefined, isBlocked: true });
+    }
+    expect(chosenModel([off], null)).toEqual({ model: undefined, isBlocked: true });
+  });
+
+  it('blocks nothing while the list is still loading', () => {
+    expect(chosenModel([], 'other')).toEqual({ model: undefined, isBlocked: false });
   });
 });
 

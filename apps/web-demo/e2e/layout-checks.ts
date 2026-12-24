@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, openView, runTask, VIEWS } from './fixtures.ts';
 
 /** Text or controls that reach past the window, or do not fit their own box. */
-const findClipped = (page: Page): Promise<string[]> =>
+export const findClipped = (page: Page): Promise<string[]> =>
   page.evaluate(() =>
     [...document.querySelectorAll('body *')]
       .filter(

@@ -3,6 +3,7 @@ import {
   DEMO_SAMPLES,
   DEMO_STAGES,
   simulatedCredits,
+  UnavailableReasonSchema,
   type Artifact,
   type Citation,
   type LocalState,
@@ -15,6 +16,8 @@ import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { ApprovalDialog } from '../src/ApprovalDialog.tsx';
+import { branchOf } from '../src/branches.ts';
+import { Composer } from '../src/Composer.tsx';
 import { Conversation } from '../src/Conversation.tsx';
 import { actionText, stageText } from '../src/demo-text.ts';
 import { FilesContext } from '../src/files.ts';
@@ -101,16 +104,29 @@ const answer = (n: number, change: Partial<Message> = {}): Message => ({
   mode: 'mock',
   ...change,
 });
-const conversation = (locale: Locale, messages: Message[], run: ActiveRun | null = null): string =>
+const conversation = (
+  locale: Locale,
+  messages: Message[],
+  run: ActiveRun | null = null,
+  { chosen = null, edits = {} }: { chosen?: string | null; edits?: Record<string, string> } = {},
+): string =>
   render(
     locale,
     createElement(Conversation, {
       state: { citations: [citation] } as unknown as LocalState,
-      messages,
+      branch: branchOf(messages, chosen),
+      storedCount: messages.length,
       models,
       run,
       canAnswerAgain: false,
       onAgain: () => undefined,
+      edits,
+      canSendEdit: true,
+      estimate: null,
+      onEdit: () => undefined,
+      onSendEdit: () => undefined,
+      onVersion: () => undefined,
+      liveEndRef: null,
     }),
   );
 
@@ -185,6 +201,138 @@ describe.each(['id', 'en'] as const)('in %s', (locale) => {
     expect(html).toContain(t('stage.other'));
     expect(html).not.toContain('a_new_code');
     expect(html.split(t('run.step', { current: 2, total: 3 }))).toHaveLength(2);
+  });
+
+  it('keeps a run below its own question if another one follows', () => {
+    const question = (n: number, parentId: string | null) =>
+      answer(n, { role: 'user', modelId: null, parentId });
+    const messages = [question(1, null), question(2, uuid(1)), answer(11, { parentId: uuid(2) })];
+    const run = (questionId: string | null): ActiveRun => ({
+      ...newRun('mock-model-a'),
+      runId: uuid(20),
+      questionId,
+      answers: [
+        {
+          messageId: uuid(30),
+          modelId: 'mock-model-a',
+          stage: null,
+          text: 'Sedang ditulis',
+          status: 'running',
+        },
+      ],
+      steps: [{ kind: 'progress', stage: 'opening_page', completed: null, total: null }],
+      artifacts: [file],
+      citations: [citation],
+    });
+    const parts = [
+      'Jawaban 1<',
+      'Sedang ditulis',
+      t('stage.opening_page'),
+      file.displayName,
+      citation.sourceUrl,
+    ];
+    const order = (questionId: string | null, last: string[]): boolean => {
+      const html = conversation(locale, messages, run(questionId));
+      const places = last.map((part) => html.indexOf(part));
+      return places.every((place, n) => place > (places[n - 1] ?? 0));
+    };
+    expect(order(uuid(1), [...parts, 'Jawaban 2<', 'Jawaban 11<'])).toBe(true);
+    const [first = '', ...live] = parts;
+    expect(order(uuid(2), [first, 'Jawaban 2<', 'Jawaban 11<', ...live])).toBe(true);
+    expect(order(null, [first, 'Jawaban 2<', 'Jawaban 11<', ...live])).toBe(true);
+  });
+
+  it('shows one version of a question and names its place among all of them', () => {
+    const question = (n: number, words: string) =>
+      answer(n, {
+        role: 'user',
+        modelId: null,
+        parentId: null,
+        contentParts: [{ type: 'text', text: words }],
+      });
+    const messages = [question(1, 'Pertama'), answer(11), question(2, 'Kedua')];
+    const first = conversation(locale, messages, null, { chosen: uuid(1) });
+    expect(first).toContain('Pertama');
+    expect(first).toContain('Jawaban 11');
+    expect(first).not.toContain('Kedua');
+    expect(first).toContain(t('question.version', { current: 1, total: 2 }));
+    expect(first).toContain(`role="group" aria-label="${t('question.versions')}"`);
+    expect(first).toMatch(
+      new RegExp(`aria-label="${t('question.previous')}"[^>]*aria-disabled="true"`),
+    );
+    expect(first).toMatch(
+      new RegExp(`aria-label="${t('question.next')}"[^>]*aria-disabled="false"`),
+    );
+    // The number of stored messages includes the version that is not on the screen.
+    expect(first).toContain(t('history.count', { count: 3 }));
+
+    const editing = conversation(locale, messages, null, { edits: { [uuid(2)]: 'Ketiga' } });
+    expect(editing).toContain('Ketiga');
+    expect(editing).not.toContain('Kedua');
+    expect(editing).toContain(t('question.editHint'));
+    expect(conversation(locale, messages.slice(0, 2))).not.toContain(t('question.versions'));
+  });
+
+  describe('a model that is not available', () => {
+    const composer = (modelId: string | null, isBlocked: boolean): string =>
+      render(
+        locale,
+        createElement(Composer, {
+          draft: { text: 'Halo', taskType: 'ask', modelId, editId: uuid(8) },
+          taskType: 'ask',
+          models: [
+            ...models.map((model) => ({ ...model, enabled: true, unavailableReason: null })),
+            ...UnavailableReasonSchema.options.map((reason) => ({
+              ...(models[0] as ModelDescriptor),
+              id: reason,
+              displayName: `Model ${reason}`,
+              enabled: false,
+              unavailableReason: reason,
+            })),
+          ],
+          modelId,
+          isBlocked,
+          choices: {
+            second: null,
+            critique: null,
+            synthesis: null,
+            format: null,
+            attachmentId: null,
+            useNotes: false,
+          },
+          attachments: [],
+          notesAvailable: false,
+          running: false,
+          unavailable: false,
+          estimate: null,
+          promptRef: null,
+          onDraft: () => undefined,
+          onChoices: () => undefined,
+          onStart: () => undefined,
+          onStop: () => undefined,
+        }),
+      );
+
+    it('is listed with its reason and cannot be chosen', () => {
+      const html = composer('mock-model-a', false);
+      for (const reason of UnavailableReasonSchema.options) {
+        const name = t('composer.modelUnavailable', {
+          name: `Model ${reason}`,
+          reason: t(`model.${reason}`),
+        });
+        expect(t(`model.${reason}`)).not.toContain('_');
+        expect(html).toContain(`<option value="${reason}" disabled="">${name}</option>`);
+      }
+      expect(html).not.toContain(t('composer.modelBlocked'));
+    });
+
+    it.each(['missing_price', 'removed-model'])('stays the choice and stops a start: %s', (id) => {
+      const html = composer(id, true);
+      expect(html).toMatch(new RegExp(`<option[^>]*value="${id}"[^>]*selected=""`));
+      expect(html).toContain(t('composer.modelBlocked'));
+      expect(html).toMatch(/<button type="submit"[^>]*disabled=""/);
+      if (id === 'removed-model') expect(html).toContain(t('model.unlisted'));
+    });
   });
 
   it('names action, destination, cost and time limit before an approval', () => {

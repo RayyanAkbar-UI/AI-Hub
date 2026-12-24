@@ -1,6 +1,6 @@
 import type { AiHubClient, Uuid } from '@ai-hub/contracts';
 import { CircleAlert } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { About } from './About.tsx';
 import { ApprovalDialog } from './ApprovalDialog.tsx';
 import { FilesContext } from './files.ts';
@@ -23,6 +23,13 @@ export const App = ({ client }: { readonly client: AiHubClient }) => {
   const workspace = useWorkspace(client, adoptEpoch);
   const { state, draft, samples, run, notice, clearNotice, download, reset } = workspace;
   const [railOpen, setRailOpen] = useState(false);
+  /** The last question of the branch on the screen, for each conversation shown so far. */
+  const [branches, setBranches] = useState<Readonly<Record<Uuid, Uuid>>>({});
+  const showBranch = useCallback(
+    (conversation: Uuid, question: Uuid): void =>
+      setBranches((current) => ({ ...current, [conversation]: question })),
+    [],
+  );
   const main = useRef<HTMLElement>(null);
   const hash = useHash();
   const route = useMemo(() => parseRoute(hash), [hash]);
@@ -164,6 +171,8 @@ export const App = ({ client }: { readonly client: AiHubClient }) => {
               view={route.view}
               conversationId={conversationId}
               projectId={route.project}
+              branchId={(conversationId && branches[conversationId]) ?? null}
+              onBranch={showBranch}
               state={state}
               workspace={workspace}
             />
