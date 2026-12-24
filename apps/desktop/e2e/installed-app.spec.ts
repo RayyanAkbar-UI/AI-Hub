@@ -83,13 +83,47 @@ const holdStorage = (page: Page) =>
 const releaseStorage = (page: Page) =>
   page.evaluate(() => void Object.assign(globalThis, { isHeld: false }));
 
-/** Keeps the key presses that reach the page. Only listens, and cancels nothing. */
+/** Keeps the keys and the changes of focus that reach the page. Only listens, cancels nothing. */
 const recordKeys = (page: Page) =>
   page.evaluate(() => {
-    const recordedKeys: KeyboardEvent[] = [];
-    Object.assign(globalThis, { recordedKeys });
-    addEventListener('keydown', (event) => recordedKeys.push(event), { capture: true });
+    const recorded: string[] = [];
+    Object.assign(globalThis, { recorded });
+    const keep = (event: Event) => {
+      const at = Math.round(performance.timeOrigin + event.timeStamp);
+      const key = event instanceof KeyboardEvent ? ` ${event.code} ctrl=${event.ctrlKey}` : '';
+      recorded.push(`${at} ${event.type}${key}`);
+    };
+    addEventListener('keydown', keep, { capture: true });
+    addEventListener('focus', keep);
+    addEventListener('blur', keep);
   });
+/** What `recordKeys` has kept since the last call, and whether the page has the focus. */
+const takeKeys = (page: Page) =>
+  page.evaluate(() => {
+    const recorded = Reflect.get(globalThis, 'recorded') as string[];
+    return JSON.stringify({ hasFocus: document.hasFocus(), page: recorded.splice(0) });
+  });
+const pixelRatio = (page: Page) => page.evaluate(() => devicePixelRatio);
+
+/** Presses the keys once. If that has no effect, it says where the keys went, and fails. */
+const zoomWithKeys = async (page: Page, keys: string, expected: number) => {
+  await takeKeys(page);
+  const focus = pressKeys(keys);
+  try {
+    await expect.poll(() => pixelRatio(page), `zoom after ${keys}`).toBeCloseTo(expected, 2);
+  } catch (error) {
+    // The page is asked first, before a new process could change which window is in front.
+    try {
+      console.log(`${keys} had no effect. ${focus}; ${await takeKeys(page)}`);
+      console.log(describeFront('zoom-key-lost'));
+    } catch (problem) {
+      // Without the text of the error, which would repeat the whole command.
+      console.log(`No diagnosis: ${problem instanceof Error ? problem.name : typeof problem}`);
+    }
+    throw error;
+  }
+  return `${focus}; ${await takeKeys(page)}`;
+};
 
 const expectFirstLaunch = async (page: Page) => {
   await expect(page.locator('html')).toHaveAttribute('lang', 'id');
@@ -344,9 +378,12 @@ test('fits the window at 200% zoom in both languages', async () => {
   const { page } = app;
   const size = () => page.evaluate(() => ({ ratio: devicePixelRatio, width: innerWidth }));
   const before = await size();
-  // 110, 125, 150, 175 and 200 percent.
-  for (let step = 0; step < 5; step += 1) pressKeys('^{ADD}');
-  await expect.poll(async () => (await size()).ratio / before.ratio).toBeCloseTo(2, 2);
+  await recordKeys(page);
+  for (const zoom of [1.1, 1.25, 1.5, 1.75, 2]) {
+    const seen = await zoomWithKeys(page, '^{ADD}', before.ratio * zoom);
+    // For comparison with a key that has no effect.
+    if (zoom === 1.1) console.log(`^{ADD} worked. ${seen}`);
+  }
   const zoomed = await size();
   expect(Math.abs(zoomed.width - before.width / 2)).toBeLessThan(12);
   for (const [name, language] of [
@@ -379,29 +416,7 @@ test('fits the window at 200% zoom in both languages', async () => {
     screenPicture(`zoom-200-${language}`);
     expect(await size(), 'zoom after the picture').toEqual(zoomed);
   }
-  await recordKeys(page);
-  pressKeys('^0');
-  try {
-    await expect.poll(async () => (await size()).ratio).toBe(before.ratio);
-  } catch (error) {
-    // Failed twice on GitHub for an unknown reason. The page is asked first, before a new
-    // process could change which window is in front.
-    try {
-      const seen = await page.evaluate(() => ({
-        hasFocus: document.hasFocus(),
-        ratio: devicePixelRatio,
-        keys: (Reflect.get(globalThis, 'recordedKeys') as KeyboardEvent[]).map(
-          ({ key, code, ctrlKey, defaultPrevented }) => ({ key, code, ctrlKey, defaultPrevented }),
-        ),
-      }));
-      console.log(`Ctrl+0 had no effect: ${JSON.stringify(seen)}`);
-      console.log(describeFront('zoom-not-reset'));
-    } catch (problem) {
-      // Without the text of the error, which would repeat the whole command.
-      console.log(`No diagnosis: ${problem instanceof Error ? problem.name : typeof problem}`);
-    }
-    throw error;
-  }
+  await zoomWithKeys(page, '^0', before.ratio);
   await close(app);
 });
 
