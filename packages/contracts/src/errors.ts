@@ -22,6 +22,8 @@ export const ErrorCodeSchema = z.enum([
   'JOB_CANCELLED',
   'VALIDATION_FAILED',
   'UNKNOWN_USAGE',
+  /** The local server itself had a fault. It may not know whether credits were charged. */
+  'SERVER_FAILED',
   /** The stored data was reset after the work began, so nothing was written or charged. */
   'STATE_RESET',
   /** A newer version of the app has upgraded the stored data. This one must be closed. */

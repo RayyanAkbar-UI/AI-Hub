@@ -1630,6 +1630,7 @@
                 "JOB_CANCELLED",
                 "VALIDATION_FAILED",
                 "UNKNOWN_USAGE",
+                "SERVER_FAILED",
                 "STATE_RESET",
                 "APP_OUTDATED"
               ]
@@ -2019,6 +2020,7 @@
                         "JOB_CANCELLED",
                         "VALIDATION_FAILED",
                         "UNKNOWN_USAGE",
+                        "SERVER_FAILED",
                         "STATE_RESET",
                         "APP_OUTDATED"
                       ]
@@ -2972,6 +2974,7 @@
                         "JOB_CANCELLED",
                         "VALIDATION_FAILED",
                         "UNKNOWN_USAGE",
+                        "SERVER_FAILED",
                         "STATE_RESET",
                         "APP_OUTDATED"
                       ]
@@ -3110,6 +3113,7 @@
             "JOB_CANCELLED",
             "VALIDATION_FAILED",
             "UNKNOWN_USAGE",
+            "SERVER_FAILED",
             "STATE_RESET",
             "APP_OUTDATED"
           ]
@@ -5021,6 +5025,7 @@
                       "JOB_CANCELLED",
                       "VALIDATION_FAILED",
                       "UNKNOWN_USAGE",
+                      "SERVER_FAILED",
                       "STATE_RESET",
                       "APP_OUTDATED"
                     ]

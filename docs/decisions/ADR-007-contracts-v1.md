@@ -25,7 +25,7 @@ After an approved change, raise `CONTRACT_VERSION`, run `pnpm contracts:write` a
 | 2.0.0 | Safe state for several tabs, frozen in `contracts.v2.json`. [ADR-009](ADR-009-tab-safe-state.md) lists the changes. `contracts.v1.json` stays as it was accepted. |
 | 2.1.0 | Additions for the demo journeys. [ADR-010](ADR-010-demo-journeys.md) lists them. |
 | 2.2.0 | Two error codes for P2-01, see below. No field changed. |
-| 2.3.0 | Bodies of the local server's `/api/v1` and two error codes for P2-02, see below. No existing field changed. |
+| 2.3.0 | Bodies of the local server's `/api/v1` and three error codes for P2-02, see below. No existing field changed. |
 
 ### Error codes of 2.2.0
 
@@ -63,6 +63,7 @@ Events and jobs carry error codes, but they are not stored in the browser. The s
 | --- | --- | --- | --- |
 | `NOT_SIGNED_IN` | 401 | Nobody is signed in, or the session has ended. `FORBIDDEN` now only means that a signed-in person lacks the right. | false |
 | `RUNS_PAUSED` | 503 | An administrator has paused new runs for everyone. `MODE_DISABLED` still means that a mode is switched off. | true |
+| `SERVER_FAILED` | 500 | The local server itself had a fault, such as a lost database connection. It does not say whether credits were charged. | true |
 
 ## Changes to the draft in docs/04
 

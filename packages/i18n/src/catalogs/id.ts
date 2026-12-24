@@ -309,6 +309,7 @@ export const id = {
   'error.validationFailed':
     'Data demo di perangkat ini tidak dapat dibaca. Hapus data demo untuk memulai lagi.',
   'error.unknownUsage': 'Pemakaian belum dapat dipastikan.',
+  'error.serverFailed': 'Server mengalami gangguan. Coba lagi sebentar lagi.',
   'error.stateReset': 'Data demo telah dihapus. Jalankan tugas lagi.',
   'error.appOutdated':
     'Versi AI Hub yang lebih baru sudah digunakan. Tutup semua tab AI Hub, lalu buka lagi.',

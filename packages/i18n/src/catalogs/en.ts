@@ -309,6 +309,7 @@ export const en = {
   'error.validationFailed':
     'The demo data on this device cannot be read. Delete the demo data to start again.',
   'error.unknownUsage': 'Usage could not be confirmed yet.',
+  'error.serverFailed': 'The server had a problem. Try again in a moment.',
   'error.stateReset': 'The demo data was deleted. Run the task again.',
   'error.appOutdated':
     'A newer version of AI Hub is already in use. Close all AI Hub tabs, then open it again.',
