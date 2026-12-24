@@ -10,7 +10,7 @@ You need PostgreSQL 16 on the same computer and an empty database in it. Put the
 
 | Variable                    | Meaning                                                                   |
 | --------------------------- | ------------------------------------------------------------------------- |
-| `AI_HUB_OWNER_DATABASE_URL` | Address with the rights to create roles and tables. Only `setup` uses it. |
+| `AI_HUB_OWNER_DATABASE_URL` | Address with the rights to create roles and tables. Only `setup:database` uses it. |
 | `AI_HUB_APP_DATABASE_URL`   | Address with the role `aihub_app`                                         |
 | `AI_HUB_AUTH_DATABASE_URL`  | Address with the role `aihub_auth`                                        |
 | `AI_HUB_SESSION_SECRET`     | Signs the session cookie. At least 32 random characters.                  |
@@ -19,11 +19,11 @@ You need PostgreSQL 16 on the same computer and an empty database in it. Put the
 An address looks like `postgres://role:password@127.0.0.1:5432/database`.
 
 ```sh
-pnpm --filter @ai-hub/api setup   # creates tables and roles, and shows an invite for the administrator
+pnpm --filter @ai-hub/api setup:database   # creates tables and roles, and shows an invite for the administrator
 pnpm --filter @ai-hub/api start
 ```
 
-`setup` can be repeated. It applies new migrations and, while there is no administrator, replaces the invite. Remove `AI_HUB_OWNER_DATABASE_URL` from `.env` afterwards, because the server does not need it.
+`setup:database` can be repeated. It applies new migrations and, while there is no administrator, replaces the invite. Remove `AI_HUB_OWNER_DATABASE_URL` from `.env` afterwards, because the server does not need it.
 
 ## Tests
 
