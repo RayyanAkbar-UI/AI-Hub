@@ -190,6 +190,35 @@ export const screenPicture = (name: string): void => {
     $image.Save('${join(evidence, `${name}.png`)}')`);
 };
 
+/**
+ * Says which window is in front, and saves what the screen shows. Activates nothing, because that
+ * would hide why a key press did not reach the app. The output is public, so it has no command
+ * lines. The picture is only in the encrypted evidence.
+ */
+export const describeFront = (name: string): string =>
+  powershell(`
+    [Console]::OutputEncoding = [Text.Encoding]::UTF8
+    Add-Type -Namespace AiHub -Name Front -MemberDefinition '
+      [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
+      [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr window, out uint process);
+      [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(System.IntPtr window, System.Text.StringBuilder text, int size);'
+    $front = [AiHub.Front]::GetForegroundWindow()
+    $process = [uint32]0
+    [void][AiHub.Front]::GetWindowThreadProcessId($front, [ref]$process)
+    $title = New-Object System.Text.StringBuilder 256
+    [void][AiHub.Front]::GetWindowText($front, $title, 256)
+    $owner = (Get-Process -Id $process -ErrorAction SilentlyContinue).ProcessName
+    "in front: handle $front, process $owner, title '$title'"
+    Get-Process ai-hub-demo | ForEach-Object { "app: handle $($_.MainWindowHandle), title '$($_.MainWindowTitle)'" }
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $image = New-Object System.Drawing.Bitmap $area.Width, $area.Height
+    $drawing = [System.Drawing.Graphics]::FromImage($image)
+    $drawing.CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
+    $image.Save('${join(evidence, `${name}.png`)}')
+    # The text above counts, even without a picture.
+    exit 0`);
+
 export const windowTitle = (): string =>
   powershell(
     `[Console]::OutputEncoding = [Text.Encoding]::UTF8; (Get-Process ai-hub-demo | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1).MainWindowTitle`,

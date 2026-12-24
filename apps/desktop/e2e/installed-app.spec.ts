@@ -12,6 +12,7 @@ import {
   canReachInternet,
   close,
   closeMainWindow,
+  describeFront,
   downloads,
   evidence,
   install,
@@ -81,6 +82,14 @@ const holdStorage = (page: Page) =>
   );
 const releaseStorage = (page: Page) =>
   page.evaluate(() => void Object.assign(globalThis, { isHeld: false }));
+
+/** Keeps the key presses that reach the page. Only listens, and cancels nothing. */
+const recordKeys = (page: Page) =>
+  page.evaluate(() => {
+    const recordedKeys: KeyboardEvent[] = [];
+    Object.assign(globalThis, { recordedKeys });
+    addEventListener('keydown', (event) => recordedKeys.push(event), { capture: true });
+  });
 
 const expectFirstLaunch = async (page: Page) => {
   await expect(page.locator('html')).toHaveAttribute('lang', 'id');
@@ -370,8 +379,29 @@ test('fits the window at 200% zoom in both languages', async () => {
     screenPicture(`zoom-200-${language}`);
     expect(await size(), 'zoom after the picture').toEqual(zoomed);
   }
+  await recordKeys(page);
   pressKeys('^0');
-  await expect.poll(async () => (await size()).ratio).toBe(before.ratio);
+  try {
+    await expect.poll(async () => (await size()).ratio).toBe(before.ratio);
+  } catch (error) {
+    // Failed twice on GitHub for an unknown reason. The page is asked first, before a new
+    // process could change which window is in front.
+    try {
+      const seen = await page.evaluate(() => ({
+        hasFocus: document.hasFocus(),
+        ratio: devicePixelRatio,
+        keys: (Reflect.get(globalThis, 'recordedKeys') as KeyboardEvent[]).map(
+          ({ key, code, ctrlKey, defaultPrevented }) => ({ key, code, ctrlKey, defaultPrevented }),
+        ),
+      }));
+      console.log(`Ctrl+0 had no effect: ${JSON.stringify(seen)}`);
+      console.log(describeFront('zoom-not-reset'));
+    } catch (problem) {
+      // Without the text of the error, which would repeat the whole command.
+      console.log(`No diagnosis: ${problem instanceof Error ? problem.name : typeof problem}`);
+    }
+    throw error;
+  }
   await close(app);
 });
 
