@@ -88,6 +88,8 @@ const crossFieldRules = {
   ],
   Usage: ['toolCharge, when present, has the same kind as totalCharge'],
   Job: ['finishedAt is set exactly when status is completed, failed or cancelled'],
+  CreateEstimateRequest: ['request follows the rules of TaskRequest, and its mode is mock'],
+  CreateRunRequest: ['request follows the rules of TaskRequest, and its mode is mock'],
   CreditStatement: ['balance.available is granted minus reserved minus settled'],
 } satisfies Partial<Record<keyof typeof schemas, readonly string[]>>;
 

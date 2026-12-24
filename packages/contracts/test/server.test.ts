@@ -7,6 +7,7 @@ import {
   ModelListSchema,
   RedeemInviteRequestSchema,
   SignInRequestSchema,
+  TaskRequestSchema,
 } from '../src/index.ts';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -96,6 +97,44 @@ describe('bodies of the local server', () => {
     expect(accepts(CreateRunRequestSchema, { ...run, epoch: undefined })).toBe(false);
     expect(accepts(CreateEstimateRequestSchema, { request, epoch: uuid(3) })).toBe(true);
     expect(accepts(CreateEstimateRequestSchema, { request })).toBe(false);
+  });
+
+  it('accepts no other mode and no real money, for estimates and for runs', () => {
+    const simulated = { kind: 'simulated', simulatedCredits: 5 };
+    const real = { kind: 'real', currency: 'IDR', amountMicroIdr: 5 };
+    const body = (mode: string, maxCharge: object) => ({
+      request: {
+        clientRequestId: uuid(1),
+        modelId: 'mock-model-a',
+        mode,
+        taskType: 'ask',
+        prompt: 'Halo',
+        attachmentIds: [],
+        memoryScope: 'none',
+        maxCharge,
+        maxOutputTokens: 100,
+        toolPolicy: { allowedCapabilities: [], requireApproval: true },
+        language: { uiLocale: 'id', responseLanguage: 'auto' },
+      },
+      epoch: uuid(3),
+    });
+    for (const [mode, charge, isAccepted] of [
+      ['mock', simulated, true],
+      ['mock', real, false],
+      ['local', real, false],
+      ['local', simulated, false],
+      ['live', real, false],
+      ['live', simulated, false],
+    ] as const) {
+      const estimate = body(mode, charge);
+      expect(accepts(CreateEstimateRequestSchema, estimate)).toBe(isAccepted);
+      expect(accepts(CreateRunRequestSchema, { ...estimate, estimateId: uuid(2) })).toBe(
+        isAccepted,
+      );
+      // The shared request stays as it is, so only the bodies of the server are narrower.
+      const isShared = (mode === 'mock') === (charge.kind === 'simulated');
+      expect(accepts(TaskRequestSchema, estimate.request)).toBe(isShared);
+    }
   });
 
   it('can say why a source has no models', () => {

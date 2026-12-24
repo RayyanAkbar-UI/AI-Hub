@@ -56,7 +56,8 @@ Events and jobs carry error codes, but they are not stored in the browser. The s
 | `POST /admin/beta/pause`, `GET /admin/beta/spend` | `PauseRequest` | `BetaSpend` |
 
 - An account has an epoch, and estimates and runs carry the epoch that the client knows. Deleting the data of the account replaces it. A request with another epoch gets `STATE_RESET`, as in the browser.
-- Every amount is in simulated credits. Real money has no field here.
+- The new amounts are all in simulated credits. The shared `TaskRequest`, `Estimate` and `Job` can also describe other modes and real money, so the request bodies narrow them: `CreateEstimateRequest` and `CreateRunRequest` accept only mock mode, and with it only simulated credits. Local mode or live mode on the server would need a new contract version.
+- The server refuses any other mode with `MODE_DISABLED` before it makes an estimate, a reservation or a run. P2-02 has to test this at the HTTP boundary and check that nothing was written.
 - `ModelList.sources` says why a source has no models, for example because Ollama is not installed.
 
 | Code | HTTP | Meaning | `retryable` |
@@ -64,6 +65,8 @@ Events and jobs carry error codes, but they are not stored in the browser. The s
 | `NOT_SIGNED_IN` | 401 | Nobody is signed in, or the session has ended. `FORBIDDEN` now only means that a signed-in person lacks the right. | false |
 | `RUNS_PAUSED` | 503 | An administrator has paused new runs for everyone. `MODE_DISABLED` still means that a mode is switched off. | true |
 | `SERVER_FAILED` | 500 | The local server itself had a fault, such as a lost database connection. It does not say whether credits were charged. | true |
+
+After `SERVER_FAILED`, the outcome can be unknown. A client repeats the request with the same `clientRequestId`, and the server answers with the run that already exists, so a repeat never makes a second reservation or a second charge. A reservation whose usage is unknown stays until it is settled. P2-02 has to test a repeat after a fault before, during and after the commit.
 
 ## Changes to the draft in docs/04
 
