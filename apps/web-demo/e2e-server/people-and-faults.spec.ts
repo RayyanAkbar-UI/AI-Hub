@@ -258,6 +258,11 @@ const breakSettings = (page: Page, method: 'setItem' | 'removeItem', prefix: str
   );
 const repairDeletion = (page: Page) =>
   page.evaluate(() => Object.assign(globalThis, { isRepaired: true }));
+/** The settings of accounts, without those of the entrance and the notes about deletions. */
+const ownSettings = (page: Page) =>
+  page.evaluate(() =>
+    Object.keys(localStorage).filter((key) => /^ai-hub\.(?!server).*-.*-/.test(key)),
+  );
 const databases = (page: Page) => page.evaluate(async () => (await indexedDB.databases()).length);
 
 const askForDeletion = async (page: Page, locale: Locale): Promise<void> => {
@@ -344,23 +349,123 @@ for (const locale of LOCALES) {
     await enter(page, server, { locale });
     await chooseLanguage(page, locale === 'id' ? 'en' : 'id');
     await chooseLanguage(page, locale);
-    const ownSettings = () =>
-      page.evaluate(() =>
-        Object.keys(localStorage).filter((key) => /^ai-hub\.(?!server).*-.*-/.test(key)),
-      );
-    expect(await ownSettings()).not.toEqual([]);
+    expect(await ownSettings(page)).not.toEqual([]);
     await askForDeletion(page, locale);
     await expect(page.getByText(t.leftOver)).toBeVisible();
     expect(await databases(page)).toBe(0);
     await page.reload();
     await expect(page.getByText(t.leftOver)).toBeVisible();
-    expect(await ownSettings()).not.toEqual([]);
+    expect(await ownSettings(page)).not.toEqual([]);
 
     await repairDeletion(page);
     await page.getByRole('button', { name: t.deleteHere }).click();
     await expect(page.getByText(t.leftOver)).toHaveCount(0);
-    expect(await ownSettings()).toEqual([]);
+    expect(await ownSettings(page)).toEqual([]);
     expect(await databases(page)).toBe(0);
+  });
+
+  test(`deletes the settings although the state cannot be read (${locale})`, async ({
+    page,
+    server,
+  }) => {
+    await page.addInitScript(() => {
+      const original = Object.getOwnPropertyDescriptor(IDBObjectStore.prototype, 'get')?.value as (
+        key: string,
+      ) => IDBRequest;
+      Object.assign(IDBObjectStore.prototype, {
+        get(this: IDBObjectStore, key: string) {
+          if (Reflect.get(globalThis, 'isUnreadable')) {
+            throw new DOMException('Broken for this test', 'UnknownError');
+          }
+          return original.call(this, key);
+        },
+      });
+    });
+    await enter(page, server, { locale });
+    await chooseLanguage(page, locale === 'id' ? 'en' : 'id');
+    await chooseLanguage(page, locale);
+    expect(await ownSettings(page)).not.toEqual([]);
+    await page.evaluate(() => Object.assign(globalThis, { isUnreadable: true }));
+    await askForDeletion(page, locale);
+    await expect(page.getByText(t.deleted)).toBeVisible();
+    await expect(page.getByText(t.leftOver)).toHaveCount(0);
+    expect(await ownSettings(page)).toEqual([]);
+    expect(await databases(page)).toBe(0);
+  });
+
+  test(`no other tab brings a deleted account back (${locale})`, async ({
+    page,
+    context,
+    server,
+  }) => {
+    await enter(page, server, { locale });
+    const other = await context.newPage();
+    await other.goto('/#chat');
+    const prompt = other.getByRole('textbox', { name: t.prompt });
+    await expect(prompt).toBeVisible();
+    // Types without a pause, as long as there is something to type into.
+    const stop = new AbortController();
+    const typing = (async () => {
+      while (!stop.signal.aborted) await prompt.press('a', { timeout: 200 }).catch(() => undefined);
+    })();
+    await expect(prompt).toHaveValue(/a{3}/);
+    await askForDeletion(page, locale);
+    await expect(page.getByText(t.deleted)).toBeVisible();
+    await expect(page.getByText(t.leftOver)).toHaveCount(0);
+    stop.abort();
+    await typing;
+    await expect(prompt).toHaveCount(0);
+    await expect(other.locator('form').first()).toBeVisible();
+    expect(await ownSettings(page)).toEqual([]);
+    expect(await databases(page)).toBe(0);
+  });
+
+  test(`says what is left while a tab that hears nothing shows the account (${locale})`, async ({
+    page,
+    context,
+    server,
+  }) => {
+    await enter(page, server, { locale });
+    const other = await context.newPage();
+    await other.addInitScript(() => {
+      Object.assign(globalThis, { BroadcastChannel: undefined });
+      addEventListener('storage', (event) => event.stopImmediatePropagation());
+    });
+    await other.goto('/#chat');
+    await expect(other.locator('.credits')).toBeVisible();
+    await askForDeletion(page, locale);
+    await expect(page.getByText(t.leftOver)).toBeVisible({ timeout: 10_000 });
+    await expectAccessible(page, 'account that another tab shows');
+    // It can still store something, and the note about it stays.
+    await chooseLanguage(other, locale === 'id' ? 'en' : 'id');
+    expect(await ownSettings(page)).not.toEqual([]);
+    await other.close();
+    await page.getByRole('button', { name: t.deleteHere }).click();
+    await expect(page.getByText(t.leftOver)).toHaveCount(0);
+    expect(await ownSettings(page)).toEqual([]);
+    expect(await databases(page)).toBe(0);
+  });
+
+  test(`starts again after the data was cleared by hand (${locale})`, async ({ page, server }) => {
+    await enter(page, server, { locale });
+    await startTask(page, locale, 'Halo');
+    await expect(notice(page)).toHaveText(t.completed);
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          void indexedDB.databases().then(([database]) => {
+            const request = indexedDB.deleteDatabase(database?.name ?? '');
+            request.onsuccess = () => resolve();
+            request.onerror = () => reject(new Error('Not deleted'));
+          });
+        }),
+    );
+    await page.getByRole('textbox', { name: t.prompt }).fill('Lagi');
+    await expect(page.locator('main')).not.toContainText('Halo');
+    // The account is open again, with a new and empty state that works.
+    await startTask(page, locale, 'Baru');
+    await expect(notice(page)).toHaveText(t.completed);
+    expect(await databases(page)).toBe(1);
   });
 
   test(`keeps the data here while a deletion is not confirmed (${locale})`, async ({

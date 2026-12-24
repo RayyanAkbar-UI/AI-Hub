@@ -85,6 +85,8 @@ export interface ServerClient extends AiHubClient {
   readonly restore: () => Promise<Restored>;
   /** Resolves once everything that was changed so far is stored. */
   readonly settled: () => Promise<void>;
+  /** False as soon as the workspace has to go. Then nothing of the account may be stored. */
+  readonly isOpen: () => boolean;
   /** Stops everything in this tab. Nothing is stored after it has resolved. */
   readonly close: () => Promise<void>;
 }
@@ -749,6 +751,8 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     restore: () => (restoring ??= told(restore())),
 
     settled: () => enqueue(async () => undefined),
+
+    isOpen: () => !isClosed(),
 
     close: async () => {
       closing.abort();

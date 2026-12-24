@@ -2,10 +2,9 @@ import type { Uuid } from '@ai-hub/contracts';
 import {
   createBrowserTabSignal,
   createIndexedDbStateStore,
-  type StateStore,
-  type TabSignal,
+  MissingDatabaseError,
 } from '@ai-hub/mock-client/local-state';
-import { parseServerState } from './state.ts';
+import type { SessionOptions } from './session.ts';
 
 const DELETE_LIMIT_MS = 5_000;
 
@@ -28,45 +27,58 @@ const deleteDatabase = (factory: IDBFactory, name: string): Promise<void> =>
 
 /**
  * The data of the accounts in this browser: one database and one tab signal for each, so that
- * no code path can read those of another person by mistake. A deleted account gets a new epoch,
- * which is why nothing of it can come back.
+ * no code path can read those of another person by mistake.
  */
 export const createBrowserData = (options: {
   readonly page: Window & typeof globalThis;
   readonly factory: IDBFactory;
-  /** Names of settings that are kept outside the database, once per epoch of the state. */
+  /** Names of settings outside the database. Their keys go on with `.`, the account and `.`. */
   readonly settings: readonly string[];
-}): {
-  readonly openStore: (epoch: Uuid) => { readonly store: StateStore; readonly tabs: TabSignal };
-  readonly deleteStore: (epoch: Uuid, stateEpoch: Uuid | null) => Promise<void>;
-} => {
+}): Pick<SessionOptions, 'openStore' | 'deleteStore'> => {
   const { page, factory, settings } = options;
-  const open = (epoch: Uuid): StateStore =>
-    createIndexedDbStateStore(factory, { name: nameOf(epoch) });
   return {
-    openStore: (epoch) => ({
-      store: open(epoch),
-      tabs: createBrowserTabSignal(page, nameOf(epoch)),
-    }),
-    deleteStore: async (epoch, stateEpoch) => {
-      // Usually the same one. A reset after the note was written gives a new one.
-      const current = await open(epoch)
+    openStore: async (epoch, onMissing) => {
+      const name = nameOf(epoch);
+      // Only here is it created, because only here is it certain that the account exists. If it
+      // fails, the page reports it with its first read.
+      const isCreated = await createIndexedDbStateStore(factory, { name })
         .read()
-        .then((stored) => parseServerState(stored)?.epoch ?? null)
-        .catch(() => null);
-      let failure: unknown = null;
-      try {
-        for (const id of new Set([stateEpoch, current])) {
-          if (id === null) continue;
-          for (const setting of settings) page.localStorage.removeItem(`${setting}.${id}`);
+        .then(
+          () => true,
+          () => false,
+        );
+      const store = createIndexedDbStateStore(factory, { name, canCreate: false });
+      const watched = async <T>(work: Promise<T>): Promise<T> => {
+        try {
+          return await work;
+        } catch (error) {
+          if (isCreated && error instanceof MissingDatabaseError) onMissing();
+          throw error;
         }
-      } catch (error) {
-        // The conversations matter more, so they are deleted anyway. The next try has the epoch
-        // from the note, not from the database.
-        failure = error;
-      }
-      await deleteDatabase(factory, nameOf(epoch));
-      if (failure !== null) throw new Error('The settings are still stored', { cause: failure });
+      };
+      return {
+        store: {
+          read: () => watched(store.read()),
+          update: (change) => watched(store.update(change)),
+        },
+        tabs: createBrowserTabSignal(page, name),
+      };
+    },
+    deleteStore: async (epoch) => {
+      const keys = (): readonly string[] =>
+        Object.keys(page.localStorage).filter((key) =>
+          settings.some((setting) => key.startsWith(`${setting}.${epoch}.`)),
+        );
+      const deleteSettings = async (): Promise<void> => {
+        for (const key of keys()) page.localStorage.removeItem(key);
+        if (keys().length > 0) throw new Error('The settings are still stored');
+      };
+      // One failure does not keep the other part.
+      const results = [
+        await Promise.allSettled([deleteDatabase(factory, nameOf(epoch))]),
+        await Promise.allSettled([deleteSettings()]),
+      ].flat();
+      for (const result of results) if (result.status === 'rejected') throw result.reason;
     },
   };
 };

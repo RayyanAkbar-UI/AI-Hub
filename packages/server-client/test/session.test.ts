@@ -368,6 +368,41 @@ describe.skipIf(!canRunPostgres)('the session of a browser', () => {
       expect(profile.storage.size).toBe(0);
     });
 
+    it('only after every other tab has closed it', async () => {
+      const { profile, tab, epoch } = await prepare();
+      const other = await profile.openTab();
+      const client = other.client();
+      const seen: string[] = [];
+      profile.onDeleteStore(() => seen.push(other.view().status));
+      await tab.session.deleteAccount();
+      expect(seen).toEqual(['loading']);
+      await expect(client.resetState()).rejects.toMatchObject({ data: { code: 'NOT_SIGNED_IN' } });
+      expect(client.isOpen()).toBe(false);
+      await expect.poll(other.view).toEqual({ status: 'signed_out', reason: 'ended' });
+      expect(profile.stores.has(epoch)).toBe(false);
+      expect(profile.storage.size).toBe(0);
+    });
+
+    it('and says so while a tab that hears nothing still shows it', async () => {
+      const { profile, tab, epoch } = await prepare();
+      const deaf = await profile.openTab({ isDeaf: true });
+      await tab.session.deleteAccount();
+      expect(tab.view()).toEqual({ status: 'signed_out', reason: 'deleted' });
+      expect(tab.session.pending.get()).toMatchObject([{ epoch, isConfirmed: true }]);
+      await expect(tab.session.deleteLeftovers(epoch)).rejects.toMatchObject({
+        data: { code: 'SERVER_FAILED' },
+      });
+      // What that tab still stores is found later.
+      await deaf.client().resetState();
+      expect(profile.stores.has(epoch)).toBe(true);
+
+      await profile.closeTab(deaf);
+      await tab.session.deleteLeftovers(epoch);
+      expect(tab.session.pending.get()).toEqual([]);
+      expect(profile.stores.has(epoch)).toBe(false);
+      expect(profile.storage.size).toBe(0);
+    });
+
     it('without forgetting the unfinished deletion of another one', async () => {
       const { profile, tab, epoch: first } = await prepare();
       profile.stuckStores.add(first);
@@ -399,6 +434,27 @@ describe.skipIf(!canRunPostgres)('the session of a browser', () => {
       expect(next.view()).toMatchObject({ status: 'signed_in', account: { epoch: third } });
       expect(profile.storage.size).toBe(0);
     });
+  });
+
+  it('opens an account again whose data was cleared by hand, but no old page creates it', async () => {
+    const profile = newProfile();
+    const tab = await profile.openTab();
+    await tab.session.redeem(await newPerson(server));
+    const old = tab.client();
+    await collect(old, (await begin(old, task('Halo'))).id);
+    const { epoch, draft } = await old.loadState();
+    profile.stores.clear();
+    await expect(old.saveDraft({ draft: { ...draft, text: 'Late' }, epoch })).rejects.toThrow();
+    await expect.poll(() => tab.view().status === 'signed_in' && tab.client() !== old).toBe(true);
+    expect(await tab.client().loadState()).toMatchObject({ messages: [], draft: { text: '' } });
+    expect(old.isOpen()).toBe(false);
+
+    // Without a session, nothing brings the data back.
+    profile.stores.clear();
+    profile.network.cookie = '';
+    await expect(tab.client().loadState()).rejects.toThrow();
+    await expect.poll(tab.view).toEqual({ status: 'signed_out', reason: 'ended' });
+    expect(profile.stores.size).toBe(0);
   });
 
   it('keeps an unknown note about a deletion from doing anything', async () => {

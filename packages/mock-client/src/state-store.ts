@@ -13,6 +13,11 @@ export class NewerDatabaseError extends Error {
   override readonly name = 'NewerDatabaseError';
 }
 
+/** The store may not create the database, and there is none. */
+export class MissingDatabaseError extends Error {
+  override readonly name = 'MissingDatabaseError';
+}
+
 export const createMemoryStateStore = (initial?: unknown): StateStore => {
   let value = initial;
   return {
@@ -34,6 +39,8 @@ const OPEN_LIMIT_MS = 5_000;
 export interface IndexedDbOptions {
   readonly name?: string;
   readonly openLimitMs?: number;
+  /** False: a database that is gone stays gone, and every call fails. By default true. */
+  readonly canCreate?: boolean;
   /**
    * Runs once, in the tab that converts version 1 data, before any tab can see the new epoch.
    * It is the only safe moment to copy other version 1 data that belongs to that epoch.
@@ -65,7 +72,12 @@ const upgradeDatabase = (
 /** Data is stored unencrypted in the browser profile. */
 export const createIndexedDbStateStore = (
   factory: IDBFactory,
-  { name = 'ai-hub-demo', openLimitMs = OPEN_LIMIT_MS, onUpgrade }: IndexedDbOptions = {},
+  {
+    name = 'ai-hub-demo',
+    openLimitMs = OPEN_LIMIT_MS,
+    canCreate = true,
+    onUpgrade,
+  }: IndexedDbOptions = {},
 ): StateStore => {
   /** Set once an open request was given up. Only a reload tries again. */
   let abandonedBecause: Error | undefined;
@@ -78,6 +90,7 @@ export const createIndexedDbStateStore = (
       }
       const request = factory.open(name, DATABASE_VERSION);
       let abandoned = false;
+      let isMissing = false;
       const timer = setTimeout(() => {
         abandoned = true;
         abandonedBecause = new Error('IndexedDB is blocked by another tab');
@@ -91,6 +104,12 @@ export const createIndexedDbStateStore = (
           return;
         }
         clearTimeout(timer);
+        if (oldVersion === 0 && !canCreate) {
+          isMissing = true;
+          // The browser then removes the empty database again.
+          request.transaction?.abort();
+          return;
+        }
         upgradeDatabase(request, oldVersion, onUpgrade);
       };
       request.onsuccess = () => {
@@ -106,6 +125,10 @@ export const createIndexedDbStateStore = (
       };
       request.onerror = () => {
         clearTimeout(timer);
+        if (isMissing) {
+          reject(new MissingDatabaseError('The database is gone'));
+          return;
+        }
         const { error } = request;
         reject(
           error?.name === 'VersionError'
