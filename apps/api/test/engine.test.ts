@@ -1,0 +1,486 @@
+import {
+  CreditStatementSchema,
+  ErrorSchema,
+  EstimateSchema,
+  JobSchema,
+  ModelListSchema,
+  RunEventSchema,
+  type CreditBalance,
+  type Estimate,
+  type Job,
+  type RunEvent,
+  type TaskRequest,
+  type Uuid,
+} from '@ai-hub/contracts';
+import { createMockProvider, type ModelProvider } from '@ai-hub/providers';
+import { canRunPostgres } from '@ai-hub/storage/test-cluster';
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createEngine } from '../src/engine.ts';
+import type { RunExecutor } from '../src/executor.ts';
+import { createTestServer, start, taskRequest, type Person, type TestServer } from './support.ts';
+
+const MODEL_A = 'mock-model-a';
+const MODEL_B = 'mock-model-b';
+
+/**
+ * What a call does after its first text. The prompt says which call: `hang@mock-model-b` or
+ * `fail@critique`, and without a name every one. Other words of the prompt are planted.
+ */
+type Trouble = 'hang' | 'endless' | 'invalid' | 'throws' | 'fail' | 'no-usage';
+
+interface Cleanup {
+  readonly model: string;
+  /** Whether the call was aborted before its `finally` began. */
+  readonly wasAborted: boolean;
+}
+
+const createWatched = () => {
+  const mock = createMockProvider({ pause: async () => undefined });
+  /** By the ID of the request. The sentinel of A3-3. */
+  const cleanups = new Map<Uuid, Cleanup[]>();
+  const provider: ModelProvider = {
+    ...mock,
+    stream: async function* (request, signal, call): AsyncGenerator<RunEvent> {
+      const [script = '', ...planted] = request.prompt.split(' ');
+      const [trouble, where] = script.split('@') as [Trouble, string | undefined];
+      const isHere = !where || where === request.modelId || where === call?.stage;
+      const stopped = new Promise((resolve) => {
+        if (signal.aborted) resolve(undefined);
+        signal.addEventListener('abort', resolve, { once: true });
+      });
+      let seq = 0;
+      try {
+        for await (const event of mock.stream(request, signal, call)) {
+          if (isHere && trouble === 'no-usage' && event.kind === 'usage.reported') continue;
+          seq += 1;
+          yield { ...event, seq };
+          if (!isHere || event.kind !== 'text.delta') continue;
+          if (trouble === 'hang') {
+            await stopped;
+            return;
+          }
+          while (trouble === 'endless' && !signal.aborted) {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+            seq += 1;
+            yield { ...event, seq };
+          }
+          if (trouble === 'throws') throw new Error(`Lost: ${planted.join(' ')}`);
+          if (trouble === 'invalid') yield { ...event, seq: seq + 1, payload: {} } as never;
+          if (trouble === 'fail') {
+            const error = {
+              code: 'PROVIDER_FAILED' as const,
+              humanMessage: `Cannot answer: ${planted.join(' ')}`,
+              requestId: randomUUID(),
+              retryable: true,
+              details: { prompt: planted.join(' ') },
+            };
+            yield { ...event, seq: seq + 1, kind: 'run.failed', payload: { error } };
+            return;
+          }
+        }
+      } finally {
+        const { clientRequestId: id } = request;
+        const cleanup = { model: request.modelId, wasAborted: signal.aborted };
+        cleanups.set(id, [...(cleanups.get(id) ?? []), cleanup]);
+      }
+    },
+  };
+  return { provider, cleanups };
+};
+
+/** `short` in a prompt gives a run one second, and `soon` one second to approve. */
+const withShortLimits = (engine: RunExecutor): RunExecutor => ({
+  ...engine,
+  quote: async (request) => {
+    const quote = await engine.quote(request);
+    return request.prompt.includes('short') ? { ...quote, totalSeconds: 1 } : quote;
+  },
+  run: async function* (input) {
+    const steps = engine.run(input);
+    try {
+      for (;;) {
+        const step = await steps.next();
+        if (step.done) return step.value;
+        if (step.value.kind === 'tool.approval_required' && input.request.prompt.includes('soon')) {
+          const expiresAt = new Date(Date.now() + 1_000).toISOString();
+          yield { ...step.value, payload: { ...step.value.payload, expiresAt } };
+        } else yield step.value;
+      }
+    } finally {
+      await steps.return({ status: 'cancelled', usage: { kind: 'unknown' } });
+    }
+  },
+});
+
+const task = (prompt: string, changes: Partial<TaskRequest> = {}): TaskRequest =>
+  taskRequest(prompt, { modelId: MODEL_A, ...changes });
+const compare = (prompt: string): TaskRequest =>
+  task(prompt, { taskType: 'compare', additionalModelIds: [MODEL_B] });
+const council = (prompt: string): TaskRequest => task(prompt, { taskType: 'council' });
+const agent = (prompt: string): TaskRequest =>
+  task(prompt, {
+    taskType: 'agent',
+    toolPolicy: { allowedCapabilities: ['computer'], requireApproval: true },
+  });
+
+describe('the quote of the engine', () => {
+  const engine = createEngine();
+
+  it('keeps the silence of one answer apart from the time of the whole run', async () => {
+    const quote = await engine.quote(council('Halo'));
+    expect(quote.limits.timeoutSeconds).toBe(30);
+    expect(quote.totalSeconds).toBe(363);
+    expect(quote.worstCase).toBe(15);
+  });
+
+  it.each(['local', 'live'] as const)('refuses %s mode', async (mode) => {
+    const request = {
+      ...task('Halo'),
+      mode,
+      maxCharge: { kind: 'real', currency: 'IDR', amountMicroIdr: 1 },
+    } as unknown as TaskRequest;
+    await expect(engine.quote(request)).rejects.toMatchObject({ data: { code: 'MODE_DISABLED' } });
+    const run = engine.run({
+      runId: randomUUID(),
+      request,
+      signal: new AbortController().signal,
+      decision: async () => 'approved',
+    });
+    expect(await run.next()).toEqual({
+      done: true,
+      value: { status: 'failed', code: 'MODE_DISABLED', usage: { kind: 'none' } },
+    });
+  });
+
+  it.each([
+    ['an unknown model', task('Halo', { modelId: 'other' }), 'CAPABILITY_UNAVAILABLE'],
+    ['one model to compare', task('Halo', { taskType: 'compare' }), 'INVALID_INPUT'],
+    ['a tool nobody allowed', task('Halo', { taskType: 'agent' }), 'CAPABILITY_UNAVAILABLE'],
+    ['an unknown file', task('Halo', { attachmentIds: [randomUUID()] }), 'INVALID_INPUT'],
+    ['too long an answer', task('Halo', { maxOutputTokens: 2_000 }), 'INVALID_INPUT'],
+  ] as const)('refuses %s', async (_name, request, code) => {
+    await expect(engine.quote(request)).rejects.toMatchObject({ data: { code } });
+  });
+});
+
+describe.skipIf(!canRunPostgres)('the engine in the server', () => {
+  const watched = createWatched();
+  let server: TestServer;
+  beforeAll(async () => {
+    server = await createTestServer({
+      engine: withShortLimits(createEngine({ provider: watched.provider, pauseMs: 5 })),
+    });
+  }, 60_000);
+  afterAll(() => server.stop());
+
+  const balance = async (person: Person): Promise<CreditBalance> =>
+    CreditStatementSchema.parse(await person.json('GET', '/credits')).balance;
+  const jobOf = async (person: Person, id: Uuid): Promise<Job> =>
+    JobSchema.parse(await person.json('GET', `/runs/${id}`));
+  const play = async (request: TaskRequest) => {
+    const person = await server.addPerson(100);
+    const { id } = await start(person, request);
+    const events = await person.events(id);
+    for (const event of events) RunEventSchema.parse(event);
+    return { person, id, events, job: await jobOf(person, id), balance: await balance(person) };
+  };
+  const eventOf = async <K extends RunEvent['kind']>(
+    person: Person,
+    id: Uuid,
+    kind: K,
+  ): Promise<Extract<RunEvent, { kind: K }>> => {
+    let found: RunEvent | undefined;
+    await expect
+      .poll(async () => {
+        const { runs } = await person.json<{ runs: { job: Job; events: RunEvent[] }[] }>(
+          'GET',
+          '/me/data',
+        );
+        const events = runs.find(({ job }) => job.id === id)?.events ?? [];
+        return (found = events.find((event) => event.kind === kind));
+      })
+      .toBeDefined();
+    return found as Extract<RunEvent, { kind: K }>;
+  };
+
+  it('lists the simulated models', async () => {
+    const person = await server.addPerson();
+    const { models, sources } = ModelListSchema.parse(await person.json('GET', '/models'));
+    expect(models.map(({ id, mode }) => [id, mode])).toEqual([
+      [MODEL_A, 'mock'],
+      [MODEL_B, 'mock'],
+    ]);
+    expect(sources).toEqual([{ name: 'AI Hub Mock', mode: 'mock', unavailableReason: null }]);
+  });
+
+  describe('books the answers that were delivered', () => {
+    const NOTHING_HELD = { reserved: 0 };
+
+    it('for one answer, a comparison, a council and a file', async () => {
+      const file = task('ok', {
+        taskType: 'create',
+        toolPolicy: { allowedCapabilities: ['tools'], requireApproval: true },
+      });
+      for (const [request, credits] of [
+        [task('ok'), 5],
+        [compare('ok'), 10],
+        [council('ok'), 15],
+        [file, 10],
+      ] as const) {
+        const run = await play(request);
+        expect(run.job.status).toBe('completed');
+        expect(run.balance).toMatchObject({ ...NOTHING_HELD, settled: credits });
+        const reported = run.events.find(({ kind }) => kind === 'usage.reported');
+        expect(reported?.payload).toMatchObject({
+          usage: { totalCharge: { simulatedCredits: credits } },
+        });
+      }
+    });
+
+    it.each([
+      ['a comparison with one failed answer', compare(`fail@${MODEL_B}`), 'completed', 5],
+      ['a council without a critique', council('fail@critique'), 'completed', 10],
+      ['a council without a synthesis', council('fail@synthesis'), 'completed', 10],
+      ['a council without a draft', council('fail@draft'), 'failed', 0],
+      ['a comparison without any answer', compare('fail'), 'failed', 0],
+      ['an answer that fails', task('fail'), 'failed', 0],
+      ['a lost connection', task('throws'), 'failed', 0],
+    ] as const)('for %s', async (_name, request, status, credits) => {
+      const run = await play(request);
+      expect(run.job.status).toBe(status);
+      expect(run.balance).toMatchObject({ ...NOTHING_HELD, settled: credits });
+      const shares = run.events.flatMap(({ kind, payload }) =>
+        kind === 'answer.completed' && payload.charge.kind === 'simulated'
+          ? [payload.charge.simulatedCredits]
+          : [],
+      );
+      expect(shares.reduce<number>((sum, share) => sum + share, 0)).toBe(credits);
+    });
+
+    it.each([
+      ['no usage', task('no-usage'), 'UNKNOWN_USAGE', 5],
+      ['an invalid event', task('invalid'), 'PROVIDER_INVALID_RESPONSE', 5],
+      ['no usage of one of two', compare(`no-usage@${MODEL_B}`), 'UNKNOWN_USAGE', 10],
+      ['an invalid event of one of two', compare(`invalid@${MODEL_A}`), 'UNKNOWN_USAGE', 10],
+      ['no usage of the critique', council('no-usage@critique'), 'UNKNOWN_USAGE', 15],
+    ] as const)('and keeps the reservation after %s', async (_name, request, code, held) => {
+      const run = await play(request);
+      expect(run.job).toMatchObject({ status: 'failed', error: { code } });
+      expect(run.balance).toMatchObject({ reserved: held, settled: 0 });
+    });
+
+    it('if a council is stopped after its draft', async () => {
+      const person = await server.addPerson(100);
+      const { id } = await start(person, council('hang@critique'));
+      await eventOf(person, id, 'answer.completed');
+      expect((await person.json<Job>('POST', `/runs/${id}/cancel`)).status).toBe('cancelled');
+      expect(await balance(person)).toMatchObject({ reserved: 0, settled: 5 });
+    });
+  });
+
+  describe('time', () => {
+    it('stops a run that hangs, and one that never comes to an end', async () => {
+      for (const script of ['hang', 'endless']) {
+        const run = await play(task(`${script} short`));
+        expect(run.job).toMatchObject({ status: 'failed', error: { code: 'PROVIDER_TIMEOUT' } });
+        expect(run.balance).toMatchObject({ reserved: 0, settled: 0 });
+      }
+    });
+
+    it('books what was delivered before the total time was over', async () => {
+      const run = await play(council('hang@synthesis short'));
+      expect(run.job).toMatchObject({ status: 'failed', error: { code: 'PROVIDER_TIMEOUT' } });
+      expect(run.balance).toMatchObject({ reserved: 0, settled: 10 });
+    });
+  });
+
+  describe('aborts every call before it closes it', () => {
+    const cleanupsOf = ({ clientRequestId }: TaskRequest) => watched.cleanups.get(clientRequestId);
+    const ABORTED = { model: MODEL_A, wasAborted: true };
+
+    it.each([
+      ['a failure', task('fail'), [ABORTED]],
+      ['an invalid event', task('invalid'), [ABORTED]],
+      ['the total time', task('hang short'), [ABORTED]],
+      ['the total time of an endless answer', task('endless short'), [ABORTED]],
+    ] as const)('after %s', async (_name, request, expected) => {
+      // A call that ended by itself has nothing left to abort.
+      const wasOpen = !request.prompt.startsWith('fail');
+      await play(request);
+      await expect.poll(() => cleanupsOf(request)).toHaveLength(expected.length);
+      if (wasOpen) expect(cleanupsOf(request)).toEqual(expected);
+    });
+
+    it('after a stop, for both answers of a comparison', async () => {
+      const person = await server.addPerson(100);
+      const request = compare('hang');
+      const { id } = await start(person, request);
+      await eventOf(person, id, 'text.delta');
+      await person.json('POST', `/runs/${id}/cancel`);
+      await expect
+        .poll(() => cleanupsOf(request))
+        .toEqual(expect.arrayContaining([ABORTED, { model: MODEL_B, wasAborted: true }]));
+      expect(cleanupsOf(request)).toHaveLength(2);
+      expect(await balance(person)).toMatchObject({ reserved: 0, settled: 0 });
+    });
+
+    it('if an event cannot be stored', async () => {
+      const request = task('endless');
+      const person = await server.addPerson(100);
+      server.breakNextCommit('text.delta', 'before');
+      const { id } = await start(person, request);
+      await person.events(id);
+      expect((await jobOf(person, id)).status).toBe('failed');
+      await expect.poll(() => cleanupsOf(request)).toEqual([ABORTED]);
+      expect(await balance(person)).toMatchObject({ reserved: 5, settled: 0 });
+    });
+  });
+
+  describe('an action', () => {
+    const REFUSED = [409, 'INVALID_INPUT'];
+    const waiting = async (prompt = 'ok') => {
+      const person = await server.addPerson(100);
+      const { id } = await start(person, agent(prompt));
+      const { toolCallId } = (await eventOf(person, id, 'tool.approval_required')).payload;
+      const decide = (decision: 'approve' | 'deny', call = toolCallId) =>
+        person.send('POST', `/runs/${id}/decision`, { toolCallId: call, decision });
+      return { person, id, toolCallId, decide };
+    };
+    const refusalOf = async (response: Response) => [
+      response.status,
+      ErrorSchema.parse(await response.json()).code,
+    ];
+    const stagesOf = (events: readonly RunEvent[]) =>
+      events.flatMap(({ kind, payload }) => (kind === 'tool.progress' ? [payload.stage] : []));
+    const outcomesOf = (events: readonly RunEvent[]) =>
+      events.flatMap(({ kind, payload }) => (kind === 'tool.decided' ? [payload.outcome] : []));
+
+    it('happens after it was approved, once, also if the decision is repeated', async () => {
+      const { person, id, decide } = await waiting();
+      expect((await jobOf(person, id)).status).toBe('waiting_approval');
+      const response = await decide('approve');
+      expect(response.status).toBe(200);
+      expect(JobSchema.parse(await response.json()).id).toBe(id);
+      expect((await decide('approve')).status).toBe(200);
+      const events = await person.events(id);
+      expect(outcomesOf(events)).toEqual(['approved']);
+      expect(stagesOf(events)).toContain('submitting_form');
+      expect(await balance(person)).toMatchObject({ reserved: 0, settled: 10 });
+
+      expect((await decide('approve')).status).toBe(200);
+      expect(await refusalOf(await decide('deny'))).toEqual(REFUSED);
+      expect(await person.events(id)).toEqual(events);
+    });
+
+    it('never happens after it was denied', async () => {
+      const { person, id, decide } = await waiting();
+      expect((await decide('deny')).status).toBe(200);
+      expect(await refusalOf(await decide('approve'))).toEqual(REFUSED);
+      const events = await person.events(id);
+      expect(outcomesOf(events)).toEqual(['denied']);
+      expect(stagesOf(events)).not.toContain('submitting_form');
+      expect((await jobOf(person, id)).status).toBe('completed');
+    });
+
+    it('takes only one of two decisions at the same time', async () => {
+      const { person, id, decide } = await waiting();
+      const decisions = ['approve', 'deny', 'approve', 'deny'] as const;
+      const responses = await Promise.all(decisions.map((decision) => decide(decision)));
+      const accepted = decisions.filter((_, index) => responses[index]?.status === 200);
+      expect(new Set(accepted).size).toBe(1);
+      expect(accepted).toHaveLength(2);
+      expect(outcomesOf(await person.events(id))).toEqual([
+        accepted[0] === 'approve' ? 'approved' : 'denied',
+      ]);
+    });
+
+    it('expires, and a late approval is refused', async () => {
+      const { person, id, decide } = await waiting('ok soon');
+      const events = await person.events(id);
+      expect(outcomesOf(events)).toEqual(['expired']);
+      expect(stagesOf(events)).not.toContain('submitting_form');
+      expect(await refusalOf(await decide('approve'))).toEqual(REFUSED);
+      expect(await refusalOf(await decide('deny'))).toEqual(REFUSED);
+    });
+
+    it('cannot be approved by somebody else, under another ID or after a stop', async () => {
+      const { person, id, toolCallId, decide } = await waiting();
+      const stranger = await server.addPerson(100);
+      const body = { toolCallId, decision: 'approve' };
+      const foreign = await stranger.send('POST', `/runs/${id}/decision`, body);
+      expect(await refusalOf(foreign)).toEqual([404, 'INVALID_INPUT']);
+      expect(await refusalOf(await decide('approve', randomUUID()))).toEqual(REFUSED);
+      expect((await jobOf(person, id)).status).toBe('waiting_approval');
+      await person.json('POST', `/runs/${id}/cancel`);
+      expect(await refusalOf(await decide('approve'))).toEqual(REFUSED);
+      expect(outcomesOf(await person.events(id))).toEqual([]);
+      expect(await balance(person)).toMatchObject({ reserved: 0, settled: 0 });
+    });
+
+    it('keeps its decision after a restart', async () => {
+      const { person, id, decide } = await waiting();
+      await decide('approve');
+      await person.events(id);
+      await server.restart();
+      expect((await decide('approve')).status).toBe(200);
+      expect(await refusalOf(await decide('deny'))).toEqual(REFUSED);
+    });
+  });
+
+  // Last, so that it also sees what the tests above have left.
+  it('stores and logs no prompt, also if a model repeats it in an error', async () => {
+    const planted = 'planted-prompt-8264';
+    const person = await server.addPerson(1_000);
+    for (const request of [
+      task(`ok ${planted}`),
+      compare(`fail@${MODEL_B} ${planted}`),
+      council(`throws@critique ${planted}`),
+      council(`invalid@critique ${planted}`),
+      task(`fail ${planted}`),
+      task(`throws ${planted}`),
+    ]) {
+      const { id } = await start(person, request);
+      const events = await person.events(id);
+      expect(JSON.stringify(events)).not.toContain(planted);
+    }
+    const { epoch } = person.account;
+    const estimate = await person.json<Estimate>('POST', '/estimates', {
+      request: task(planted),
+      epoch,
+    });
+    EstimateSchema.parse(estimate);
+    const stored = await server.dump();
+    expect(stored).toContain(person.account.id);
+    expect(stored).toContain('text.delta');
+    expect(stored).not.toContain(planted);
+    expect(server.log.length).toBeGreaterThan(20);
+    expect(server.log.join('\n')).not.toContain(planted);
+  });
+});
+
+describe.skipIf(!canRunPostgres)('a run that takes longer than one answer may be silent', () => {
+  let server: TestServer;
+  beforeAll(async () => {
+    const engine = createEngine({ pauseMs: 60 });
+    server = await createTestServer({
+      engine: {
+        ...engine,
+        quote: async (request) => {
+          const quote = await engine.quote(request);
+          return { ...quote, limits: { ...quote.limits, timeoutSeconds: 1 } };
+        },
+      },
+    });
+  }, 60_000);
+  afterAll(() => server.stop());
+
+  it('is not cut off', async () => {
+    const person = await server.addPerson(100);
+    const begin = performance.now();
+    const { id } = await start(person, council('Halo'));
+    const events = await person.events(id);
+    expect(performance.now() - begin).toBeGreaterThan(1_000);
+    expect(events.at(-1)?.kind).toBe('run.completed');
+  });
+});

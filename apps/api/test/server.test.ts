@@ -20,7 +20,6 @@ import { request as httpRequest } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   createTestServer,
-  PAGE,
   redeemBody,
   start,
   taskRequest,
@@ -61,7 +60,14 @@ describe.skipIf(!canRunPostgres)('local server', () => {
   describe('requests from elsewhere', () => {
     it('are refused if a change has no origin or a foreign one', async () => {
       const browser = server.browser();
-      for (const origin of ['https://example.com', 'http://127.0.0.1:9', 'null']) {
+      for (const origin of [
+        'https://example.com',
+        'http://127.0.0.1:9',
+        // The web demo is another page, and so is this server under its other name.
+        'http://127.0.0.1:4173',
+        browser.origin.replace('127.0.0.1', 'localhost'),
+        'null',
+      ]) {
         const response = await browser.send('POST', '/auth/sign-in', {}, { origin });
         expect(await refusalOf(response)).toEqual([403, 'FORBIDDEN']);
         expect(response.headers.get('access-control-allow-origin')).toBeNull();
@@ -88,15 +94,14 @@ describe.skipIf(!canRunPostgres)('local server', () => {
       expect(status).toBe(403);
     });
 
-    it('are allowed for the page of this project, with its session', async () => {
+    it('get no permission from a browser that asks first', async () => {
       const response = await server.browser().send('OPTIONS', '/runs', undefined, {
-        origin: PAGE,
+        origin: 'http://127.0.0.1:4173',
         'access-control-request-method': 'POST',
         'access-control-request-headers': 'content-type',
       });
-      expect(response.status).toBe(204);
-      expect(response.headers.get('access-control-allow-origin')).toBe(PAGE);
-      expect(response.headers.get('access-control-allow-credentials')).toBe('true');
+      expect(await refusalOf(response)).toEqual([403, 'FORBIDDEN']);
+      expect(response.headers.get('access-control-allow-origin')).toBeNull();
     });
 
     it('are refused if they are too large or not JSON', async () => {
@@ -109,7 +114,11 @@ describe.skipIf(!canRunPostgres)('local server', () => {
           port,
           method: 'POST',
           path: '/api/v1/auth/sign-in',
-          headers: { origin: PAGE, 'content-type': 'application/json', 'content-length': 300_000 },
+          headers: {
+            origin: browser.origin,
+            'content-type': 'application/json',
+            'content-length': 300_000,
+          },
         });
         request.on('error', reject).on('response', (response) => {
           resolve(response.statusCode);
@@ -335,6 +344,10 @@ describe.skipIf(!canRunPostgres)('local server', () => {
       const person = await server.addPerson(100);
       const { id } = await runScript(person, script);
       await expect.poll(() => cleanups(id)).toEqual([id]);
+      // The others have ended by themselves before that.
+      if (script === 'wait' || script === 'bad-event') {
+        expect(server.executor.abortedFirst).toContain(id);
+      }
       await expectOneEnd(person, id, reserved);
     });
 
@@ -473,16 +486,25 @@ describe.skipIf(!canRunPostgres)('local server', () => {
       ['GET', '/runs/:id', 'run'],
       ['GET', '/runs/:id/events', 'run'],
       ['POST', '/runs/:id/cancel', 'run'],
+      ['POST', '/runs/:id/decision', 'run'],
       ['GET', '/admin/beta/spend', 'admin'],
       ['POST', '/admin/beta/pause', 'admin'],
       ['POST', '/admin/beta/invites', 'admin'],
     ];
     const send = (browser: Browser, method: string, path: string, id: Uuid = randomUUID()) =>
-      browser.send(method, path.replace(':id', id), method === 'POST' ? {} : undefined);
+      browser.send(
+        method,
+        path.replace(':id', id),
+        method === 'POST'
+          ? path.endsWith('/decision')
+            ? { toolCallId: randomUUID(), decision: 'approve' }
+            : {}
+          : undefined,
+      );
 
     it('are covered on every route', async () => {
       const { createApp } = await import('../src/app.ts');
-      const app = createApp({ hosts: [], origins: [] } as never);
+      const app = createApp({ hosts: [] } as never);
       const found = app.routes
         .filter(({ method }) => method !== 'ALL')
         .map(({ method, path }) => `${method} ${path}`);

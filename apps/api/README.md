@@ -1,8 +1,10 @@
 # Local server
 
-Accounts, invites and simulated credits on one computer. See [ADR-013](../../docs/decisions/ADR-013-local-server.md). It accepts only synthetic accounts, knows no provider and never uses real money. Do not host it.
+Accounts, invites and simulated credits on one computer. See [ADR-013](../../docs/decisions/ADR-013-local-server.md). It accepts only synthetic accounts, runs only simulated models and never uses real money. Do not host it.
 
-Until the orchestrator is connected, `POST /estimates` answers that no model is available.
+## Page
+
+The server delivers the page that was built into `apps/api/dist/page`, at its own address such as http://127.0.0.1:8787. It reads the folder when it starts, so restart it after a build. Without the folder, there is only the API. The page may connect only to this server, must not contain a service worker, and is the only page that may use the API. The dev server of the web demo cannot.
 
 ## Start
 

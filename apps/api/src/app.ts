@@ -2,6 +2,7 @@ import {
   CreateEstimateRequestSchema,
   CreateInviteRequestSchema,
   CreateRunRequestSchema,
+  DecideActionRequestSchema,
   idempotencyPayload,
   LocaleSchema,
   PauseRequestSchema,
@@ -44,7 +45,6 @@ import {
 import { hashPassword } from 'better-auth/crypto';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import { cors } from 'hono/cors';
 import { routePath } from 'hono/route';
 import { secureHeaders } from 'hono/secure-headers';
 import { streamSSE } from 'hono/streaming';
@@ -54,6 +54,7 @@ import type { Auth, SignedIn } from './auth.ts';
 import { errorData, Refusal, toRefusal } from './errors.ts';
 import type { RunExecutor } from './executor.ts';
 import { describeError, type Log } from './log.ts';
+import { PAGE_POLICY, type Page } from './page.ts';
 import type { Runner } from './runner.ts';
 
 export interface AppOptions {
@@ -63,10 +64,10 @@ export interface AppOptions {
   readonly executor: RunExecutor;
   readonly runner: Runner;
   readonly log: Log;
-  /** Host names of this server with its port. */
+  /** Host names of this server with its port. Only a page from the same one may use it. */
   readonly hosts: readonly string[];
-  /** Pages that may use the server. */
-  readonly origins: readonly string[];
+  /** The interface that this server delivers, if there is one. */
+  readonly page?: Page | undefined;
   readonly estimateSeconds?: number;
 }
 
@@ -257,11 +258,12 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
 
   // A website could reach this server under a name of its own that leads to 127.0.0.1.
   api.use(async (c, next) => {
-    if (!options.hosts.includes(c.req.header('host') ?? '')) throw new Refusal('FORBIDDEN');
+    const host = c.req.header('host') ?? '';
+    if (!options.hosts.includes(host)) throw new Refusal('FORBIDDEN');
     const origin = c.req.header('origin');
     const changes = !['GET', 'HEAD'].includes(c.req.method);
     // Browsers send the origin with every change. A program that sends none is refused as well.
-    if (origin === undefined ? changes : !options.origins.includes(origin)) {
+    if (origin === undefined ? changes : origin !== `http://${host}`) {
       throw new Refusal('FORBIDDEN');
     }
     if (origin === undefined && c.req.header('sec-fetch-site') === 'cross-site') {
@@ -269,15 +271,6 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
     }
     await next();
   });
-  api.use(
-    cors({
-      origin: [...options.origins],
-      credentials: true,
-      allowMethods: ['GET', 'POST', 'DELETE'],
-      allowHeaders: ['Content-Type', 'Last-Event-ID'],
-      exposeHeaders: ['X-Request-Id'],
-    }),
-  );
   api.use(
     bodyLimit({
       maxSize: MAX_BODY_BYTES,
@@ -366,7 +359,7 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
     const account = await requireAccount(c);
     await limitAttempts(LIMITS.estimate, account.id);
     const { request, epoch } = await readTask(c, CreateEstimateRequestSchema);
-    const { worstCase, warnings, ...quote } = await executor.quote(request);
+    const { worstCase, totalSeconds, warnings, ...quote } = await executor.quote(request);
     const { maxCharge } = request;
     if (maxCharge.kind !== 'simulated' || maxCharge.simulatedCredits < worstCase) {
       throw new Refusal('QUOTA_EXCEEDED');
@@ -379,7 +372,8 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
       payloadHash: payloadHash(request),
       worstCase,
       priceVersion: quote.priceVersion,
-      timeoutSeconds: quote.limits.timeoutSeconds,
+      // Not `limits.timeoutSeconds`, which is the longest silence of one answer.
+      timeoutSeconds: totalSeconds,
       lifetimeSeconds: estimateSeconds,
     });
     const { balance } = await readCredits(pool, account.id, 0);
@@ -456,6 +450,13 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
     return c.json(toJob(id, await runner.cancel(id, readId(c))));
   });
 
+  routes.post('/runs/:id/decision', async (c) => {
+    const { id } = await requireAccount(c);
+    const runId = readId(c);
+    const decision = await readBody(c, DecideActionRequestSchema);
+    return c.json(toJob(id, await runner.decide(id, runId, decision)));
+  });
+
   routes.get('/admin/beta/spend', async (c) => {
     const spend: BetaSpend = await readSpend(pool, (await requireAdmin(c)).id);
     return c.json(spend);
@@ -489,6 +490,17 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
     const created: CreatedInvite = { id, invite, expiresAt };
     return c.json(created, 201);
   });
+
+  const { page } = options;
+  if (page) {
+    api.get('*', (c) => {
+      const file = page.get(c.req.path);
+      if (!file) throw new Refusal('INVALID_INPUT', 404);
+      c.header('Content-Security-Policy', PAGE_POLICY);
+      c.header('Content-Type', file.type);
+      return c.body(file.content);
+    });
+  }
 
   return api;
 };

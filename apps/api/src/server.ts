@@ -4,17 +4,17 @@ import type { AddressInfo } from 'node:net';
 import { createApp } from './app.ts';
 import { createAuth } from './auth.ts';
 import { HOST, type ServerConfig } from './config.ts';
-import { unavailableExecutor, type RunExecutor } from './executor.ts';
+import type { RunExecutor } from './executor.ts';
 import type { Log } from './log.ts';
+import { readPage } from './page.ts';
 import { createRunner } from './runner.ts';
-
-/** The web demo of this repository, as `pnpm dev` and its preview serve it. */
-const WEB_DEMO_PORTS = [5173, 4173];
 
 export interface ServerOptions {
   readonly config: ServerConfig;
   readonly log: Log;
-  readonly executor?: RunExecutor;
+  readonly executor: RunExecutor;
+  /** The folder of the built page. Without it, there is only the API. */
+  readonly pageDirectory?: string | undefined;
   /** Called if the database is lost. The program has to end then. */
   readonly onLost?: () => void;
   readonly estimateSeconds?: number;
@@ -37,7 +37,8 @@ const listen = (server: ServerType): Promise<AddressInfo> =>
   });
 
 export const startServer = async (options: ServerOptions): Promise<RunningServer> => {
-  const { config, log, executor = unavailableExecutor, onLost } = options;
+  const { config, log, executor, pageDirectory, onLost } = options;
+  const page = pageDirectory === undefined ? undefined : readPage(pageDirectory);
   const app = createPool({ url: config.appDatabaseUrl });
   const authPool = createPool({ url: config.authDatabaseUrl, searchPath: 'auth,public' });
   const closing: (() => Promise<unknown>)[] = [() => app.end(), () => authPool.end()];
@@ -64,10 +65,6 @@ export const startServer = async (options: ServerOptions): Promise<RunningServer
     closing.push(() => runner.shutDown());
 
     const hosts: string[] = [];
-    const origins = WEB_DEMO_PORTS.flatMap((port) => [
-      `http://${HOST}:${port}`,
-      `http://localhost:${port}`,
-    ]);
     const hono = createApp({
       app,
       authPool,
@@ -76,7 +73,7 @@ export const startServer = async (options: ServerOptions): Promise<RunningServer
       runner,
       log,
       hosts,
-      origins,
+      page,
       ...(options.estimateSeconds !== undefined && { estimateSeconds: options.estimateSeconds }),
     });
     const server = serve({ fetch: hono.fetch, hostname: HOST, port: config.port });

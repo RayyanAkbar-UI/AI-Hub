@@ -1,13 +1,12 @@
-import {
-  AiHubError,
-  type ErrorCode,
-  type Estimate,
-  type ModelList,
-  type RunEvent,
-  type SimulatedCredits,
-  type TaskRequest,
-  type Usage,
-  type Uuid,
+import type {
+  ErrorCode,
+  Estimate,
+  ModelList,
+  RunEvent,
+  SimulatedCredits,
+  TaskRequest,
+  Usage,
+  Uuid,
 } from '@ai-hub/contracts';
 
 /** What a run did between its start and its end. The server adds both, and the numbers. */
@@ -36,7 +35,11 @@ export interface Quote extends Pick<
   'priceVersion' | 'limits' | 'breakdown' | 'featureFlags' | 'warnings'
 > {
   readonly worstCase: SimulatedCredits;
+  /** The whole run is stopped after this time. `limits.timeoutSeconds` is about one answer. */
+  readonly totalSeconds: number;
 }
+
+export type ActionOutcome = Extract<RunEvent, { kind: 'tool.decided' }>['payload']['outcome'];
 
 /**
  * Carries out runs. The server knows no model and no provider, only this interface. An error that
@@ -54,23 +57,10 @@ export interface RunExecutor {
     readonly runId: Uuid;
     readonly request: TaskRequest;
     readonly signal: AbortSignal;
+    /**
+     * What the person decided about an action, after its `tool.approval_required` was sent.
+     * Settles at the time that event names at the latest, or when the signal is aborted.
+     */
+    readonly decision: (toolCallId: Uuid) => Promise<ActionOutcome>;
   }) => AsyncGenerator<EventBody, ExecutionResult>;
 }
-
-/** Used until the orchestrator is connected. It offers no model and refuses every task. */
-export const unavailableExecutor: RunExecutor = {
-  listModels: async () => ({ models: [], sources: [] }),
-  quote: async () => {
-    throw new AiHubError({
-      code: 'CAPABILITY_UNAVAILABLE',
-      humanMessage: 'No model is connected to this server yet',
-      requestId: crypto.randomUUID(),
-      retryable: false,
-      details: {},
-    });
-  },
-  // eslint-disable-next-line require-yield -- nothing happens before it fails
-  run: async function* () {
-    return { status: 'failed', code: 'CAPABILITY_UNAVAILABLE', usage: { kind: 'none' } };
-  },
-};

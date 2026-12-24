@@ -1,0 +1,22 @@
+import type { RunMode } from '@ai-hub/contracts';
+import { SILENCE_LIMIT_SECONDS, type TaskPlan } from './plan.ts';
+import { APPROVAL_LIMIT_MS, CLEANUP_LIMIT_MS, PAUSES_PER_STAGE } from './run-task.ts';
+
+/** An answer that is never silent for too long may still take this many silences in total. */
+const SILENCES_PER_ANSWER = 4;
+
+/**
+ * The time after which a whole task is stopped. It covers every answer with its cleanup, the
+ * pauses between the steps of a tool, and the time a person has to approve. The engine itself
+ * only limits the silence of one answer, so an answer that never ends is stopped by this.
+ */
+export const totalSeconds = (
+  { answers, flow }: TaskPlan,
+  mode: RunMode,
+  pauseMs: number,
+): number => {
+  const answerMs = SILENCES_PER_ANSWER * SILENCE_LIMIT_SECONDS[mode] * 1_000 + CLEANUP_LIMIT_MS;
+  const pausesMs = (flow?.stages.length ?? 0) * PAUSES_PER_STAGE * pauseMs;
+  const approvalMs = flow?.approval ? APPROVAL_LIMIT_MS : 0;
+  return Math.ceil((answers.length * answerMs + pausesMs + approvalMs) / 1_000);
+};

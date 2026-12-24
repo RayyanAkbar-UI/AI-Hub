@@ -20,8 +20,6 @@ import { createLog } from '../src/log.ts';
 import { startServer, type RunningServer } from '../src/server.ts';
 import { setUp } from '../src/setup.ts';
 
-export const PAGE = 'http://127.0.0.1:4173';
-
 export const usage = (credits: number): Usage => ({
   providerRequestId: null,
   reportedAt: new Date().toISOString(),
@@ -54,6 +52,8 @@ export interface TestExecutor extends RunExecutor {
   readonly started: Uuid[];
   /** Runs whose `finally` has ended. */
   readonly cleaned: Uuid[];
+  /** Those of them whose signal was already aborted when `finally` began. */
+  readonly abortedFirst: Uuid[];
   /** Ends the runs that are still waiting, also those that ignored a stop. */
   readonly releaseAll: () => void;
 }
@@ -62,10 +62,12 @@ export interface TestExecutor extends RunExecutor {
 export const createTestExecutor = (): TestExecutor => {
   const started: Uuid[] = [];
   const cleaned: Uuid[] = [];
+  const abortedFirst: Uuid[] = [];
   let released = Promise.withResolvers<undefined>();
   return {
     started,
     cleaned,
+    abortedFirst,
     releaseAll: () => {
       released.resolve(undefined);
       released = Promise.withResolvers();
@@ -77,7 +79,8 @@ export const createTestExecutor = (): TestExecutor => {
     quote: async () => ({
       worstCase: simulatedCredits(WORST_CASE),
       priceVersion: 'test-1',
-      limits: { maxOutputTokens: 100, maxSteps: 1, timeoutSeconds: 1 },
+      limits: { maxOutputTokens: 100, maxSteps: 1, timeoutSeconds: 30 },
+      totalSeconds: 1,
       breakdown: [],
       featureFlags: [],
       warnings: ['simulated'],
@@ -128,6 +131,7 @@ export const createTestExecutor = (): TestExecutor => {
             return { status: 'completed', messageId, usage: { kind: 'unknown' } };
         }
       } finally {
+        if (signal.aborted) abortedFirst.push(runId);
         if (script === 'slow-cleanup') await release;
         cleaned.push(runId);
       }
@@ -155,6 +159,10 @@ export class Browser {
   readonly #server: () => RunningServer;
   cookie = '';
 
+  get origin(): string {
+    return this.#server().origin;
+  }
+
   constructor(server: () => RunningServer) {
     this.#server = server;
   }
@@ -168,7 +176,7 @@ export class Browser {
     const response = await fetch(`${this.#server().origin}/api/v1${path}`, {
       method,
       headers: {
-        ...(method !== 'GET' && { origin: PAGE }),
+        ...(method !== 'GET' && { origin: this.#server().origin }),
         ...(body !== undefined && { 'content-type': 'application/json' }),
         ...(this.cookie && { cookie: this.cookie }),
         ...headers,
@@ -222,6 +230,8 @@ export interface TestServer {
   readonly count: (table: 'estimates' | 'reservations' | 'runs', person: Person) => Promise<number>;
   /** How many subjects have a counter of attempts, and the sum of all counters. */
   readonly countAttempts: () => Promise<{ readonly subjects: number; readonly total: number }>;
+  /** Every row of every table as text, with the rights of the owner. */
+  readonly dump: () => Promise<string>;
   readonly browser: () => Browser;
   readonly admin: Person;
   readonly addPerson: (credits?: number) => Promise<Person>;
@@ -311,7 +321,13 @@ export const redeemBody = (invite: string, name: string = randomUUID()) => ({
 });
 
 export const createTestServer = async (
-  options: { readonly periodCredits?: number; readonly estimateSeconds?: number } = {},
+  options: {
+    readonly periodCredits?: number;
+    readonly estimateSeconds?: number;
+    /** Used in place of the stand-in. */
+    readonly engine?: RunExecutor;
+    readonly pageDirectory?: string;
+  } = {},
 ): Promise<TestServer> => {
   const cluster = await startCluster();
   const env = {
@@ -335,7 +351,8 @@ export const createTestServer = async (
         sessionSecret: env.AI_HUB_SESSION_SECRET,
       },
       log: createLog((line) => log.push(line)),
-      executor,
+      executor: options.engine ?? executor,
+      pageDirectory: options.pageDirectory,
       graceMs: 200,
       ...(options.estimateSeconds !== undefined && { estimateSeconds: options.estimateSeconds }),
     });
@@ -377,6 +394,18 @@ export const createTestServer = async (
           'SELECT count(*)::int AS subjects, coalesce(sum(attempts), 0)::int AS total FROM auth.rate_limits',
         );
         return rows[0] ?? { subjects: 0, total: 0 };
+      },
+      dump: async () => {
+        const { rows: tables } = await owner.query<{ name: string }>(
+          `SELECT format('%I.%I', schemaname, tablename) AS name FROM pg_tables
+           WHERE schemaname IN ('public', 'auth')`,
+        );
+        const contents = await Promise.all(
+          tables.map(({ name }) =>
+            owner.query<{ row: string }>(`SELECT stored::text AS row FROM ${name} AS stored`),
+          ),
+        );
+        return contents.flatMap(({ rows }) => rows.map(({ row }) => row)).join('\n');
       },
       browser,
       admin,
