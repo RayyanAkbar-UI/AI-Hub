@@ -4,6 +4,7 @@ import {
   EstimateSchema,
   idempotencyPayload,
   isTerminalEvent,
+  isTerminalJobStatus,
   JobSchema,
   ModelListSchema,
   TaskRequestSchema,
@@ -55,7 +56,7 @@ export type ConnectionState = 'ok' | 'lost';
 export interface RunCredits {
   readonly used: number;
   readonly released: number;
-  /** Still reserved, because the run is not settled. */
+  /** Still reserved although the run has ended, because its usage is not confirmed. */
   readonly held: number;
 }
 
@@ -78,7 +79,7 @@ export interface ServerClient extends AiHubClient {
   /** The newest answer of the server. Null until the first one. */
   readonly statement: Observable<CreditStatement | null>;
   readonly refreshCredits: () => Promise<void>;
-  /** Asks the server. Null if it does not answer. */
+  /** Asks the server. Null if it does not answer or has not ended the run after a short wait. */
   readonly creditsOf: (runId: Uuid) => Promise<RunCredits | null>;
   /** Follows the open runs of this browser that no other tab follows. */
   readonly restore: () => Promise<Restored>;
@@ -251,17 +252,23 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
       http.send('POST', `/runs/${runId}/cancel`, { schema: JobSchema }),
   };
 
-  const refreshCredits = async (): Promise<void> => {
+  /** Null if the numbers could not be read. Then the old ones stay on the screen. */
+  const readStatement = async (): Promise<CreditStatement | null> => {
     try {
       const next = await options.withAccount(() =>
         http.send('GET', '/credits', { schema: CreditStatementSchema }),
       );
-      if (isClosed()) return;
+      if (isClosed()) return null;
       statement.set(next);
       local.refresh();
+      return next;
     } catch {
-      // The old numbers stay. The page shows that the connection is lost, or the sign-in.
+      // The page shows that the connection is lost, or the sign-in.
+      return null;
     }
+  };
+  const refreshCredits = async (): Promise<void> => {
+    await readStatement();
   };
   const creditsChanged = async (): Promise<void> => {
     options.tellTabs();
@@ -579,6 +586,25 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
   const getJob = (runId: Uuid): Promise<Job> =>
     http.send('GET', `/runs/${runId}`, { schema: JobSchema });
 
+  /**
+   * The final credits of a run, or null while nobody knows them. A run can be over for this page
+   * before it is over on the server, and until then its reservation says nothing about its usage.
+   */
+  const readCredits = async (runId: Uuid): Promise<RunCredits | null> => {
+    // In this order, because the server settles the credits together with the end of the run.
+    const job = await ask(() => getJob(runId)).catch(() => null);
+    if (!job || !isTerminalJobStatus(job.status)) return null;
+    const entries = (await readStatement())?.entries.filter((entry) => entry.runId === runId);
+    const amount = (type: 'reserve' | 'release' | 'settle'): number | undefined =>
+      entries?.find((entry) => entry.type === type)?.amount;
+    const reserved = amount('reserve');
+    if (reserved === undefined) return null;
+    const used = amount('settle');
+    const released = amount('release');
+    const isClosing = used !== undefined || released !== undefined;
+    return { used: used ?? 0, released: released ?? 0, held: isClosing ? 0 : reserved };
+  };
+
   const requireRun = (runId: Uuid): Run => {
     const run = runs.get(runId);
     if (!run) throw fail('INVALID_INPUT', 'Unknown run');
@@ -712,18 +738,12 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     ...createSampleFiles(fail),
 
     creditsOf: async (runId) => {
-      const read = (): CreditStatement['entries'] =>
-        (statement.get()?.entries ?? []).filter((entry) => entry.runId === runId);
-      await refreshCredits();
-      const entries = read();
-      const amount = (type: 'reserve' | 'release' | 'settle'): number | undefined =>
-        entries.find((entry) => entry.type === type)?.amount;
-      const reserved = amount('reserve');
-      if (reserved === undefined) return null;
-      const used = amount('settle');
-      const released = amount('release');
-      const isClosing = used !== undefined || released !== undefined;
-      return { used: used ?? 0, released: released ?? 0, held: isClosing ? 0 : reserved };
+      for (let attempt = 1; !isClosed(); attempt += 1) {
+        const credits = await readCredits(runId);
+        if (credits || attempt >= START_ATTEMPTS) return credits;
+        await wait(delayBefore(attempt), closing.signal);
+      }
+      return null;
     },
 
     restore: () => (restoring ??= told(restore())),

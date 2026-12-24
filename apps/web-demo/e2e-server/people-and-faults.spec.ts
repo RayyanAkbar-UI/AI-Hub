@@ -106,6 +106,46 @@ for (const locale of LOCALES) {
     await expect(page.locator('.message-assistant')).toContainText(t.missed);
   });
 
+  test(`does not call credits held while their end is unknown (${locale})`, async ({
+    page,
+    server,
+  }) => {
+    await enter(page, server, { locale });
+    // The server learns late that the conversation is gone.
+    await page.route('**/cancel', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      await route.continue();
+    });
+    await startTask(page, locale, 'hang');
+    await expect(page.locator('.live .message-text')).not.toBeEmpty();
+    // Every text that the notice shows, also for a moment.
+    await notice(page).evaluate((element) => {
+      const notices: string[] = [];
+      Object.assign(globalThis, { notices });
+      new MutationObserver(() => notices.push(element.textContent)).observe(element, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+    });
+    await page.getByRole('button', { name: t.deleteConversation }).first().click();
+    await page.getByRole('dialog').getByRole('button', { name: t.deleteConversation }).click();
+    await expect(notice(page)).toContainText(t.returned);
+    await expect(page.locator('.credits')).toHaveText(t.balance(100));
+
+    // The task completes, but the credits cannot be read.
+    await startTask(page, locale, 'Halo');
+    await expect(page.locator('.live .message-text')).not.toBeEmpty();
+    await page.route('**/api/v1/credits', (route) => route.abort());
+    await expect(notice(page)).toContainText(t.creditsUnknown);
+    const notices = await page.evaluate(() => Reflect.get(globalThis, 'notices') as string[]);
+    expect(notices.length).toBeGreaterThan(1);
+    expect(notices.filter((shown) => shown.includes(t.held))).toEqual([]);
+    await page.unroute('**/api/v1/credits');
+    await page.goto('/#credits');
+    await expect(fact(page, 2)).toHaveText(t.balance(5));
+  });
+
   test(`gives too few credits and a pause their own message (${locale})`, async ({
     page,
     server,

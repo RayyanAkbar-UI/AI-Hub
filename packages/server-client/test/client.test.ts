@@ -268,6 +268,33 @@ describe.skipIf(!canRunPostgres)('the client of the local server', () => {
     expect(client.statement.get()?.balance).toMatchObject({ reserved: 5, available: 95 });
   });
 
+  it('does not call credits held before the server has ended the run', async () => {
+    const { profile, client } = await enter();
+    const { id, conversationId } = await begin(client, task('hang'));
+    await until(client, id, 'text.delta');
+    // The page has ended the run, but the server does not know it yet.
+    profile.fail(/cancel$/, 'lost', 1_000);
+    const { epoch } = await client.loadState();
+    await client.deleteConversation({ id: conversationId ?? '', epoch });
+    expect((await collect(client, id)).at(-1)).toMatchObject({ kind: 'run.cancelled' });
+    expect(await client.creditsOf(id)).toBeNull();
+    profile.repair();
+    await expect.poll(() => client.creditsOf(id)).toEqual({ used: 0, released: 5, held: 0 });
+  });
+
+  it('does not take old numbers for the final credits', async () => {
+    const { profile, client } = await enter();
+    const { id } = await begin(client, task('Halo'));
+    await until(client, id, 'text.delta');
+    await client.refreshCredits();
+    expect(client.statement.get()?.balance.reserved).toBe(5);
+    profile.fail(/^GET \/credits/, 'lost', 1_000);
+    expect((await collect(client, id)).at(-1)).toMatchObject({ kind: 'run.completed' });
+    expect(await client.creditsOf(id)).toBeNull();
+    profile.repair();
+    expect(await client.creditsOf(id)).toEqual({ used: 5, released: 0, held: 0 });
+  });
+
   it('denies an action once, also if the answer is lost', async () => {
     const { profile, client } = await enter();
     const { id } = await begin(client, agent('Isi formulir'));

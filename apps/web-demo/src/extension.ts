@@ -19,7 +19,7 @@ export interface Readable<T> {
 /** What a service can do whose runs go on without this page. The demo has none of it. */
 export interface RunService {
   readonly statement: Readable<CreditStatement | null>;
-  /** Null if the service cannot be asked now. */
+  /** Null if the final credits cannot be read now. */
   readonly creditsOf: (runId: Uuid) => Promise<RunCredits | null>;
   /** The run that has begun although its start failed in this browser. */
   readonly runBehind: (error: unknown) => Uuid | null;
