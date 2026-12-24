@@ -88,6 +88,8 @@ Rayyan closes a finding. No Critical, High or Medium finding is open.
 | A run does not survive a crash of the server | It ends as failed, and its credits can stay held. |
 | A lost answer to a deletion | The page cannot tell whether the account still exists. It keeps the data and says so. |
 | A tab that does not answer during a deletion | The page says that not everything is deleted yet, and finishes on the next visit. |
+| Storage that fails when the workspace opens and works later | The page says so and takes no text until it is reloaded. Checked here in both languages. |
+| A browser profile that used the page before PR 28 | Its old language, theme and introduction settings stay after a deletion. The page was not released before. Development and tests use a clean profile. |
 | After a reload, the newest version of a question shows first, and text in an open editor is lost | The versions themselves are kept. |
 | The list of credit entries ends after the newest 100 | The totals cover everything. |
 | Invites and the pause have no screen | An administrator needs the API. |

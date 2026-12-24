@@ -23,6 +23,11 @@ const resetText = {
   en: { action: 'Delete data in this browser', confirm: 'Delete data' },
 } as const;
 
+const storageText = {
+  id: { blocked: 'AI Hub tidak dapat membuka penyimpanan', reload: 'Muat ulang' },
+  en: { blocked: 'AI Hub cannot open its storage', reload: 'Reload' },
+} as const;
+
 const numberIn = (shown: string | null): number => Number(/\d+/.exec(shown ?? '')?.[0] ?? NaN);
 
 /** Settings that belong to an account. Those of the entrance and the notes are left out. */
@@ -324,5 +329,49 @@ for (const locale of LOCALES) {
     await expect(page.getByText(t.leftOver)).toHaveCount(0);
     await expect.poll(() => databases(page)).toBe(0);
     expect(await ownSettings(page)).toEqual([]);
+  });
+
+  test(`storage that works too late takes no text and works after a reload (${locale})`, async ({
+    page,
+    server,
+  }) => {
+    const { blocked, reload } = storageText[locale];
+    await page.addInitScript(() => {
+      const original = Object.getOwnPropertyDescriptor(IDBFactory.prototype, 'open')?.value as (
+        name: string,
+        version?: number,
+      ) => IDBOpenDBRequest;
+      IDBFactory.prototype.open = function (name, version) {
+        if (sessionStorage.getItem('isBroken')) {
+          throw new DOMException('Broken for this test', 'UnknownError');
+        }
+        return original.call(this, name, version);
+      };
+    });
+    // Signed in first, then opened again without a database and with a storage that fails.
+    await enter(page, server, { locale });
+    await page.goto('/#settings');
+    await page.getByRole('button', { name: resetText[locale].action }).waitFor();
+    await page.evaluate(async () => {
+      sessionStorage.setItem('isBroken', 'yes');
+      const all = await indexedDB.databases();
+      for (const { name } of all) if (name) indexedDB.deleteDatabase(name);
+    });
+    await page.reload();
+    await expect(page.getByRole('heading', { name: blocked })).toBeVisible();
+
+    // The storage works again, but only the opening of a workspace may create the database.
+    await page.evaluate(() => sessionStorage.removeItem('isBroken'));
+    await page.goto('/#conversations');
+    await page.goto('/#chat');
+    await expect(page.getByRole('heading', { name: blocked })).toBeVisible();
+    // Nobody can type a text that would be lost.
+    await expect(page.getByRole('textbox')).toHaveCount(0);
+
+    await page.getByRole('button', { name: reload }).click();
+    await startTask(page, locale, 'Halo');
+    await expect(notice(page)).toHaveText(t.completed);
+    await page.reload();
+    await expect(page.locator('main')).toContainText('Halo');
   });
 }
