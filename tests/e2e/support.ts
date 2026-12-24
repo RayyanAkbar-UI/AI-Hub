@@ -35,9 +35,13 @@ export const openApp = async (page: Page): Promise<void> => {
   await expect(page.getByRole('textbox')).toBeVisible();
 };
 
-/** Works in both languages, because Enter runs the task. */
+/**
+ * Works in both languages, because Enter runs the task. It waits for the cost first, because a
+ * start before that only shows the cost and asks for a second one.
+ */
 export const startTask = async (page: Page, prompt: string): Promise<void> => {
   await page.getByRole('textbox').fill(prompt);
+  await expect(page.locator('.composer .estimate')).toHaveText(/^[^…]+$/);
   await page.getByRole('textbox').press('Enter');
 };
 

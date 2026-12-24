@@ -53,6 +53,8 @@ const picture = (page: Page, name: string) =>
 
 const runTask = async (page: Page, t: Translate, prompt: string) => {
   await page.getByRole('textbox', { name: t('composer.promptLabel') }).fill(prompt);
+  // A start before the cost is shown would ask for a second one.
+  await expect(page.locator('.composer .estimate')).toContainText(/\d/);
   await page.getByRole('button', { name: t('run.start') }).click();
   await expect(status(page)).toHaveText(/^(?:Simulasi selesai|Simulation complete)\./);
 };
@@ -413,6 +415,51 @@ test('deletes the demo data inside the app', async () => {
   await skipIntroduction(page, id);
   await page.getByRole('radio', { name: 'English' }).check();
   await close(app);
+});
+
+test('finishes a deletion before the window closes, in both languages', async () => {
+  test.setTimeout(180_000);
+  for (const [language, t] of [
+    ['Bahasa Indonesia', id],
+    ['English', en],
+  ] as const) {
+    // Storage that is late, and storage that takes longer than the window waits.
+    for (const isTooLate of [false, true]) {
+      let app = await start();
+      const { page } = app;
+      const title = t('app.documentTitle');
+      await page.getByRole('radio', { name: language }).first().check();
+      await expect.poll(windowTitle).toBe(title);
+      await show(page, 'chat/new');
+      await runTask(page, t, 'Rahasia');
+      await expect(page.locator('html[data-unsaved]')).toHaveCount(0);
+
+      await holdStorage(page);
+      await page.getByRole('button', { name: t('reset.action'), exact: true }).click();
+      await page.getByRole('button', { name: t('reset.confirm'), exact: true }).click();
+      closeMainWindow(title);
+      if (isTooLate) {
+        await expect(status(page)).toHaveText(t('error.storage'), { timeout: 10_000 });
+        expect(runningCount(), 'the window stays open').toBe(1);
+        await releaseStorage(page);
+        // The deletion also returns to the first language.
+        await expect(status(page)).toHaveText(id('reset.done'));
+        await expect(page.locator('html[data-unsaved]')).toHaveCount(0);
+        closeMainWindow(id('app.documentTitle'));
+      } else {
+        await sleep(1_000);
+        expect(runningCount(), 'the window waits').toBe(1);
+        await releaseStorage(page);
+      }
+      await until('the app has ended', () => runningCount() === 0);
+      await close(app);
+
+      app = await start();
+      await expectFirstLaunch(app.page);
+      await expect(app.page.locator('.rail .conversation-list a')).toHaveCount(0);
+      await close(app);
+    }
+  }
 });
 
 test('removes the data too when the person chooses that', async () => {
