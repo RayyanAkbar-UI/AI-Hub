@@ -24,12 +24,13 @@ These are 5 direct and 32 indirect packages that the project does not have yet. 
 
 - It listens on 127.0.0.1 only. A setting for any other address stops the start.
 - It reads the mode through `parseRuntimeConfig`, so a live flag, an unknown mode and local mode all stop the start. It also refuses a database on another computer.
-- Every request must name a loopback host. Every change must come from an allowed origin. This stops other websites from using the server through the browser.
+- Every request must name a loopback host. Every change must come from the page that this server delivers. No other origin is allowed, not even the web demo. This stops other websites from using the server through the browser.
 - The session is an `HttpOnly`, `SameSite=Strict` cookie.
 - The secret of the cookie and the database passwords come from environment variables or the ignored `.env` file. The server does not start if the secret is missing or shorter than 32 characters. Tests create random ones.
 - Only one server can use a database at a time.
 - Logs have fixed fields without any text from a request, an answer or an error message.
-- A run is carried out by a component that is passed in. This server contains no provider and no provider address.
+- A run is carried out by a component that is passed in. The start command passes the engine of `packages/orchestrator` with the simulated provider only (P2-03, step A). It has no provider address, and local and live mode are refused.
+- The server delivers a built page from one fixed folder, `apps/api/dist/page`, with the content policy of the web demo and `connect-src 'self'`. It reads the folder once at the start, without links, so no request reaches the file system. A page with a service worker is refused. Without the folder, there is only the API.
 
 ### Sign-in and invites
 
@@ -60,6 +61,7 @@ Row security compares each row with the signed-in person, whom the server sets f
 - Entries cannot be changed or deleted. The server's roles lack the right, and a trigger refuses it for the owner as well.
 - Grant, reserve, release and settle each have a unique key. The same key with other content is refused.
 - Every change of a balance locks the period, then the person, then compares and writes. A reservation is committed before any work starts.
+- The charge of a run is the sum of the answers that were delivered, also if the run was stopped or failed later. A simulated call that did not complete costs nothing. If a call ends without its usage or sends something invalid, the usage of the whole run is unknown.
 - If the usage is unknown, the reservation stays. After a crash, a run that never started is released, and a run that may have started keeps its reservation until an administrator settles it.
 - After a fault of the server, the client sends the same request again. It gets the run that was stored, also if the estimate has expired by then, and the work of a run begins only once.
 - A charge above the reservation is not booked. The reservation stays and new runs are paused, as `docs/06` asks.
@@ -94,10 +96,12 @@ The tests start a temporary PostgreSQL on 127.0.0.1 with the programs already on
 
 ## Limits
 
-- Open for P2-03: the engine in `packages/orchestrator` is not connected yet. Connecting it is the first step of P2-03, and until then every estimate is refused.
-- Open for P2-03: the total time of a run. The server stops a whole run after `limits.timeoutSeconds`. The engine uses the same field for the longest silence of one answer (30 seconds), and it waits up to 2 minutes for an approval. The connection has to give the runner a total time that covers every answer and the approval, or longer runs would be stopped too early.
+- The server stops a whole run after a total time that it stores with the estimate. It covers four times the longest silence for each answer, its cleanup, the pauses and the 2 minutes for an approval, so at most about 6 minutes for a council. `limits.timeoutSeconds` in the estimate stays the longest silence of one answer (30 seconds).
+- That a simulated call costs nothing unless it completes is true only because it has no provider outside. A real provider has to confirm what a stopped or failed call used, as `docs/06` asks. This has to change before any other mode is switched on.
+- The demo charges nothing for a stopped run. The server charges the answers that were complete by then, because it has already reported their charge.
 - A run that ends early closes the engine and waits for its cleanup for at most 5 seconds. The engine itself allows one model call one second, so its own cleanup fits into that.
-- There is no route yet to approve or deny an action during a run. An action that needs approval has to expire.
+- A decision about an action is confirmed, and the action continues, only after its `tool.decided` event is stored. One transaction locks the run, checks owner, stop, end and expiry, and stores the event. If that fails, nothing is confirmed and the person can repeat it. The first stored decision counts, also after a crash. A stop that is stored first wins over a later approval.
+- A run does not survive a crash. If the server stops after an approval, the approval stays known, but the run ends as failed and the action is not repeated.
 - Credits of a run with unknown usage stay reserved. The function that settles them exists and is tested, but no route offers it yet.
 - All callers on one computer share the limit for sign-in attempts. Hosting would need a limit for each address.
 - This is a local development server. It has no HTTPS, so the session cookie is not marked `Secure`. Hosting needs its own decision and review.

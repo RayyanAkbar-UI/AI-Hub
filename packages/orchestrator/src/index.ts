@@ -12,3 +12,4 @@ export {
 export { APPROVAL_LIMIT_MS, runTask, type EventBody, type RunTaskOptions } from './run-task.ts';
 export { createTaskRecord, type RecordedAnswer, type TaskRecord } from './record.ts';
 export { selectModels } from './select-models.ts';
+export { totalSeconds } from './time-limit.ts';

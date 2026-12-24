@@ -251,9 +251,21 @@ importers:
       '@ai-hub/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@ai-hub/fixtures':
+        specifier: workspace:*
+        version: link:../../packages/fixtures
+      '@ai-hub/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
       '@ai-hub/ledger':
         specifier: workspace:*
         version: link:../../packages/ledger
+      '@ai-hub/orchestrator':
+        specifier: workspace:*
+        version: link:../../packages/orchestrator
+      '@ai-hub/providers':
+        specifier: workspace:*
+        version: link:../../packages/providers
       '@ai-hub/storage':
         specifier: workspace:*
         version: link:../../packages/storage

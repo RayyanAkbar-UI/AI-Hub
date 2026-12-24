@@ -462,6 +462,59 @@ export const appendEvent = (app: Pool, ownerId: Uuid, event: RunEvent): Promise<
     return true;
   });
 
+export type DecidedEvent = Extract<RunEvent, { kind: 'tool.decided' }>;
+
+/**
+ * Stores what was decided about an action, once, and returns the decision that counts. That is
+ * an earlier one if there is one, and `expired` if the time is over. Undefined if there is nothing
+ * to decide: the run never asked, has ended or is being stopped.
+ *
+ * The lock on the run puts this and a stop in one order. Only after this has returned may the
+ * caller confirm the decision or let the action happen. It locks nothing else, so it cannot wait
+ * in a circle with a function that also locks a balance.
+ */
+export const decideAction = (
+  app: Pool,
+  ownerId: Uuid,
+  runId: Uuid,
+  toolCallId: Uuid,
+  wanted: DecidedEvent['payload']['outcome'],
+): Promise<DecidedEvent | undefined> =>
+  asAccount(app, ownerId, async (client) => {
+    const { rows: runs } = await client.query<{ is_open: boolean }>(
+      `SELECT finished_at IS NULL AND NOT cancel_requested AS is_open FROM runs
+       WHERE owner_id = $1 AND id = $2 FOR UPDATE`,
+      [ownerId, runId],
+    );
+    const { is_open: isOpen } = single(runs);
+    // A new statement, so it sees what was stored while this one waited for the lock.
+    const { rows } = await client.query<{ event: RunEvent; last: number; now: Date }>(
+      `SELECT event, (SELECT max(seq) FROM run_events WHERE run_id = $2) AS last,
+         clock_timestamp() AS now
+       FROM run_events WHERE owner_id = $1 AND run_id = $2
+         AND event->>'kind' IN ('tool.approval_required', 'tool.decided')
+         AND event->'payload'->>'toolCallId' = $3`,
+      [ownerId, runId, toolCallId],
+    );
+    for (const { event } of rows) if (event.kind === 'tool.decided') return event;
+    const [asked] = rows;
+    if (!isOpen || asked?.event.kind !== 'tool.approval_required') return undefined;
+    const isLate = asked.now.getTime() >= Date.parse(asked.event.payload.expiresAt);
+    const decided: DecidedEvent = {
+      runId,
+      seq: asked.last + 1,
+      timestamp: asked.now.toISOString(),
+      kind: 'tool.decided',
+      payload: { toolCallId, outcome: isLate ? 'expired' : wanted },
+    };
+    await insertEvent(client, ownerId, decided);
+    await client.query(
+      "UPDATE runs SET status = 'running', updated_at = now() WHERE owner_id = $1 AND id = $2",
+      [ownerId, runId],
+    );
+    return decided;
+  });
+
 export const listEvents = (
   app: Pool,
   ownerId: Uuid,

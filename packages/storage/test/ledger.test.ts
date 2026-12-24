@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
   appendEvent,
   createPool,
+  decideAction,
   finishRun,
   findRun,
   grantCredits,
@@ -311,6 +312,84 @@ describe.skipIf(!canRunPostgres)('simulated ledger on PostgreSQL', () => {
       const stopped = await startRun(database, person, 10);
       await requestCancel(database.app, person.id, stopped.id);
       expect(await markDispatched(database.app, person.id, stopped.id)).toBe(false);
+    });
+  });
+
+  describe('a decision about an action', () => {
+    const asking = async (expiresInMs = 60_000) => {
+      const person = await addPerson(database, 100);
+      const run = await startRun(database, person, 10);
+      await markDispatched(database.app, person.id, run.id);
+      const toolCallId: Uuid = randomUUID();
+      const event: RunEvent = {
+        runId: run.id,
+        seq: 1,
+        timestamp: new Date().toISOString(),
+        kind: 'tool.approval_required',
+        payload: {
+          toolCallId,
+          action: 'Test',
+          destination: null,
+          worstCaseCharge: null,
+          expiresAt: new Date(Date.now() + expiresInMs).toISOString(),
+        },
+      };
+      await appendEvent(database.app, person.id, event);
+      const decide = (outcome: 'approved' | 'denied' | 'expired', call = toolCallId) =>
+        decideAction(database.app, person.id, run.id, call, outcome);
+      const count = async () => (await listEvents(database.app, person.id, run.id)).length;
+      return { person, run, toolCallId, decide, count };
+    };
+
+    it('is stored before it is returned, and the first one stays', async () => {
+      const { person, run, decide } = await asking();
+      const first = await decide('approved');
+      expect(first).toMatchObject({ seq: 2, payload: { outcome: 'approved' } });
+      expect(await listEvents(database.app, person.id, run.id, 1)).toEqual([first]);
+      expect(await decide('denied')).toEqual(first);
+      expect(await decide('expired')).toEqual(first);
+    });
+
+    it('is one for 30 different ones at the same time', async () => {
+      const { decide, count } = await asking();
+      const decisions = await Promise.all(
+        Array.from({ length: 30 }, (_, index) => decide(index % 2 ? 'approved' : 'denied')),
+      );
+      expect(new Set(decisions.map((event) => event?.payload.outcome)).size).toBe(1);
+      expect(await count()).toBe(2);
+    });
+
+    it('is refused after a stop was stored, but an earlier one stays known', async () => {
+      const stopped = await asking();
+      await requestCancel(database.app, stopped.person.id, stopped.run.id);
+      expect(await stopped.decide('approved')).toBeUndefined();
+      expect(await stopped.count()).toBe(1);
+
+      const decided = await asking();
+      const first = await decided.decide('approved');
+      await requestCancel(database.app, decided.person.id, decided.run.id);
+      expect(await decided.decide('approved')).toEqual(first);
+    });
+
+    it('is refused after the end of the run and for an action nobody asked about', async () => {
+      const { run, decide, count } = await asking();
+      expect(await decide('approved', randomUUID())).toBeUndefined();
+      await finish(run, cancelled);
+      expect(await decide('approved')).toBeUndefined();
+      expect(await count()).toBe(1);
+    });
+
+    it('is "expired" once the time is over, whatever was wanted', async () => {
+      const { decide } = await asking(0);
+      expect((await decide('approved'))?.payload.outcome).toBe('expired');
+    });
+
+    it('is refused to another person', async () => {
+      const { run, toolCallId } = await asking();
+      const other = await addPerson(database, 100);
+      await expect(
+        decideAction(database.app, other.id, run.id, toolCallId, 'approved'),
+      ).rejects.toEqual(refusal('not_found'));
     });
   });
 

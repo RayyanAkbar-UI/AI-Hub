@@ -12,7 +12,11 @@
   "dependencies": {
     "@ai-hub/config": "workspace:*",
     "@ai-hub/contracts": "workspace:*",
+    "@ai-hub/fixtures": "workspace:*",
+    "@ai-hub/i18n": "workspace:*",
     "@ai-hub/ledger": "workspace:*",
+    "@ai-hub/orchestrator": "workspace:*",
+    "@ai-hub/providers": "workspace:*",
     "@ai-hub/storage": "workspace:*",
     "@hono/node-server": "2.1.13",
     "better-auth": "1.7.30",

@@ -1,13 +1,21 @@
 /** Starts the local server. Settings come from environment variables, see README.md. */
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { loadServerConfig } from '../config.ts';
+import { createEngine } from '../engine.ts';
 import { createLog } from '../log.ts';
 import { startServer } from '../server.ts';
+
+/** Where the build of the page goes. Fixed, so that no setting can offer another folder. */
+const PAGE_DIRECTORY = join(import.meta.dirname, '../../dist/page');
 
 const log = createLog((line) => process.stdout.write(`${line}\n`));
 
 const server = await startServer({
   config: loadServerConfig(process.env),
   log,
+  executor: createEngine(),
+  pageDirectory: existsSync(PAGE_DIRECTORY) ? PAGE_DIRECTORY : undefined,
   onLost: () => process.exit(1),
 });
 

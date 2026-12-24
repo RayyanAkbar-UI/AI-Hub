@@ -4,6 +4,7 @@ import {
   RunEventSchema,
   UsageSchema,
   type ErrorCode,
+  type DecideActionRequest,
   type Job,
   type RunEvent,
   type TaskRequest,
@@ -12,6 +13,7 @@ import {
 import type { UsageOutcome } from '@ai-hub/ledger';
 import {
   appendEvent,
+  decideAction,
   finishRun,
   findRun,
   listEvents,
@@ -19,18 +21,24 @@ import {
   markDispatched,
   requestCancel,
   setRunStatus,
+  type DecidedEvent,
   type Pool,
   type RunResult,
   type StoredRun,
 } from '@ai-hub/storage';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { errorData } from './errors.ts';
-import type { ExecutionResult, ExecutionUsage, RunExecutor } from './executor.ts';
+import { errorData, Refusal } from './errors.ts';
+import type { EventBody, ExecutionResult, ExecutionUsage, RunExecutor } from './executor.ts';
 import { describeError, type Log } from './log.ts';
 
 type StopCause = 'user' | 'timeout' | 'shutdown';
 
+/** An action that waits for a person. Undefined: the run was stopped before anybody decided. */
+type Approval = PromiseWithResolvers<DecidedEvent | undefined>;
+
 interface ActiveRun {
+  readonly signal: AbortSignal;
+  readonly approvals: Map<Uuid, Approval>;
   readonly stop: (cause: StopCause) => void;
   readonly ended: Promise<void>;
 }
@@ -51,6 +59,11 @@ export interface Runner {
   readonly start: (ownerId: Uuid, run: StoredRun, request: TaskRequest) => void;
   /** Idempotent. Resolves once the run has ended. */
   readonly cancel: (ownerId: Uuid, runId: Uuid) => Promise<StoredRun>;
+  /**
+   * Approves or denies an action that waits. The same decision again changes nothing. Another, a
+   * late or an unknown one is refused.
+   */
+  readonly decide: (ownerId: Uuid, runId: Uuid, request: DecideActionRequest) => Promise<StoredRun>;
   /** All events after `afterSeq`, then new ones until the run ends. Null: nothing new for a while. */
   readonly follow: (
     ownerId: Uuid,
@@ -79,6 +92,15 @@ const numbered = (runId: Uuid, seq: number, body: NewEvent): RunEvent => ({
   seq,
   timestamp: new Date().toISOString(),
 });
+
+/** The message of an error can repeat the prompt, so only its code is stored. */
+const withoutForeignText = (body: EventBody, runId: Uuid): EventBody =>
+  body.kind === 'answer.failed'
+    ? {
+        ...body,
+        payload: { ...body.payload, error: errorData(body.payload.error.code, runId) },
+      }
+    : body;
 
 /** The only usage that can be booked: confirmed and in simulated credits. */
 const readUsage = (reported: ExecutionUsage): UsageOutcome => {
@@ -181,6 +203,8 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
     runId: Uuid,
     request: TaskRequest,
     controller: AbortController,
+    approvals: ActiveRun['approvals'],
+    stop: ActiveRun['stop'],
     readCause: () => StopCause | undefined,
   ): Promise<void> => {
     const { signal } = controller;
@@ -192,6 +216,34 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
     } = { wasRefused: false, wasGivenUp: false };
     const results = new Map<Uuid, Job['resultRefs'][number]>();
     const unknown = { kind: 'unknown' } as const;
+    /** Ends the wait for a person, at the time the event names or at a stop. */
+    const expire = async (toolCallId: Uuid, expiresAt: number): Promise<void> => {
+      const approval = approvals.get(toolCallId);
+      try {
+        await sleep(Math.max(0, expiresAt - Date.now()), undefined, { signal, ref: false });
+      } catch {
+        // This only lets the work end. It does not count as a decision.
+        approval?.resolve(undefined);
+        return;
+      }
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          // Returns the decision of the person if one was stored, also if nobody heard of it.
+          const decided = await decideAction(app, ownerId, runId, toolCallId, 'expired');
+          approval?.resolve(decided);
+          // A stop was stored, but a fault kept it from getting here.
+          if (!decided) stop('user');
+          wake(runId);
+          return;
+        } catch (error) {
+          if (attempt === STORE_ATTEMPTS) {
+            approval?.reject(error);
+            return;
+          }
+          await sleep(200 * attempt);
+        }
+      }
+    };
     /** False if the run has ended in the meantime, or if the event is not valid. */
     const add = async (body: NewEvent): Promise<boolean> => {
       const event = RunEventSchema.safeParse(numbered(runId, seq + 1, body));
@@ -211,19 +263,42 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
       const { modelId } = request;
       const isOpen = await add({ kind: 'run.started', payload: { modelId, mode: 'mock' } });
       if (!isOpen || state.wasGivenUp) return cancelled;
-      const steps = executor.run({ runId, request, signal });
+      const steps = executor.run({
+        runId,
+        request,
+        signal,
+        // Settles only after the decision was stored, so nothing happens without a record of it.
+        decision: async (toolCallId) =>
+          (await approvals.get(toolCallId)?.promise)?.payload.outcome ?? 'expired',
+      });
       state.steps = steps;
       for (;;) {
         const step = await steps.next();
         if (step.done) return step.value;
-        const body = step.value;
-        if (!(await add(body))) {
-          return { status: 'failed', code: 'PROVIDER_INVALID_RESPONSE', usage: unknown };
+        const body = withoutForeignText(step.value, runId);
+        const invalid = {
+          status: 'failed',
+          code: 'PROVIDER_INVALID_RESPONSE',
+          usage: unknown,
+        } as const;
+        if (body.kind === 'tool.decided') {
+          // Stored when it was decided. The executor only repeats it.
+          const stored = await approvals.get(body.payload.toolCallId)?.promise;
+          if (stored?.payload.outcome !== body.payload.outcome) return invalid;
+          seq = stored.seq;
+          continue;
         }
         if (body.kind === 'tool.approval_required') {
+          // Must be known before the event is sent, because the answer can follow at once.
+          const approval: Approval = Promise.withResolvers();
+          // Whoever waits for it gets the error. Without this, nobody waiting would be a crash.
+          approval.promise.catch(() => undefined);
+          approvals.set(body.payload.toolCallId, approval);
           await setRunStatus(app, ownerId, runId, 'waiting_approval');
-        } else if (body.kind === 'tool.decided') {
-          await setRunStatus(app, ownerId, runId, 'running');
+        }
+        if (!(await add(body))) return invalid;
+        if (body.kind === 'tool.approval_required') {
+          void expire(body.payload.toolCallId, Date.parse(body.payload.expiresAt));
         } else if (body.kind === 'text.delta') {
           const { messageId } = body.payload;
           results.set(messageId, { type: 'message', messageId });
@@ -283,14 +358,15 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
         controller.abort();
       };
       const timer = setTimeout(() => stop('timeout'), timeoutSeconds * 1_000);
-      const ended = work(ownerId, runId, request, controller, () => cause)
+      const approvals: ActiveRun['approvals'] = new Map();
+      const ended = work(ownerId, runId, request, controller, approvals, stop, () => cause)
         .catch((error: unknown) => log('run.not_stored', { runId, ...describeError(error) }))
         .finally(() => {
           clearTimeout(timer);
           active.delete(runId);
           wake(runId);
         });
-      active.set(runId, { stop, ended });
+      active.set(runId, { signal: controller.signal, approvals, stop, ended });
     },
 
     cancel: async (ownerId, runId) => {
@@ -306,6 +382,28 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
         const usage = { kind: run.status === 'queued' ? 'none' : 'unknown' } as const;
         await finish(ownerId, runId, { status: 'cancelled', usage }, { cause: 'user' });
       }
+      return findRun(app, ownerId, runId);
+    },
+
+    decide: async (ownerId, runId, { toolCallId, decision }) => {
+      // Also checks the owner, before anything is decided.
+      await findRun(app, ownerId, runId);
+      const wanted = decision === 'approve' ? 'approved' : 'denied';
+      const found = active.get(runId);
+      let decided: DecidedEvent | undefined;
+      if (found && !found.signal.aborted) {
+        // If this fails, nothing is confirmed and nothing happens. The person can repeat it.
+        decided = await decideAction(app, ownerId, runId, toolCallId, wanted);
+        if (decided) found.approvals.get(toolCallId)?.resolve(decided);
+        wake(runId);
+      } else {
+        // Nothing can happen any more, but an earlier decision is still known.
+        decided = (await listEvents(app, ownerId, runId)).find(
+          (event): event is DecidedEvent =>
+            event.kind === 'tool.decided' && event.payload.toolCallId === toolCallId,
+        );
+      }
+      if (decided?.payload.outcome !== wanted) throw new Refusal('INVALID_INPUT', 409);
       return findRun(app, ownerId, runId);
     },
 

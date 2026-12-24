@@ -2,10 +2,14 @@
 import '@ai-hub/config/vitest-setup';
 import { loadServerConfig } from '../src/config.ts';
 import { startServer } from '../src/server.ts';
-import { createTestExecutor } from './support.ts';
+import { createEngine } from '../src/engine.ts';
+import { createTestExecutor, stuckAfterDecision } from './support.ts';
 
 await startServer({
   config: loadServerConfig(process.env),
   log: (event) => process.stdout.write(`${event}\n`),
-  executor: createTestExecutor(),
+  executor:
+    process.env.TEST_EXECUTOR === 'stuck-engine'
+      ? stuckAfterDecision(createEngine({ pauseMs: 1 }))
+      : createTestExecutor(),
 });

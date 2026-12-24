@@ -55,9 +55,9 @@ export interface RunTaskOptions {
 }
 
 export const APPROVAL_LIMIT_MS = 2 * 60_000;
-const PAUSES_PER_STAGE = 4;
+export const PAUSES_PER_STAGE = 4;
 /** An adapter gets this long to clean up after a call. Then the task goes on without it. */
-const CLEANUP_LIMIT_MS = 1_000;
+export const CLEANUP_LIMIT_MS = 1_000;
 
 /**
  * The price of an answer is agreed before it starts, so anything else is an error: another
