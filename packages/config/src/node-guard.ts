@@ -1,32 +1,59 @@
 import dgram from 'node:dgram';
 import dns from 'node:dns';
+import http from 'node:http';
+import https from 'node:https';
 import { syncBuiltinESMExports } from 'node:module';
 import net from 'node:net';
 import workerThreads from 'node:worker_threads';
 import { isLoopbackHost, NetworkBlockedError } from './network-policy.ts';
 
-interface ConnectTarget {
-  readonly host?: unknown;
-  readonly path?: unknown;
-  readonly lookup?: unknown;
-}
+type ConnectOptions = Record<string, unknown>;
 
-const targetOf = (args: readonly unknown[]): ConnectTarget => {
-  // net.connect() passes its already normalized arguments as one nested array.
-  const first: unknown = Array.isArray(args[0]) ? args[0][0] : args[0];
-  if (first !== null && typeof first === 'object') return first;
-  if (typeof first === 'string' && !/^\d+$/.test(first)) return { path: first };
-  return { host: typeof args[1] === 'string' ? args[1] : undefined };
+const isObject = (value: unknown): value is object => value !== null && typeof value === 'object';
+
+/** Reads every value once, so that Node connects to exactly what was checked. */
+const copyOptions = (options: object): ConnectOptions => {
+  const copy: ConnectOptions = {};
+  for (const name in options) copy[name] = Reflect.get(options, name);
+  return copy;
 };
 
-/** Windows opens a path such as `\\server\pipe\name` on another computer. */
-const isRemotePipe = (path: string): boolean => /^[\\/]{2}(?![.?][\\/])/.test(path);
+/** The arguments of a connect call in the way Node understands them. */
+const readArguments = (args: readonly unknown[]): [options: ConnectOptions, done: unknown] => {
+  const [first, second] = args;
+  const done = args.findLast((arg) => typeof arg === 'function');
+  if (Array.isArray(first)) {
+    // net.connect() passes the arguments it has already read as one marked array.
+    const [options, callback] = first as unknown[];
+    const isMarked = Object.getOwnPropertySymbols(first).some(
+      ({ description }) => description === 'normalizedArgs',
+    );
+    if (!isMarked || !isObject(options)) throw new NetworkBlockedError('an invalid host');
+    return [copyOptions(options), callback ?? undefined];
+  }
+  if (isObject(first)) return [copyOptions(first), done];
+  // Node takes text such as '0x1bb' as a port, and any other text as a path.
+  if (typeof first === 'string' && !(Number(first) >= 0)) return [{ path: first }, done];
+  return [{ port: first, ...(typeof second === 'string' && { host: second }) }, done];
+};
+
+/**
+ * Two slashes can lead to another computer, also behind a prefix as in `\\\\?\\UNC\\server`.
+ * Only the pipes of this computer are let through.
+ */
+const isRemotePath = (path: string): boolean => {
+  const name = path.replaceAll('/', '\\');
+  if (name.startsWith('\\??\\')) return true;
+  return name.startsWith('\\\\') && !/^\\\\[.?]\\pipe\\(?!.*\.\.)/i.test(name);
+};
 
 /** Throws unless the connection stays on this computer. */
-const assertLocalTarget = ({ host, path, lookup }: ConnectTarget): void => {
+const assertLocalTarget = ({ host, path, lookup }: ConnectOptions): void => {
   // Node ignores an empty path and connects to the host instead.
-  if (typeof path === 'string' && path !== '') {
-    if (isRemotePipe(path)) throw new NetworkBlockedError('a pipe on another computer');
+  if (path) {
+    if (typeof path !== 'string' || isRemotePath(path)) {
+      throw new NetworkBlockedError('a pipe on another computer');
+    }
     return;
   }
   // Without a host, Node connects to localhost.
@@ -44,9 +71,17 @@ type AnyFunction = (...args: unknown[]) => unknown;
  * and database drivers all open net.Socket connections, so guarding connect covers
  * them, and it runs before any DNS lookup. UDP and DNS queries are blocked too, and so
  * are worker threads, because each would start with its own unguarded modules. Child
- * processes and native modules are not covered.
+ * processes and native modules are not covered, and neither is code that itself speaks to a
+ * proxy on this computer. Proxies that Node uses on its own are refused.
  */
 export const installNodeNetworkGuard = (): (() => void) => {
+  // Node reads this setting when it starts, so it is too late to switch it off here.
+  const agentOptions: unknown = Reflect.get(http.globalAgent, 'options');
+  if (isObject(agentOptions) && Reflect.get(agentOptions, 'proxyEnv')) {
+    throw new NetworkBlockedError(
+      'a proxy. Unset NODE_USE_ENV_PROXY and --use-env-proxy, then start again',
+    );
+  }
   const undo: (() => void)[] = [];
   const replace = (
     target: object,
@@ -64,12 +99,36 @@ export const installNodeNetworkGuard = (): (() => void) => {
     'connect',
     (original) =>
       function (this: net.Socket, ...args: unknown[]) {
-        assertLocalTarget(targetOf(args));
-        return original.apply(this, args);
+        const [options, done] = readArguments(args);
+        assertLocalTarget(options);
+        return original.call(this, options, done);
       },
   );
-  replace(dgram.Socket.prototype, 'send', () => () => {
-    throw new NetworkBlockedError('a UDP destination');
+  for (const name of ['send', 'connect']) {
+    replace(dgram.Socket.prototype, name, () => () => {
+      throw new NetworkBlockedError('a UDP destination');
+    });
+  }
+
+  // A proxy on this computer would look like a local connection and carry requests outside.
+  for (const module of [http, https]) {
+    replace(
+      module,
+      'Agent',
+      (original) =>
+        new Proxy(original, {
+          construct: (target, args: unknown[], newTarget) => {
+            const [options] = args;
+            if (isObject(options) && Reflect.get(options, 'proxyEnv')) {
+              throw new NetworkBlockedError('a proxy');
+            }
+            return Reflect.construct(target, args, newTarget) as object;
+          },
+        }),
+    );
+  }
+  replace(http, 'setGlobalProxyFromEnv', () => () => {
+    throw new NetworkBlockedError('a proxy');
   });
 
   // Connecting to localhost needs lookup, which reads it from this computer.

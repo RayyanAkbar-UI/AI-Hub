@@ -24,13 +24,14 @@ The first version kept `.env.example` in the root but read `.env` from `apps/web
 
 ## Correction before P2-01, 2026-12-24
 
-QA-04: the Node guard let a host through if an empty `path` stood next to it, and covered neither worker threads nor DNS queries. While fixing it, two more ways were found and closed: `localhost` with a lookup function of its own, and a Windows pipe on another computer. No project code used any of them. A worker thread is refused completely, because it would start with its own unguarded modules. Code that needs one in a test has to bring its own guard first.
+QA-04: the Node guard let a host through if an empty `path` stood next to it, and covered neither worker threads nor DNS queries. While fixing it and in an independent check, more ways were found and closed: `localhost` with a lookup function of its own, unusual spellings of a port, a host that changes between two reads, Windows pipes on another computer, and Node's own support for a proxy. A process that was started with that support refuses to run, because a proxy on this computer looks like a local connection. No project code used any of them. A worker thread is refused completely, because it would start with its own unguarded modules. Code that needs one in a test has to bring its own guard first.
 
 QA-05: `pnpm check:env` missed names such as `AZURE_OPENAI_KEY` and `AWS_SECRET_ACCESS_KEY`. It also reported settings such as `OPENAI_MAX_TOKENS`, which hold no credential.
 
 ## Limits
 
-- The Node guard does not cover child processes or native modules.
+- The Node guard does not cover child processes, native modules, or code that itself speaks to a proxy on this computer.
+- The rules for Windows pipes are tested as text on Linux. No test has tried to reach another Windows computer.
 - The browser guard is not a sandbox. It backs up the Content-Security-Policy.
 - The policy is a `<meta>` tag, so it cannot set `frame-ancestors`. A real host should send it as a header.
 - The Vite development server runs without the policy, because it needs a socket and inline styles.

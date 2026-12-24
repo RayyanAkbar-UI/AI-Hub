@@ -83,7 +83,7 @@ An old tab that the browser freezes in the middle of a write holds up the upgrad
 
 Closing the connection differently in the old tab made no difference (4 of 4 still blocked), so the app cannot prevent it. The state is held by the browser until the old tab is closed. Chrome itself [does not freeze a page](https://developer.chrome.com/blog/freezing-on-energy-saver) whose IndexedDB connection blocks another one, so this needs a page that was frozen by force or by another program. Other browsers were not tested.
 
-**Result:** no change to the product. The data is safe, and the message names the step that helps. `tests/e2e/upgrade.spec.ts` checks the message and the recovery in both languages with a page that is really frozen. A later version may raise the database version.
+**Result:** no change to the product. Everything that was stored before stays, and the message names the step that helps. Only the one write that was unfinished when the tab was frozen is lost once that tab is closed. `tests/e2e/upgrade.spec.ts` checks the message and the recovery in both languages with a page that is really frozen. A later version may raise the database version.
 
 ## Contract changes, version 2.0.0
 
