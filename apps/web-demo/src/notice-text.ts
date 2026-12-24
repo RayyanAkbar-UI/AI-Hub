@@ -1,13 +1,56 @@
 import { ERROR_MESSAGE_KEYS, type Translate } from '@ai-hub/i18n';
-import type { Notice } from './use-workspace.ts';
+import type { Notice, RunEnding } from './use-workspace.ts';
 
 export const isErrorNotice = (notice: Notice | null): boolean =>
-  notice?.kind === 'error' || notice?.kind === 'empty_prompt';
+  notice?.kind === 'error' ||
+  notice?.kind === 'empty_prompt' ||
+  notice?.kind === 'not_started' ||
+  (notice?.kind === 'ended' &&
+    (typeof notice.ending === 'object' || notice.ending === 'not_stored'));
+
+const endingText = (t: Translate, ending: RunEnding): string => {
+  switch (ending) {
+    case 'completed':
+      return t('server.runCompleted');
+    case 'not_stored':
+      return t('server.runNotStored');
+    case 'user':
+      return t('server.runStopped');
+    case 'deleted':
+      return t('server.runDeleted');
+    case 'timeout':
+      return t('server.runTimedOut');
+    case 'budget':
+      return t('server.runOverBudget');
+    case 'reset':
+      return t('error.stateReset');
+    default:
+      return noticeText(t, ending);
+  }
+};
+
+const creditsText = (
+  t: Translate,
+  credits: Extract<Notice, { kind: 'ended' }>['credits'],
+): string => {
+  if (!credits) return t('server.runCreditsUnknown');
+  const { held, used, released } = credits;
+  return held > 0 ? t('server.runHeld', { held }) : t('server.runCredits', { used, released });
+};
 
 export const noticeText = (t: Translate, notice: Notice): string => {
   switch (notice.kind) {
     case 'completed':
       return t('run.completed', { credits: notice.credits });
+    case 'ended':
+      // Complete sentences, so their order is the same in every language.
+      return [
+        endingText(t, notice.ending),
+        ...(notice.hasMissedAction ? [t('server.actionMissed')] : []),
+        creditsText(t, notice.credits),
+      ].join(' ');
+    case 'not_started':
+      return t('server.notStarted');
     case 'estimate_changed':
       return t('billing.estimateChanged', { credits: notice.credits });
     case 'cancelled':

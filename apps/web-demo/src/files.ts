@@ -32,3 +32,14 @@ export const listedFiles = (samples: readonly Artifact[]): readonly Artifact[] =
 };
 
 export const isMedia = ({ mime }: Artifact): boolean => /^(?:image|video)\//.test(mime);
+
+/** Hands a file to the browser's own download. */
+export const saveFile = (name: string, mime: string, bytes: Uint8Array<ArrayBuffer>): void => {
+  const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  // The browser reads the blob after this task, so release it later.
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+};

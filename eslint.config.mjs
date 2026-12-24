@@ -34,16 +34,18 @@ export default defineConfig(
       'no-restricted-imports': [
         'error',
         {
-          paths: ['mock-client', 'providers', 'orchestrator', 'fixtures'].map((name) => ({
-            name: `@ai-hub/${name}`,
-            message: 'Only src/main.tsx may choose a client. Use the AiHubClient interface.',
-          })),
+          paths: ['mock-client', 'server-client', 'providers', 'orchestrator', 'fixtures'].map(
+            (name) => ({
+              name: `@ai-hub/${name}`,
+              message: 'Only main.tsx may choose a client. Use the AiHubClient interface.',
+            }),
+          ),
         },
       ],
     },
   },
   {
-    files: ['apps/web-demo/src/main.tsx'],
+    files: ['apps/web-demo/src/main.tsx', 'apps/web-demo/src/server-main.tsx'],
     rules: { 'no-restricted-imports': 'off' },
   },
 );

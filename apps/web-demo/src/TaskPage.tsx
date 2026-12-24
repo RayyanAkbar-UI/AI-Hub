@@ -67,6 +67,7 @@ export const TaskPage = ({
   onBranch,
   state,
   workspace,
+  estimateKey,
 }: {
   readonly client: AiHubClient;
   readonly view: TaskView;
@@ -78,6 +79,8 @@ export const TaskPage = ({
   readonly onBranch: (conversationId: Uuid, questionId: Uuid) => void;
   readonly state: LocalState;
   readonly workspace: Workspace;
+  /** Asks for a new estimate when it changes. */
+  readonly estimateKey?: string | undefined;
 }) => {
   const { t, locale, intro, setIntro } = usePreferences();
   const { samples } = useFiles();
@@ -164,6 +167,7 @@ export const TaskPage = ({
           uiLocale: DEFAULT_LOCALE,
         })
       : null,
+    estimateKey,
   );
   // A start may have to wait for its cost. The cost of the choice before is not shown for it.
   const [isQuoting, setIsQuoting] = useState(false);

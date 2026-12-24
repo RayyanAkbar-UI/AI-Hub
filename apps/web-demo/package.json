@@ -8,6 +8,7 @@
     "dev": "vite --host 127.0.0.1",
     "typecheck": "tsc -p tsconfig.json",
     "build": "vite build",
+    "build:server": "vite build --config vite.server.config.ts",
     "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
     "test:e2e": "playwright test"
   },

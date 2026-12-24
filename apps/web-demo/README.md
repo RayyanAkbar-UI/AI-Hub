@@ -17,6 +17,12 @@ pnpm dev
 
 Offline use needs the production build: `pnpm build`, then `pnpm --filter @ai-hub/web-demo preview`.
 
+## Page for the local server
+
+`pnpm --filter @ai-hub/web-demo build:server` builds the same interface a second time, for the [local server](../api/README.md), into `apps/api/dist/page`. This build adds the entrance, the credits and the account, starts in `src/server-main.tsx`, and talks to the server through `packages/server-client`. The demo contains none of it. `src/extension.ts` lists what a build can add. See [ADR-014](../../docs/decisions/ADR-014-server-page.md).
+
+Its browser tests are in `e2e-server` and need PostgreSQL 16 on the computer. Run only them with `pnpm test:e2e --project=server`.
+
 ## Configuration
 
 No configuration is needed. The two settings are `AI_HUB_MODE` (only `mock`) and `AI_HUB_LIVE_ENABLED` (only `false`). They can come from two places:

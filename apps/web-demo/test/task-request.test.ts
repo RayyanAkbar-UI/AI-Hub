@@ -270,4 +270,12 @@ describe('addresses', () => {
   it.each(['', '#', '#b', '#main', '#__proto__'])('%s leads to the start', (hash) => {
     expect(parseRoute(hash)).toEqual({ view: 'chat', conversation: null, project: null });
   });
+
+  it('of the page for the local server lead to the start in the demo', () => {
+    for (const view of ['credits', 'account'] as const) {
+      expect(parseRoute(`#${view}`)).toEqual({ view: 'chat', conversation: null, project: null });
+      expect(parseRoute(`#${view}`, ['credits', 'account'])).toEqual({ view });
+      expect(parseRoute(routeHref({ view }), [view])).toEqual({ view });
+    }
+  });
 });

@@ -13,6 +13,9 @@ export const TASK_VIEWS = [
 ] as const;
 export type TaskView = (typeof TASK_VIEWS)[number];
 
+/** Views that only the page for the local server has. */
+export type ExtraView = 'credits' | 'account';
+
 /**
  * `conversation` is a stored one, `new`, or null if the address names none. Then the chat view
  * shows the latest conversation and the other views start a new one.
@@ -25,15 +28,17 @@ export type Route =
       /** The project of a new conversation. */
       readonly project: Uuid | null;
     }
-  | { readonly view: 'conversations' | 'settings' }
+  | { readonly view: 'conversations' | 'settings' | ExtraView }
   | { readonly view: 'projects'; readonly project: Uuid | null };
 
 const HOME: Route = { view: 'chat', conversation: null, project: null };
 
 /** Anything unknown leads to the start, like an unknown path does. */
-export const parseRoute = (hash: string): Route => {
+export const parseRoute = (hash: string, extraViews: readonly ExtraView[] = []): Route => {
   const [view, first = '', second = ''] = hash.replace(/^#/, '').split('/');
   if (view === 'conversations' || view === 'settings') return { view };
+  const extraView = extraViews.find((known) => known === view);
+  if (extraView) return { view: extraView };
   if (view === 'projects') return { view, project: first || null };
   const taskView = TASK_VIEWS.find((known) => known === view);
   if (!taskView) return HOME;

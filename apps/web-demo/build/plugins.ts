@@ -4,32 +4,37 @@ import { join } from 'node:path';
 import type { Plugin } from 'vite';
 
 /**
- * The built page may load only its own files, and scripts may open no connection at
- * all. Inline scripts and styles are blocked too.
+ * The built page may load only its own files. Inline scripts and styles are blocked too. The
+ * scripts of the demo may open no connection at all, and those of the page for the local server
+ * only to that server.
  */
-export const CONTENT_SECURITY_POLICY = [
-  "default-src 'none'",
-  "script-src 'self'",
-  "style-src 'self'",
-  "font-src 'self'",
-  "img-src 'self' data:",
-  // Previews of sample media. A data: address opens no connection. See ADR-010.
-  'media-src data:',
-  "manifest-src 'self'",
-  "worker-src 'self'",
-  "connect-src 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-].join('; ');
+const createPolicy = (connections: "'none'" | "'self'"): string =>
+  [
+    "default-src 'none'",
+    "script-src 'self'",
+    "style-src 'self'",
+    "font-src 'self'",
+    "img-src 'self' data:",
+    // Previews of sample media. A data: address opens no connection. See ADR-010.
+    'media-src data:',
+    "manifest-src 'self'",
+    "worker-src 'self'",
+    `connect-src ${connections}`,
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join('; ');
+
+export const CONTENT_SECURITY_POLICY = createPolicy("'none'");
+export const SERVER_PAGE_POLICY = createPolicy("'self'");
 
 /** Added to the build only, because the Vite dev server needs a socket and inline styles. */
-export const contentSecurityPolicy = (): Plugin => ({
+export const contentSecurityPolicy = (policy = CONTENT_SECURITY_POLICY): Plugin => ({
   name: 'ai-hub:csp',
   apply: 'build',
   transformIndexHtml: () => [
     {
       tag: 'meta',
-      attrs: { 'http-equiv': 'Content-Security-Policy', content: CONTENT_SECURITY_POLICY },
+      attrs: { 'http-equiv': 'Content-Security-Policy', content: policy },
       injectTo: 'head-prepend',
     },
   ],
