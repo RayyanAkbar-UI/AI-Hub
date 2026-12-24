@@ -1,0 +1,3 @@
+# A made-up text of a test, in a constant called "secret". No credential. It is in the history of
+# one branch, and the scan covers the history of all branches. Only this line of this commit.
+5436c0c57726905dd88818cb3d29eb58fc1fe6f8:tests/e2e/server-page.spec.ts:generic-api-key:124
