@@ -15,8 +15,8 @@ import {
 import type { PreferenceEpoch } from '@ai-hub/i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { applyRunEvent, newRun, type ActiveRun } from './run-view.ts';
-import { quoteTask, simulatedAmount, type TaskOptions } from './task-request.ts';
+import { applyRunEvent, newRun, textOf, type ActiveRun } from './run-view.ts';
+import { chosenModel, quoteTask, simulatedAmount, type TaskOptions } from './task-request.ts';
 import { guardLeaving, setDraftFailed, trackSave } from './unsaved.ts';
 
 /** Stored with a consent. Change it whenever the meaning of the consent text changes. */
@@ -60,10 +60,14 @@ export interface StartInput {
   readonly accepted: SimulatedCredits | null;
   /** Called with the cost of exactly this task. If it is higher, the task does not start. */
   readonly onQuoted: (estimate: Estimate) => void;
-  /** Answers this stored question again. The draft is not touched. */
-  readonly again?: { readonly questionId: Uuid; readonly prompt: string };
-  /** Called once the task is accepted, with the conversation that was really used. */
-  readonly onAccepted: (conversationId: Uuid) => void;
+  /** Asked instead of the draft, which is then not touched. */
+  readonly prompt?: string;
+  /** Answers this stored question, whose text is `prompt`, again. */
+  readonly questionId?: Uuid;
+  /** The message that a new question follows. Null for the first one of a conversation. */
+  readonly parentId?: Uuid | null;
+  /** Called once the task is accepted, with the conversation and question that were really used. */
+  readonly onAccepted: (conversationId: Uuid, questionId: Uuid | null) => void;
 }
 
 export interface Workspace {
@@ -250,7 +254,9 @@ export const useWorkspace = (
       uiLocale,
       accepted,
       onQuoted,
-      again,
+      prompt: given,
+      questionId: storedId,
+      parentId,
       onAccepted,
     }: StartInput): Promise<void> => {
       if (activeTask.current || resetting.current) return;
@@ -263,9 +269,9 @@ export const useWorkspace = (
       if (!screen.current) return;
       const { state: current, draft: submitted } = screen.current;
       const { epoch } = current;
-      const model = models.find(({ id }) => id === submitted.modelId) ?? models[0];
+      const { model } = chosenModel(models, submitted.modelId);
       if (!model) return;
-      const prompt = again?.prompt ?? submitted.text.trim();
+      const prompt = (given ?? submitted.text).trim();
       if (prompt === '') {
         setNotice({ kind: 'empty_prompt' });
         return;
@@ -287,7 +293,8 @@ export const useWorkspace = (
             options,
             state: current,
             uiLocale,
-            ...(again && { questionId: again.questionId }),
+            ...(storedId !== undefined && { questionId: storedId }),
+            ...(parentId !== undefined && { parentId }),
           },
         });
         if (!isCurrent()) return;
@@ -302,18 +309,29 @@ export const useWorkspace = (
           request,
           estimateId,
           epoch,
-          draftEditId: submitted.editId,
+          // An ID that no draft has, so that the unsent text stays.
+          draftEditId: given === undefined ? submitted.editId : crypto.randomUUID(),
         });
         if (!isCurrent()) return;
         task.runId = job.id;
         // Text typed since the start has another edit ID and stays.
-        if (!again && screen.current.draft.editId === submitted.editId) {
+        if (given === undefined && screen.current.draft.editId === submitted.editId) {
           changeDraft({ ...screen.current.draft, text: '' });
         }
         const conversationId = job.conversationId ?? null;
-        let live: ActiveRun = { ...newRun(model.id), runId: job.id, conversationId };
+        // The service has stored the question and shown the new state before it accepts a start.
+        const known = new Set(current.messages.map(({ id }) => id));
+        const asked = screen.current.state.messages.findLast(
+          (message) =>
+            message.role === 'user' &&
+            message.conversationId === conversationId &&
+            !known.has(message.id) &&
+            textOf(message) === prompt,
+        );
+        const questionId = storedId ?? asked?.id ?? null;
+        let live: ActiveRun = { ...newRun(model.id), runId: job.id, conversationId, questionId };
         setRun(live);
-        if (conversationId) onAccepted(conversationId);
+        if (conversationId) onAccepted(conversationId, questionId);
         // A stop pressed while the run was still being created applies now.
         if (task.stopRequested) cancelTask(task);
 

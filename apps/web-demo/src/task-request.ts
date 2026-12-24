@@ -85,6 +85,20 @@ export const findSample = (prompt: string, taskType: TaskType): DemoSample | und
     (sample) => SAMPLE_TASK[sample] === taskType && samplePrompts(sample).includes(prompt.trim()),
   );
 
+/**
+ * The model for the next task, or the reason why there is none. Only a person who has chosen
+ * nothing gets a default. A choice that is not available stays visible and is never replaced.
+ */
+export const chosenModel = (
+  models: readonly ModelDescriptor[],
+  chosenId: string | null,
+): { readonly model: ModelDescriptor | undefined; readonly isBlocked: boolean } => {
+  const model = models.find(({ id, enabled }) => (chosenId === null ? enabled : id === chosenId));
+  return model?.enabled
+    ? { model, isBlocked: false }
+    : { model: undefined, isBlocked: models.length > 0 };
+};
+
 /** Choices on the screen that are not part of the stored draft. */
 export interface TaskOptions {
   readonly taskType: TaskType;
@@ -105,6 +119,7 @@ export const buildRequest = ({
   state,
   uiLocale,
   questionId,
+  parentId,
   maxCredits = state.simulatedCreditBalance,
 }: {
   readonly mode: RunMode;
@@ -114,6 +129,8 @@ export const buildRequest = ({
   readonly state: LocalState;
   readonly uiLocale: Locale;
   readonly questionId?: Uuid;
+  /** The message that a new question follows. Left out while only the cost is asked for. */
+  readonly parentId?: Uuid | null;
   /** The most that the person has accepted. Without it, everything that is left. */
   readonly maxCredits?: SimulatedCredits;
 }): TaskRequest => {
@@ -125,6 +142,7 @@ export const buildRequest = ({
     ...(projectId && { projectId }),
     ...(conversationId && { conversationId }),
     ...(questionId && { questionId }),
+    ...(conversationId && !questionId && parentId !== undefined && { parentId }),
     modelId: model.id,
     ...(severalModels &&
       additionalModelIds.length > 0 && { additionalModelIds: [...additionalModelIds] }),

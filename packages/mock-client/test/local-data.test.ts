@@ -644,6 +644,47 @@ describe('the place of a new question', () => {
     expect(questionsOf(await stored()).at(-1)?.parentId).toBe(last);
   });
 
+  it('deletes every version with the conversation, and nothing else', async () => {
+    const { openTab, stored } = setup();
+    const { client } = openTab();
+    await runToEnd(client, { prompt: 'Percakapan lain' });
+    const before = await stored();
+    await runToEnd(client);
+    const { conversationId } = (await stored()).messages.at(-1) ?? {};
+    if (!conversationId) throw new Error('No answer');
+    await runToEnd(client, { prompt: 'Versi kedua', conversationId, parentId: null });
+    await runToEnd(client, { prompt: 'Versi ketiga', conversationId, parentId: null });
+    const { epoch, messages } = await stored();
+    expect(messages).toHaveLength(before.messages.length + 6);
+    await client.deleteConversation({ id: conversationId, epoch });
+    expect((await stored()).messages).toEqual(before.messages);
+  });
+
+  it('keeps every branch when a tab with older code asks, answers again or stops', async () => {
+    // Code before contract 2.4.0 never names a parent. It writes the same data otherwise.
+    const { openTab, stored } = setup();
+    const { client } = openTab();
+    await runToEnd(client);
+    const [first, answer] = (await stored()).messages;
+    if (!first || !answer) throw new Error('No answer');
+    const { conversationId } = first;
+    await runToEnd(client, { prompt: 'Kedua', conversationId, parentId: answer.id });
+    await runToEnd(client, { prompt: 'Versi baru', conversationId, parentId: null });
+    const before = (await stored()).messages;
+
+    const older = openTab().client;
+    await runToEnd(older, { prompt: 'Dari tab lama', conversationId });
+    await runToEnd(older, { conversationId, questionId: first.id });
+    const { messages } = await stored();
+    const added = messages.filter(({ id }) => !before.some((message) => message.id === id));
+    expect(messages.filter((message) => !added.includes(message))).toEqual(before);
+    expect(added.map(({ role, parentId }) => [role, parentId])).toEqual([
+      ['assistant', first.id],
+      ['user', before.at(-1)?.id],
+      ['assistant', added[1]?.id],
+    ]);
+  });
+
   it('refuses an unknown message and one of another conversation', async () => {
     const { openTab, stored } = setup();
     const { client } = openTab();
