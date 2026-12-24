@@ -4,7 +4,7 @@
 - **Checked commit:** `74b662211c36d6b4985544e174b41569a1b4dd21` on `phase/p1`. The pull request of this document corrects one test, adds seven tests in two test files, and changes records and this review. It changes no product code.
 - **Approved baseline:** `cf7a8e3f1f29c9e8e0706c00c42a09b0901befa0` (G0 closure)
 - **Founder approval for this phase:** the G0 decision of 2026-12-23, item 8, in [G0-ACCEPTANCE.md](G0-ACCEPTANCE.md)
-- **Gate recommendation:** **CONDITIONAL**. Every criterion that was tested in the web demo passes. The functional test on one Windows 11 computer passed on 2026-12-24, after the decision. It accepts neither the installer nor its distribution. QA-11 is still open.
+- **Gate recommendation:** **CONDITIONAL**. Every criterion that was tested in the web demo passes. The functional test on one Windows 11 computer passed on 2026-12-24, after the decision. It accepts neither the installer nor its distribution. QA-11 is fixed since then (PR 16), and its installer still needs a test on Windows 11.
 - **Founder decision:** conditional pass, 2026-12-24, see [G1-ACCEPTANCE.md](G1-ACCEPTANCE.md). This review approves nothing, and nothing has been distributed.
 
 ## Tasks
@@ -20,6 +20,7 @@
 | P1-03 demo copy and tester tasks | Accepted, private | none | not in this repository |
 | P1-04 Windows app and integrated demo | Accepted | 14 | `74b6622` |
 | P1-05 this check | Accepted, conditional pass | 15 | `bf29618` |
+| P1-06 safe deletion and test timing (QA-11, QA-12), after this check | Accepted | 16 | `d0cb73e` |
 
 Since the baseline, 196 files changed. The pull requests describe the implementation in detail.
 
@@ -108,7 +109,7 @@ The test sometimes failed because it read the stored data while a tab was still 
 - **No wrong message or credit was found in the runs observed.** In 18 runs on a CPU slowed 6 times, the old wait read too early once, and at that moment a tab showed "Simulasi sedang berjalan…". After every tab showed that it had finished, no further write was seen in 18 of 18 runs.
 - **Second fault in the test:** its "stop" steps never pressed the stop button. Tasks were still stopped, because a "start" step presses the same button while a task runs. The "stop" steps now work as well.
 - **Change:** the test waits until every tab shows its start button and has stored every edit, all at the same moment. It then counts the writes that each tab commits in the next half second, and expects none. No other check was changed or removed.
-- **What the stricter check found:** its first version failed in 4 of 60 slowed runs, always after a deletion as the last step. In 12 more runs examined, a late write happened in 6, and it was the deletion itself each time. The demo shows nothing while a deletion waits for storage, which is QA-11 again. No message or credit was wrong. The test now remembers its own deletions until they are stored.
+- **What the stricter check found:** its first version failed in 4 of 60 slowed runs, always after a deletion as the last step. In 12 more runs examined, a late write happened in 6, and it was the deletion itself each time. The demo shows nothing while a deletion waits for storage, which is QA-11 again. No message or credit was wrong. The test then remembered its own deletions until they were stored. Since PR 16, the mark of the page covers them.
 - **Late-write control, now a test of its own:** it shows that a running task, a missing button and a late write are noticed. The late write is undone at once, so a comparison of the stored text could miss it. On a CPU slowed 6 times: 30 of 30 noticed.
 - **Repeated on a CPU slowed 6 times:** old version 55 of 60 passed, this version **60 of 60**. All 5 failures of the old version showed an answer that arrived after the test had read the stored data.
 - **What this does not prove:** the check sees only the half second that it watches. A later write by a tab that shows no task would be missed. The runs are evidence and not a proof.
@@ -119,25 +120,36 @@ The test sometimes failed because it read the stored data while a tab was still 
 | --- | --- |
 | Right after typing | Web: the browser asks first. Server: text kept in 10 of 10. Laptop: 5 of 5. |
 | During a task | The question stays, nothing is charged, there is no partial answer, and "Answer again" works. Laptop: question kept, nothing charged, a new task works. |
-| Right after deleting the demo data | Normal storage: deleted. Slow storage: **the data stays without a warning**, see QA-11. Laptop, normal storage: deleted in 3 of 3. |
+| Right after deleting the demo data | Normal storage: deleted. Slow storage: **the data stays without a warning**, see QA-11. Fixed in PR 16. Laptop, normal storage: deleted in 3 of 3. |
 | With blocked storage | Web: message, and the browser asks first. Server: the window stays open with a warning, a second close ends the app. |
 | With two windows | Server and laptop: both stay in step, and text typed just before both close is kept. |
 | Ended by force | Laptop: at once and 1 second after typing, the data stayed readable and the text was kept, 1 run each. |
 | Windows shuts down | NOT RUN |
 
-## Open findings
+## Findings
 
-| ID | Severity | Finding | Proposed deadline |
+QA-11 and QA-12 describe the checked commit. Both were fixed in PR 16, and Rayyan closed them on 2026-12-24.
+
+**Independent check of QA-11 by P1-05**, at `ab20436`, with the builds before and after the fix, in both languages. The browser was closed completely and started again:
+
+- **Slow storage:** before, no question appeared and the data came back. Now the browser asks. If the person stays, the deletion finishes and the data is gone on the next start.
+- **Failing storage:** the message appears, the data stays visible, and a second try deletes.
+- **Leaving in spite of the question:** the data can still be there. This limit stays.
+- **Windows app:** GitHub's test of the installed app passed in both languages, 14 of 14 steps on Windows Server. On Windows 11: NOT RUN.
+
+ChatGPT's verdict on PR 16 is "pending evidence", with no problem found in the code. It still asks for a Windows 11 test of the new installer, including the deletion, before anyone receives the demo.
+
+| ID | Severity | Finding | Status or proposed deadline |
 | --- | --- | --- | --- |
-| QA-11, new | Low | Deleting the demo data is not marked as unsaved. If storage is slow and the page is closed right after confirming, the deletion is lost without a question, and the data stays. This concerns privacy. Checked here in both languages: normal storage deletes, even if closed at once. Slow storage keeps the data and shows nothing. Failing storage keeps the data and shows the storage message. The close question never appears. | **Blocks any distribution** until it is fixed and checked in both languages, with slow and failing storage |
-| QA-12, new | Low | Test only. `workspace.spec.ts:163` presses Enter before the first cost is on the screen. The demo then asks for a second press, as designed, and the test times out on a slow computer. It passed in the last runs, which does not show that it is fixed. | Next change of that file |
+| QA-11, new | Low | Deleting the demo data is not marked as unsaved. If storage is slow and the page is closed right after confirming, the deletion is lost without a question, and the data stays. This concerns privacy. Checked here in both languages: normal storage deletes, even if closed at once. Slow storage keeps the data and shows nothing. Failing storage keeps the data and shows the storage message. The close question never appears. | Closed. It blocked any distribution. |
+| QA-12, new | Low | Test only. `workspace.spec.ts:163` presses Enter before the first cost is on the screen. The demo then asks for a second press, as designed, and the test times out on a slow computer. It passed in the last runs, which does not show that it is fixed. | Closed |
 | QA-04, QA-05 | Low | Gaps in two development guards | Before P2-01 |
 | QA-06 | Low | One browser feature is not covered by the page policy | Before any hosting |
 | P1-R3-A | Low | An old version in a frozen tab can hold up a data upgrade | Before the next database version |
 
 No Critical, High or Medium finding is open.
 
-For QA-12, these places also start a task right after opening a page without waiting for the cost. They passed here, but the same correction fits them:
+For QA-12, these places also started a task right after opening a page without waiting for the cost. PR 16 corrected those that start a task:
 
 - the helpers `runTask` in `apps/web-demo/e2e/fixtures.ts`, `start` in `journeys.spec.ts`, `fillWithLongTexts` in `layout-checks.ts` and `startTask` in `tests/e2e/support.ts`
 - `demo.spec.ts:21`, `journeys.spec.ts:200`, `language.spec.ts:51`, `layout.spec.ts:39`, and `workspace.spec.ts:223`, `293` and `329`
@@ -146,7 +158,7 @@ For QA-12, these places also start a task right after opening a page without wai
 
 | Limit | Effect |
 | --- | --- |
-| Deleting the demo data while storage is slow (QA-11) | If the demo is closed right after confirming a deletion while storage is slow, the data can still be there on the next start. |
+| Leaving while a deletion is not stored yet | The browser asks, and the Windows app waits and warns. If the person leaves anyway, the data can still be there on the next start. |
 | The installer is not signed | Windows warned on the laptop when the file had the internet mark, and it may refuse elsewhere. Nobody is asked to turn protection off. The web demo is the alternative. |
 | A missing WebView2 is downloaded from Microsoft, NOT RUN | On a computer without it, installing needs internet and may behave differently. |
 | WebView2 may contact Microsoft on its own | The demo sends nothing, but the Windows component can have its own traffic. It was not recorded. |
@@ -169,11 +181,11 @@ For QA-12, these places also start a task right after opening a page without wai
 - **Cost:** Rp0. No provider was called and no paid service used. GitHub's machines are free for a public repository. Claude plan usage is not measured here.
 - **Decision records:** ADR-009, ADR-010 and ADR-011 are accepted.
 - **Private evidence:** complete output, all single screenshots and the downloaded files are in the project's private folder.
-- **Independent review:** ChatGPT reviewed each Phase 1 pull request. On each of the first two versions of this packet (`f41c68a` and `58b4357`) it gave two verdicts, "pending evidence" and "conditional pass". On the final version it did the same and asked for no further change. The evidence it still missed was the Windows 11 test, which is now done, and the fix of QA-11.
+- **Independent review:** ChatGPT reviewed each Phase 1 pull request. On each of the first two versions of this packet (`f41c68a` and `58b4357`) it gave two verdicts, "pending evidence" and "conditional pass". On the final version it did the same and asked for no further change. The evidence it still missed was the Windows 11 test, which is done for that build, and the fix of QA-11, which is merged.
 
 ## Recommended next steps
 
-1. Finish P1-06, the fix of QA-11 and QA-12, with the independent check of QA-11. Nobody receives the demo before that.
+1. With Rayyan's separate approval, test the installer built from `d0cb73e` on Windows 11, including the deletion. Nobody receives the demo before that.
 2. Rayyan decides separately whether anyone may receive the demo.
 3. If Rayyan approves Phase 2: first QA-04, QA-05, the new error codes (contract 2.2.0) and P1-R3-A, then P2-01. At most two implementation threads.
 

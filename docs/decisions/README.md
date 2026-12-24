@@ -20,7 +20,7 @@ Rayyan accepted ADR-001 to ADR-008 at gate G0 on 2026-12-23, including their doc
 
 ## Fixed defects
 
-P0-03 QA found all five defects. P1-R3 verified the fixes of QA-01 and QA-02 independently on the integrated code, and Rayyan closed both on 2026-12-23. P1-05 did the same for QA-07 to QA-09, and Rayyan closed them on 2026-12-24. The [remediation plan](../../planning/P1-REMEDIATION-PLAN.md) has the acceptance criteria.
+P0-03 QA found the first five defects, and P1-05 found QA-11 and QA-12. P1-R3 verified the fixes of QA-01 and QA-02 independently on the integrated code, and Rayyan closed both on 2026-12-23. P1-05 did the same for QA-07 to QA-09, and Rayyan closed them on 2026-12-24. P1-05 also verified the fix of QA-11. QA-12 concerned tests only and was checked by GitHub's runs. Rayyan closed both on 2026-12-24. The [remediation plan](../../planning/P1-REMEDIATION-PLAN.md) has the acceptance criteria.
 
 | Defect | Fixed in | Tests |
 | --- | --- | --- |
@@ -29,3 +29,5 @@ P0-03 QA found all five defects. P1-R3 verified the fixes of QA-01 and QA-02 ind
 | QA-07: a stopped answer is saved without a mark | PR 13 | `apps/web-demo/e2e/workspace.spec.ts`, `tests/e2e/verification.spec.ts` |
 | QA-08: the message is unclear when the browser blocks storage | PR 13 | `apps/web-demo/e2e/workspace.spec.ts` |
 | QA-09: the mock service accepts an output limit above the limit of the model | PR 12 | `packages/mock-client/test/journeys.test.ts`, `tests/integration/mock-service.test.ts` |
+| QA-11: closing the demo while storage is slow can lose a confirmed deletion of the demo data without a warning | PR 16 | `apps/web-demo/e2e/unsaved.spec.ts`, `apps/desktop/e2e/installed-app.spec.ts` |
+| QA-12: tests start a task before its cost is shown and can time out on a slow computer | PR 16 | `expectCost` in `apps/web-demo/e2e/fixtures.ts` |
