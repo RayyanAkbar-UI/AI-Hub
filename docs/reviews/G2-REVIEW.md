@@ -1,7 +1,7 @@
 # Phase review: G2
 
 - **Phase:** P2, model layer, local server, simulated credits and the page for the server. Checked on 2026-12-24 and 2026-12-25 (WIB) by P2-04, a thread that wrote none of the Phase 2 product code.
-- **Checked commits:** first `dc416a9850be44d2369d0f650262c321474ed9e0`, then `b6b431a90b96af53b836891d6f1e74ee03453301`, which adds only the fixes of the findings below (PR 28). The pull request of this document adds tests, records and this review. It changes no product code.
+- **Checked commits:** first `dc416a9850be44d2369d0f650262c321474ed9e0`, then `b6b431a90b96af53b836891d6f1e74ee03453301`, which adds only the fixes of the findings below (PR 28). The pull request of this document adds tests, records and this review, and gives one existing test more time. It changes no product code.
 - **Approved baseline:** `e083119e2056f0937445bd5f3388a179973e8fe3` (Phase 1)
 - **Founder approval for this phase:** given on 2026-12-24 in the project chat, for simulated mode on one computer only
 - **Gate recommendation:** **CONDITIONAL**. Every criterion that could be tested here passes at the final commit. Excluded are the environments in the last row of the criteria, a real Ollama, and any use beyond simulated mode on one computer.
@@ -50,7 +50,7 @@ Clean clone, Linux, Node 26.15.1, pnpm 12.30.1, PostgreSQL 16.
 | --- | --- | --- |
 | `pnpm lint`, `typecheck`, `check:config`, `build`, `build:server`, `check:licenses`, `scan:secrets` | exit 0 | exit 0 |
 | `pnpm check:env` without the two AWS names | not run in this form | exit 0 |
-| `pnpm test` | 1,972 passed in 45 files | 1,993 of 1,994 passed in the complete run. The last one, QA-G2-03, passed when repeated. |
+| `pnpm test` | 1,972 passed in 45 files | 1,993 of 1,994 passed in the complete run. The last one, QA-G2-03, passed when repeated, and with its new limit 3 of 3 times on a busy computer. |
 | `pnpm audit --audit-level high` | exit 0 | exit 0 |
 | `pnpm test:e2e` | 240 of 240 passed | 264 of 264 passed |
 | GitHub, CI and Windows app | passed, 14 of 14 steps with the installed app on Windows Server | passed ([CI](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/51654386421), [Windows app](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/51654386515)) |
@@ -66,7 +66,7 @@ Clean clone, Linux, Node 26.15.1, pnpm 12.30.1, PostgreSQL 16.
 | QA-C3-04 | Low | Language, theme or introduction setting could stay in the browser after an account was deleted, if the stored state could not be read or another tab reset it. The page said "deleted". | Fixed in PR 28, verified here |
 | QA-G2-01, new | Medium | Another tab of the same account that was in use during the deletion created its database again. The page said "deleted". The database was empty or held only a draft typed at that moment. No older conversation was seen in it. | Fixed in PR 28, verified here |
 | QA-G2-02, new | Low | A control that has the focus in the first moment after loading can lose it, and one key press goes nowhere. Demo: the language switch moved, fixed in PR 28. Page for the server: the top bar is built twice within 0.1 seconds. | Demo fixed. The page stays as a limit. |
-| QA-G2-03, new | Low, test only | "is either decided or stopped if both come at the same time" in `apps/api/test/engine.test.ts` does ten rounds within a limit of 5 seconds. Here they took about 4 seconds on a quiet computer and 7 on a busy one, so the test timed out in the final run. With a longer limit it passed 3 of 3 times on a busy computer. GitHub needed 2.5 seconds. | Open. Its owner should give it more time. |
+| QA-G2-03, new | Low, test only | "is either decided or stopped if both come at the same time" in `apps/api/test/engine.test.ts` does ten rounds within a limit of 5 seconds. Here they took about 4 seconds on a quiet computer and 7 on a busy one, so the test timed out in the final run. With a longer limit it passed 3 of 3 times on a busy computer. GitHub needed 2.5 seconds. | Fixed in this pull request: a limit of 30 seconds for this one test. The rounds and checks are unchanged. The planning thread allowed this exception to the paths of the check. |
 
 **How the fixes were checked:** six new browser tests failed before the fix and pass after it, in both languages: unreadable state, a reset in another tab, and another tab in use. In repeated runs with a tab in use, 23 of 26 left a database behind before the fix without any added delay, and 0 of 23 after it, with and without one. A tab that is stopped as by a debugger leads to the message that not everything is deleted, never to "deleted", and the next visit deletes the rest.
 
