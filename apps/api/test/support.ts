@@ -385,7 +385,9 @@ export const createTestServer = async (
       log: createLog((line) => log.push(line)),
       executor: options.engine ?? executor,
       pageDirectory: options.pageDirectory,
-      graceMs: 200,
+      // Begins at the stop and covers the database steps before the executor begins, too. On a busy
+      // machine, 200 ms was too short, and the credits of a stopped run stayed held.
+      graceMs: 1_500,
       ...(options.estimateSeconds !== undefined && { estimateSeconds: options.estimateSeconds }),
     });
   try {
