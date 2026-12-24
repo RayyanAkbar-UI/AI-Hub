@@ -1,27 +1,48 @@
-import { DEFAULT_LOCALE, type LocalState, type Uuid } from '@ai-hub/contracts';
-import { createLocaleStore, createPreferenceStore, LOCALE_STORAGE_KEY } from '@ai-hub/i18n';
+import { DEFAULT_LOCALE, LocaleSchema, type LocalState, type Uuid } from '@ai-hub/contracts';
+import { createPreferenceStore, LOCALE_STORAGE_KEY } from '@ai-hub/i18n';
 import { DEFAULT_THEME, parseTheme, THEME_STORAGE_KEY } from '@ai-hub/ui';
 import { INTRO_STORAGE_KEY, parseIntro, type PreferenceStores } from './preferences.tsx';
 
 /** The settings that `createBrowserData` deletes with the data of an account. */
 export const SETTINGS = [LOCALE_STORAGE_KEY, THEME_STORAGE_KEY, INTRO_STORAGE_KEY] as const;
 
+interface Owner {
+  readonly epoch: Uuid;
+  /** False once the account has left the screen. Then a choice is not stored any more. */
+  readonly isOpen: () => boolean;
+}
+
+/** The name of the account comes first, so that a deletion finds all of them. */
+const keyOf = (setting: string, owner?: Owner): string =>
+  owner ? `${setting}.${owner.epoch}` : setting;
+
 /** New ones for every account, because a store deletes the choices of the epoch before. */
-const createStores = (): PreferenceStores => ({
-  locale: createLocaleStore(() => localStorage),
-  theme: createPreferenceStore({
-    storage: () => localStorage,
-    key: THEME_STORAGE_KEY,
-    parse: parseTheme,
-    fallback: DEFAULT_THEME,
-  }),
-  intro: createPreferenceStore({
-    storage: () => localStorage,
-    key: INTRO_STORAGE_KEY,
-    parse: parseIntro,
-    fallback: 'pending',
-  }),
-});
+const createStores = (owner?: Owner): PreferenceStores => {
+  const storage = (): Storage => {
+    if (owner?.isOpen() === false) throw new Error('This account is closed');
+    return localStorage;
+  };
+  return {
+    locale: createPreferenceStore({
+      storage,
+      key: keyOf(LOCALE_STORAGE_KEY, owner),
+      parse: (value) => LocaleSchema.safeParse(value).data,
+      fallback: DEFAULT_LOCALE,
+    }),
+    theme: createPreferenceStore({
+      storage,
+      key: keyOf(THEME_STORAGE_KEY, owner),
+      parse: parseTheme,
+      fallback: DEFAULT_THEME,
+    }),
+    intro: createPreferenceStore({
+      storage,
+      key: keyOf(INTRO_STORAGE_KEY, owner),
+      parse: parseIntro,
+      fallback: 'pending',
+    }),
+  };
+};
 
 const isStored = (key: string, epoch: Uuid): boolean => {
   try {
@@ -47,10 +68,19 @@ export const createGateStores = () => {
 
   return {
     stores,
-    /** For an account that signs in here. Its own earlier choice counts, unless there is a new one. */
-    openAccount: (state: LocalState): PreferenceStores => {
-      const own = createStores();
-      const isNew = !isStored(LOCALE_STORAGE_KEY, state.epoch);
+    /**
+     * For an account that signs in here. Its own earlier choice counts, unless there is a new
+     * one. Without a state, the language of the entrance stays until the workspace has one.
+     */
+    openAccount: (owner: Owner, state: LocalState | undefined): PreferenceStores => {
+      const own = createStores(owner);
+      if (!state) {
+        // Before an epoch is adopted, a choice is not stored.
+        own.locale.set(stores.locale.get());
+        own.theme.set(stores.theme.get());
+        return own;
+      }
+      const isNew = !isStored(keyOf(LOCALE_STORAGE_KEY, owner), state.epoch);
       own.locale.adopt(state);
       own.theme.adopt(state);
       own.intro.adopt(state);

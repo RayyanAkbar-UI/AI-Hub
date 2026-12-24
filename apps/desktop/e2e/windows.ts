@@ -202,18 +202,44 @@ const FOCUS = `
       }'`;
 
 /**
- * Types keys into the app's window, as the keyboard would. Returns where the keyboard focus was
- * directly before and some time after that, with the time of each look.
+ * Holds Ctrl and one more key, as a person does. `SendKeys` releases both almost at once, and on a
+ * slow machine the page then got the second key without Ctrl. Always releases both.
  */
-export const pressKeys = (keys: string): string =>
+const HOLD = `
+    Add-Type -Namespace AiHub -Name Keys -MemberDefinition '
+      [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
+      [DllImport("user32.dll")] static extern uint MapVirtualKey(uint key, uint kind);
+      static void Send(byte key, uint flags) {
+        keybd_event(key, (byte)MapVirtualKey(key, 0), flags, System.UIntPtr.Zero);
+      }
+      public static void HoldWithCtrl(byte key, int milliseconds) {
+        try {
+          Send(0x11, 0);
+          Send(key, 0);
+          System.Threading.Thread.Sleep(milliseconds);
+        } finally {
+          Send(key, 2);
+          Send(0x11, 2);
+        }
+      }'`;
+/** The codes of Windows for the plus of the number pad and for 0. */
+const KEY_CODES = { '+': 0x6b, '0': 0x30 } as const;
+export type ZoomKey = keyof typeof KEY_CODES;
+const HOLD_MS = 100;
+
+/**
+ * Presses Ctrl and this key in the app's window. Returns where the keyboard focus was directly
+ * before and some time after that, with the time of each look.
+ */
+export const pressWithCtrl = (key: ZoomKey): string =>
   powershell(`
-    Add-Type -AssemblyName System.Windows.Forms
     ${FOCUS}
+    ${HOLD}
     $app = Get-Process ai-hub-demo | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
     if (-not (New-Object -ComObject WScript.Shell).AppActivate($app.Id)) { throw 'No window' }
     Start-Sleep -Milliseconds 400
     $before = [AiHub.Focus]::Describe()
-    [System.Windows.Forms.SendKeys]::SendWait('${keys}')
+    [AiHub.Keys]::HoldWithCtrl(${KEY_CODES[key]}, ${HOLD_MS})
     Start-Sleep -Milliseconds 400
     "before: $before; after: $([AiHub.Focus]::Describe())"`);
 

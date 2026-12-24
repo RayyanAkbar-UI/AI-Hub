@@ -33,6 +33,9 @@ export const App = ({
   const extraPages = extension?.pages ?? NO_PAGES;
   const { state, draft, samples, run, notice, clearNotice, download, reset } = workspace;
   const [railOpen, setRailOpen] = useState(false);
+  /** Until the first state or the message that there is none. */
+  const [isLoading, setIsLoading] = useState(true);
+  if (isLoading && (state || isErrorNotice(notice))) setIsLoading(false);
   /** The last question of the branch on the screen, for each conversation shown so far. */
   const [branches, setBranches] = useState<Readonly<Record<Uuid, Uuid>>>({});
   const showBranch = useCallback(
@@ -146,7 +149,8 @@ export const App = ({
       </a>
       <Header
         credits={state?.simulatedCreditBalance ?? null}
-        showLanguage={!(state && route.view === 'chat' && intro === 'pending')}
+        // The introduction has its own. While loading, one here would vanish under the focus.
+        showLanguage={!((state || isLoading) && route.view === 'chat' && intro === 'pending')}
         railOpen={railOpen}
         onToggleRail={() => setRailOpen(!railOpen)}
       />

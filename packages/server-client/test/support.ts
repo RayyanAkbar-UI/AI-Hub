@@ -76,6 +76,7 @@ export const createProfile = (server: TestServer) => {
   /** Accounts whose data this browser fails to delete. */
   const stuckStores = new Set<Uuid>();
   const tabs: Tab[] = [];
+  let onDelete: ((epoch: Uuid) => void) | undefined;
   let requested: { readonly path: RegExp; readonly call: () => void } | undefined;
   let answered: typeof requested;
 
@@ -129,19 +130,26 @@ export const createProfile = (server: TestServer) => {
     return events === undefined ? response : cut(response, events);
   }) as typeof fetch;
 
-  const openStore = (epoch: Uuid) => {
+  const openStore = async (epoch: Uuid, onMissing: () => void) => {
     const saved = stores.get(epoch) ?? createMemoryStateStore();
     stores.set(epoch, saved);
+    const requireData = (): void => {
+      if (stores.get(epoch) === saved) return;
+      onMissing();
+      throw new Error('The data is gone');
+    };
     const fails = (kind: 'read' | 'update'): void => {
       if (brokenStores.has(kind)) throw new Error('The disk is full');
     };
     const store: StateStore = {
       read: async () => {
         fails('read');
+        requireData();
         return saved.read();
       },
       update: async (change) => {
         fails('update');
+        requireData();
         await saved.update(change);
       },
     };
@@ -152,7 +160,8 @@ export const createProfile = (server: TestServer) => {
     if (brokenStorage.has(kind)) throw new Error('The storage is blocked');
   };
 
-  const openTab = async (): Promise<Tab> => {
+  /** `isDeaf`: it hears nothing of the other tabs, as if they were frozen. */
+  const openTab = async ({ isDeaf = false } = {}): Promise<Tab> => {
     const session = createServerSession({
       fetch: fakeFetch,
       locks: {
@@ -160,11 +169,15 @@ export const createProfile = (server: TestServer) => {
           navigator.locks.request(prefix + name, ...rest),
       },
       openStore,
+      leaveLimitMs: 500,
       deleteStore: async (epoch) => {
+        onDelete?.(epoch);
         if (stuckStores.has(epoch)) throw new Error('The disk is full');
         stores.delete(epoch);
       },
-      tabs: signalFor('session'),
+      tabs: isDeaf
+        ? { post: () => undefined, subscribe: () => () => undefined }
+        : signalFor('session'),
       storage: {
         getItem: (key) => {
           refuse('read');
@@ -233,6 +246,10 @@ export const createProfile = (server: TestServer) => {
     /** Calls back between an answer of the server and the page. */
     onAnswer: (path: RegExp, call: () => void): void => {
       answered = { path, call };
+    },
+    /** Calls back every time the browser is about to delete the data of an account. */
+    onDeleteStore: (call: (epoch: Uuid) => void): void => {
+      onDelete = call;
     },
     /** The next event streams end after this many events each. */
     cutStreams: (...events: number[]): void => {
