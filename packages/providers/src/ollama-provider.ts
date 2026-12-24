@@ -168,7 +168,7 @@ export const createOllamaProvider = (options: OllamaProviderOptions = {}): Model
         const known = STATUS_CODES[status];
         if (known) throw fail(...known);
         if (status < 400) throw invalid('a redirect or another unexpected status');
-        throw fail('PROVIDER_FAILED', `Ollama answered with status ${status}`, status >= 500);
+        throw fail('PROVIDER_FAILED', `Ollama answered with status ${status}`, true);
       }
       const pieces = response[Symbol.asyncIterator]() as AsyncIterator<Buffer>;
       let size = 0;
@@ -390,7 +390,7 @@ export const createOllamaProvider = (options: OllamaProviderOptions = {}): Model
         if (!hasText) throw invalid('an answer without text');
         if (line.done_reason === 'length') {
           // No event can say yet that an answer was cut off. Until then it must not look complete.
-          throw fail('PROVIDER_FAILED', 'The answer reached the output limit', false);
+          throw fail('PROVIDER_FAILED', 'The answer reached the output limit', true);
         }
         const { prompt_eval_count: input = null, eval_count: output = null } = line;
         if (![input, output].every((count) => count === null || isCount(count))) {

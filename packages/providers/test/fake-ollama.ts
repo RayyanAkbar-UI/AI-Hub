@@ -20,6 +20,7 @@ export type FakeBehavior =
   | 'rate_limited'
   | 'overloaded'
   | 'quota'
+  | 'bad_request'
   | 'broken'
   /** The connection ends without a word after the first text. */
   | 'broken_later'
@@ -110,6 +111,10 @@ export const startFakeOllama = async (): Promise<FakeOllama> => {
     }
     if (behavior === 'quota') {
       refuse(402);
+      return;
+    }
+    if (behavior === 'bad_request') {
+      refuse(400);
       return;
     }
     if (behavior === 'broken') {
