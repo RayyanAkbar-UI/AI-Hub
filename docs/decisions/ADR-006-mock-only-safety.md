@@ -30,6 +30,7 @@ QA-05: `pnpm check:env` missed names such as `AZURE_OPENAI_KEY` and `AWS_SECRET_
 
 ## Limits
 
+- The Node guard protects against mistakes in our own tests, not against code in the same process that sets out to avoid it.
 - The Node guard does not cover child processes, native modules, or code that itself speaks to a proxy on this computer.
 - The rules for Windows pipes are tested as text on Linux. No test has tried to reach another Windows computer.
 - The browser guard is not a sandbox. It backs up the Content-Security-Policy.
