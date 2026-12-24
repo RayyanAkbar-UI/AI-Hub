@@ -28,7 +28,7 @@ const MODEL_B = 'mock-model-b';
  * What a call does after its first text. The prompt says which call: `hang@mock-model-b` or
  * `fail@critique`, and without a name every one. Other words of the prompt are planted.
  */
-type Trouble = 'hang' | 'endless' | 'invalid' | 'throws' | 'fail' | 'no-usage';
+type Trouble = 'hang' | 'endless' | 'invalid' | 'throws' | 'fail' | 'no-usage' | 'mixed';
 
 interface Cleanup {
   readonly model: string;
@@ -44,8 +44,11 @@ const createWatched = () => {
     ...mock,
     stream: async function* (request, signal, call): AsyncGenerator<RunEvent> {
       const [script = '', ...planted] = request.prompt.split(' ');
-      const [trouble, where] = script.split('@') as [Trouble, string | undefined];
-      const isHere = !where || where === request.modelId || where === call?.stage;
+      const [name, where] = script.split('@') as [Trouble, string | undefined];
+      const isNamed = !where || where === request.modelId || where === call?.stage;
+      // `mixed@model` breaks both answers: that one has no usage, and the other one fails.
+      const trouble = name !== 'mixed' ? name : isNamed ? 'no-usage' : 'fail';
+      const isHere = isNamed || name === 'mixed';
       const stopped = new Promise((resolve) => {
         if (signal.aborted) resolve(undefined);
         signal.addEventListener('abort', resolve, { once: true });
@@ -261,9 +264,11 @@ describe.skipIf(!canRunPostgres)('the engine in the server', () => {
 
     it.each([
       ['no usage', task('no-usage'), 'UNKNOWN_USAGE', 5],
-      ['an invalid event', task('invalid'), 'PROVIDER_INVALID_RESPONSE', 5],
+      ['an invalid event', task('invalid'), 'UNKNOWN_USAGE', 5],
       ['no usage of one of two', compare(`no-usage@${MODEL_B}`), 'UNKNOWN_USAGE', 10],
       ['an invalid event of one of two', compare(`invalid@${MODEL_A}`), 'UNKNOWN_USAGE', 10],
+      ['a failure and then no usage', compare(`mixed@${MODEL_B}`), 'UNKNOWN_USAGE', 10],
+      ['no usage and then a failure', compare(`mixed@${MODEL_A}`), 'UNKNOWN_USAGE', 10],
       ['no usage of the critique', council('no-usage@critique'), 'UNKNOWN_USAGE', 15],
     ] as const)('and keeps the reservation after %s', async (_name, request, code, held) => {
       const run = await play(request);
@@ -494,6 +499,74 @@ describe.skipIf(!canRunPostgres)('the engine in the server', () => {
           expect(events.map(({ seq }) => seq)).toEqual(events.map((_, index) => index + 1));
         }),
       );
+    });
+
+    describe('that is decided while the server ends the run', () => {
+      const LOCKED = { timeout: 5_000 };
+      const TIMEOUT = 'PROVIDER_TIMEOUT';
+      const expectNoAction = async (person: Person, id: Uuid, outcomes: string[], code: string) => {
+        const events = await person.events(id);
+        expect(outcomesOf(events)).toEqual(outcomes);
+        expect(stagesOf(events)).not.toContain('submitting_form');
+        expect(events.at(-1)).toMatchObject({ kind: 'run.failed', payload: { error: { code } } });
+        expect(events.map(({ seq }) => seq)).toEqual(events.map((_, index) => index + 1));
+        expect(await balance(person)).toMatchObject({ reserved: 0, settled: 0 });
+      };
+
+      it.each(['approve', 'deny'] as const)(
+        'does not happen if "%s" is stored after the total time was over',
+        async (decision) => {
+          const { person, id, decide } = await waiting('ok short');
+          const held = await server.holdRun(id);
+          try {
+            const deciding = decide(decision);
+            await expect.poll(held.countWaiting, LOCKED).toBe(1);
+            // The run was aborted, and storing its end now waits behind the decision.
+            await expect.poll(held.countWaiting, LOCKED).toBe(2);
+            await held.release();
+            expect((await deciding).status).toBe(200);
+          } finally {
+            await held.release();
+          }
+          const outcome = decision === 'approve' ? 'approved' : 'denied';
+          await expectNoAction(person, id, [outcome], TIMEOUT);
+          // What was confirmed stays known.
+          expect((await decide(decision)).status).toBe(200);
+        },
+      );
+
+      it('is refused at once after the total time was over', async () => {
+        const { person, id, decide } = await waiting('ok short');
+        const held = await server.holdRun(id);
+        try {
+          await expect.poll(held.countWaiting, LOCKED).toBe(1);
+          // Does not wait for the lock, which is still held.
+          expect(await refusalOf(await decide('approve'))).toEqual(REFUSED);
+          expect(await held.countWaiting()).toBe(1);
+        } finally {
+          await held.release();
+        }
+        await expectNoAction(person, id, [], TIMEOUT);
+      });
+
+      it('does not happen if it is stored during a shutdown', async () => {
+        const { person, id, decide } = await waiting();
+        const held = await server.holdRun(id);
+        let restarted: Promise<void> | undefined;
+        try {
+          // The server may close the connection before it can answer.
+          const deciding = decide('approve').catch(() => undefined);
+          await expect.poll(held.countWaiting, LOCKED).toBe(1);
+          restarted = server.restart();
+          await expect.poll(held.countWaiting, LOCKED).toBe(2);
+          await held.release();
+          await deciding;
+        } finally {
+          await held.release();
+          await restarted;
+        }
+        await expectNoAction(person, id, ['approved'], 'SERVER_FAILED');
+      });
     });
 
     it('stops at its time if a stop was stored but its answer was lost', async () => {

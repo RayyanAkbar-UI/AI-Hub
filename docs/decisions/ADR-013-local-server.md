@@ -62,6 +62,7 @@ Row security compares each row with the signed-in person, whom the server sets f
 - Grant, reserve, release and settle each have a unique key. The same key with other content is refused.
 - Every change of a balance locks the period, then the person, then compares and writes. A reservation is committed before any work starts.
 - The charge of a run is the sum of the answers that were delivered, also if the run was stopped or failed later. A simulated call that did not complete costs nothing. If a call ends without its usage or sends something invalid, the usage of the whole run is unknown.
+- A failed run whose credits stay reserved always ends with `UNKNOWN_USAGE`, also after a timeout, a crash or an invalid event, so that the error and the balance tell the same. The log keeps the original code. A run that a person stopped stays cancelled, even if its credits stay reserved.
 - If the usage is unknown, the reservation stays. After a crash, a run that never started is released, and a run that may have started keeps its reservation until an administrator settles it.
 - After a fault of the server, the client sends the same request again. It gets the run that was stored, also if the estimate has expired by then, and the work of a run begins only once.
 - A charge above the reservation is not booked. The reservation stays and new runs are paused, as `docs/06` asks.

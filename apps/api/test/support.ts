@@ -245,6 +245,12 @@ export interface Person extends Browser {
   readonly password: string;
 }
 
+export interface HeldRun {
+  /** How many transactions wait for a lock. */
+  readonly countWaiting: () => Promise<number>;
+  readonly release: () => Promise<void>;
+}
+
 export interface TestServer {
   readonly cluster: Cluster;
   readonly env: Readonly<Record<string, string>>;
@@ -267,6 +273,8 @@ export interface TestServer {
    */
   /** Breaks the next transaction of the app role that sends `marker`, at its commit. */
   readonly breakNextCommit: (marker: string, moment: CommitFault) => void;
+  /** Locks the row of a run, so that everything that wants to change it has to wait in turn. */
+  readonly holdRun: (runId: Uuid) => Promise<HeldRun>;
   readonly crashDuring: (work: () => Promise<void>, executor?: 'stuck-engine') => Promise<void>;
   readonly stop: () => Promise<void>;
 }
@@ -440,6 +448,29 @@ export const createTestServer = async (
         server = await start();
       },
       breakNextCommit: route.arm,
+      holdRun: async (runId) => {
+        const holder = createPool({ url: cluster.ownerUrl, maxConnections: 1 });
+        const client = await holder.connect();
+        // A test that fails can keep the lock until the database ends the connection.
+        client.on('error', () => undefined);
+        await client.query('BEGIN');
+        await client.query('SELECT FROM runs WHERE id = $1 FOR UPDATE', [runId]);
+        let released: Promise<void> | undefined;
+        return {
+          countWaiting: async () => {
+            const { rows } = await owner.query<{ count: number }>(
+              "SELECT count(*)::int AS count FROM pg_stat_activity WHERE wait_event_type = 'Lock'",
+            );
+            return rows[0]?.count ?? 0;
+          },
+          release: () =>
+            (released ??= (async () => {
+              await client.query('ROLLBACK');
+              client.release();
+              await holder.end();
+            })()),
+        };
+      },
       crashDuring: async (work, separateExecutor) => {
         await server.stop();
         const child = spawn(process.execPath, [join(import.meta.dirname, 'separate-server.ts')], {
