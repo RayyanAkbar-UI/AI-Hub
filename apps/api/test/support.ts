@@ -1,5 +1,7 @@
 import {
   simulatedCredits,
+  type Account,
+  type CreatedInvite,
   type Job,
   type RunEvent,
   type TaskRequest,
@@ -13,7 +15,6 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { connect, createServer, type AddressInfo, type Socket } from 'node:net';
 import { join } from 'node:path';
-import type { Account, CreatedInvite } from '../src/contract.ts';
 import type { ExecutionResult, RunExecutor } from '../src/executor.ts';
 import { createLog } from '../src/log.ts';
 import { startServer, type RunningServer } from '../src/server.ts';

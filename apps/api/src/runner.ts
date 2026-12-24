@@ -3,6 +3,7 @@ import {
   isTerminalJobStatus,
   RunEventSchema,
   UsageSchema,
+  type ErrorCode,
   type Job,
   type RunEvent,
   type TaskRequest,
@@ -23,7 +24,7 @@ import {
   type StoredRun,
 } from '@ai-hub/storage';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { errorData, toContractCode } from './errors.ts';
+import { errorData } from './errors.ts';
 import type { ExecutionResult, ExecutionUsage, RunExecutor } from './executor.ts';
 import { describeError, type Log } from './log.ts';
 
@@ -128,13 +129,10 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
     const usage = readUsage(result.usage);
     /** The database gives the last events their number, after whatever was stored before. */
     const last = (body: NewEvent): RunEvent => numbered(runId, 1, body);
-    const failed = (
-      code: Parameters<typeof toContractCode>[0],
-      booked: UsageOutcome,
-    ): RunResult => ({
+    const failed = (code: ErrorCode, booked: UsageOutcome): RunResult => ({
       status: 'failed',
       usage: booked,
-      errorCode: toContractCode(code),
+      errorCode: code,
       events: [
         last({
           kind: 'run.failed',

@@ -1,6 +1,8 @@
 import {
+  CreditStatementSchema,
   ErrorSchema,
   JobSchema,
+  type AccountExport,
   type ErrorCode,
   type Estimate,
   type Job,
@@ -8,8 +10,6 @@ import {
 } from '@ai-hub/contracts';
 import { canRunPostgres } from '@ai-hub/storage/test-cluster';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CreditStatementSchema, type AccountExport } from '../src/contract.ts';
-import { toContractCode } from '../src/errors.ts';
 import {
   createTestServer,
   redeemBody,
@@ -59,7 +59,7 @@ describe.skipIf(!canRunPostgres)('restart, limits and logs', () => {
   });
 
   describe('after a lost connection, the same request again', () => {
-    const FAILED = [500, toContractCode('SERVER_FAILED')];
+    const FAILED = [500, 'SERVER_FAILED'];
     const prepare = async () => {
       const person = await server.addPerson(100);
       const { epoch } = person.account;

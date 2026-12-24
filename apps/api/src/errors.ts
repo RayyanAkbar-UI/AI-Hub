@@ -1,18 +1,6 @@
 import { AiHubError, type AiHubErrorData, type ErrorCode, type Uuid } from '@ai-hub/contracts';
 import { StorageError, type StorageRefusal } from '@ai-hub/storage';
 
-/** Codes of contract 2.3.0. Until it is in the base branch, the old ones on the right are sent. */
-const PENDING = {
-  NOT_SIGNED_IN: 'FORBIDDEN',
-  RUNS_PAUSED: 'MODE_DISABLED',
-  SERVER_FAILED: 'CAPABILITY_UNAVAILABLE',
-} as const satisfies Record<string, ErrorCode>;
-type PendingCode = keyof typeof PENDING;
-type Code = ErrorCode | PendingCode;
-
-const isPending = (code: Code): code is PendingCode => Object.hasOwn(PENDING, code);
-export const toContractCode = (code: Code): ErrorCode => (isPending(code) ? PENDING[code] : code);
-
 /** HTTP status, English text for logs and whether the interface may offer another try. */
 const ANSWERS = {
   INVALID_INPUT: [400, 'The request is not valid', false],
@@ -33,21 +21,21 @@ const ANSWERS = {
   VALIDATION_FAILED: [500, 'Stored data cannot be read', false],
   APP_OUTDATED: [409, 'This version is out of date', false],
   SERVER_FAILED: [500, 'The server had a problem', true],
-} as const satisfies Record<Code, readonly [status: number, text: string, retryable: boolean]>;
+} as const satisfies Record<ErrorCode, readonly [status: number, text: string, retryable: boolean]>;
 
-export type FailureStatus = (typeof ANSWERS)[Code][0] | 404;
+export type FailureStatus = (typeof ANSWERS)[ErrorCode][0] | 404;
 
 /** The text is always one of the fixed ones above, never something a model or driver said. */
-export const errorData = (code: Code, requestId: Uuid): AiHubErrorData => {
+export const errorData = (code: ErrorCode, requestId: Uuid): AiHubErrorData => {
   const [, humanMessage, retryable] = ANSWERS[code];
-  return { code: toContractCode(code), humanMessage, requestId, retryable, details: {} };
+  return { code, humanMessage, requestId, retryable, details: {} };
 };
 
 export class Refusal extends Error {
-  readonly code: Code;
+  readonly code: ErrorCode;
   readonly status: FailureStatus;
 
-  constructor(code: Code, status: FailureStatus = ANSWERS[code][0]) {
+  constructor(code: ErrorCode, status: FailureStatus = ANSWERS[code][0]) {
     super(code);
     this.name = 'Refusal';
     this.code = code;
@@ -55,7 +43,7 @@ export class Refusal extends Error {
   }
 }
 
-const STORAGE: Readonly<Record<StorageRefusal, readonly [Code, FailureStatus?]>> = {
+const STORAGE: Readonly<Record<StorageRefusal, readonly [ErrorCode, FailureStatus?]>> = {
   // The same answer for a record that does not exist and one that belongs to somebody else.
   not_found: ['INVALID_INPUT', 404],
   epoch_replaced: ['STATE_RESET'],

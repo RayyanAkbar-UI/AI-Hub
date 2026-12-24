@@ -2,13 +2,13 @@ import {
   AiHubError,
   type ErrorCode,
   type Estimate,
+  type ModelList,
   type RunEvent,
   type SimulatedCredits,
   type TaskRequest,
   type Usage,
   type Uuid,
 } from '@ai-hub/contracts';
-import type { ModelList } from './contract.ts';
 
 /** What a run did between its start and its end. The server adds both, and the numbers. */
 export type EventBody = {

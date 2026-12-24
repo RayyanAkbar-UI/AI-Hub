@@ -1,8 +1,14 @@
 import {
+  AccountExportSchema,
+  AccountSchema,
+  BetaSpendSchema,
+  CreditStatementSchema,
   ErrorSchema,
   EstimateSchema,
   JobSchema,
+  ModelListSchema,
   RunEventSchema,
+  type CreditStatement,
   type ErrorCode,
   type Estimate,
   type Job,
@@ -12,15 +18,6 @@ import { canRunPostgres } from '@ai-hub/storage/test-cluster';
 import { randomUUID } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import {
-  AccountExportSchema,
-  AccountSchema,
-  BetaSpendSchema,
-  CreditStatementSchema,
-  ModelListSchema,
-  type CreditStatement,
-} from '../src/contract.ts';
-import { toContractCode } from '../src/errors.ts';
 import {
   createTestServer,
   PAGE,
@@ -40,9 +37,9 @@ const refusalOf = async (response: Response): Promise<[number, ErrorCode]> => {
 const originOf = async (browser: Browser): Promise<string> =>
   new URL((await browser.send('GET', '/me')).url).origin;
 
-const NOT_SIGNED_IN = [401, toContractCode('NOT_SIGNED_IN')];
+const NOT_SIGNED_IN = [401, 'NOT_SIGNED_IN'];
 const WRONG_SIGN_IN = [400, 'INVALID_INPUT'];
-const PAUSED = [503, toContractCode('RUNS_PAUSED')];
+const PAUSED = [503, 'RUNS_PAUSED'];
 const NOT_FOUND = [404, 'INVALID_INPUT'];
 
 describe.skipIf(!canRunPostgres)('local server', () => {
@@ -354,6 +351,7 @@ describe.skipIf(!canRunPostgres)('local server', () => {
         expect(await refusalOf(response)).toEqual([400, 'INVALID_INPUT']);
         expect(await server.count('estimates', person)).toBe(1);
         expect(await server.count('runs', person)).toBe(0);
+        expect(await server.count('reservations', person)).toBe(0);
         expect((await credits(person)).entries).toHaveLength(1);
       },
     );
@@ -543,6 +541,10 @@ describe.skipIf(!canRunPostgres)('local server', () => {
 
     const { cookie } = person;
     expect((await person.send('DELETE', '/me/data')).status).toBe(204);
+    expect(await server.count('runs', person)).toBe(0);
+    expect(await server.count('estimates', person)).toBe(0);
+    // The totals must stay correct (ADR-013).
+    expect(await server.count('reservations', person)).toBe(2);
     person.cookie = cookie;
     expect(await refusalOf(await person.send('GET', '/me'))).toEqual(NOT_SIGNED_IN);
     const { email, password } = person;
