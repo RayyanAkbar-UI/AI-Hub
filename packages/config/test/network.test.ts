@@ -117,12 +117,51 @@ describe('outbound network guard', () => {
     expect(reads).toBe(1);
   });
 
-  it('rejects the proxies of Node, also one on this computer', () => {
+  it('copies a key named __proto__ like any other', async () => {
+    const options = JSON.parse('{"port":1,"__proto__":{"host":"203.0.113.7"}}') as object;
+    const failure = await new Promise((resolve) => {
+      const socket = connectSocket(options);
+      if (socket instanceof net.Socket) socket.on('error', resolve);
+    });
+    expect(failure).toMatchObject({ code: 'ECONNREFUSED' });
+    expect(failure).not.toMatchObject({ address: '203.0.113.7' });
+  });
+
+  describe("with Node's own proxy support", () => {
     const proxyEnv = { HTTP_PROXY: 'http://127.0.0.1:9', HTTPS_PROXY: 'http://127.0.0.1:9' };
-    expect(() => new http.Agent({ proxyEnv })).toThrow(NetworkBlockedError);
-    expect(() => new NamedAgent({ proxyEnv })).toThrow(NetworkBlockedError);
-    expect(() => http.setGlobalProxyFromEnv(proxyEnv)).toThrow(NetworkBlockedError);
-    expect(new https.Agent({ keepAlive: true })).toBeInstanceOf(https.Agent);
+    const make = (type: unknown, options: object): unknown =>
+      (type as (options: object) => unknown)(options);
+    class OwnAgent extends https.Agent {}
+
+    it.each<[string, () => unknown]>([
+      ['a new agent', () => new https.Agent({ proxyEnv })],
+      ['an agent from a named import', () => new NamedAgent({ proxyEnv })],
+      ['an agent made without new', () => make(https.Agent, { proxyEnv })],
+      ['an agent of an own class', () => new OwnAgent({ proxyEnv })],
+      [
+        'an agent from the constructor of another one',
+        () => Reflect.construct(https.globalAgent.constructor, [{ proxyEnv }]) as unknown,
+      ],
+      [
+        'an agent whose options have changed',
+        () => {
+          const agent = new https.Agent({ proxyEnv });
+          Reflect.deleteProperty(Reflect.get(agent, 'options'), 'proxyEnv');
+          return agent;
+        },
+      ],
+    ])('rejects %s', (_name, agent) => {
+      expect(() => https.get({ host: 'localhost', agent: agent() as https.Agent })).toThrow(
+        NetworkBlockedError,
+      );
+    });
+
+    it('rejects an http agent and a proxy for the whole process', () => {
+      expect(() => http.get({ host: 'localhost', agent: new http.Agent({ proxyEnv }) })).toThrow(
+        NetworkBlockedError,
+      );
+      expect(() => http.setGlobalProxyFromEnv(proxyEnv)).toThrow(NetworkBlockedError);
+    });
   });
 
   it.each([{ NODE_USE_ENV_PROXY: '1' }, { NODE_OPTIONS: '--use-env-proxy' }])(
@@ -187,8 +226,8 @@ describe('outbound network guard', () => {
     const parts = (): unknown[] => [
       Reflect.get(net.Socket.prototype, 'connect'),
       Reflect.get(dgram.Socket.prototype, 'send'),
-      http.Agent,
-      NamedAgent,
+      Reflect.get(http.Agent.prototype, 'addRequest'),
+      Reflect.get(https.Agent.prototype, 'addRequest'),
       dns.lookup,
       namedLookup,
       dns.resolve4,

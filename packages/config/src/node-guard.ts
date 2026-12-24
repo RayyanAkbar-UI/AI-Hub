@@ -13,7 +13,8 @@ const isObject = (value: unknown): value is object => value !== null && typeof v
 
 /** Reads every value once, so that Node connects to exactly what was checked. */
 const copyOptions = (options: object): ConnectOptions => {
-  const copy: ConnectOptions = {};
+  // Without a prototype, a key named __proto__ is copied like any other.
+  const copy = Object.create(null) as ConnectOptions;
   for (const name in options) copy[name] = Reflect.get(options, name);
   return copy;
 };
@@ -64,6 +65,17 @@ const assertLocalTarget = ({ host, path, lookup }: ConnectOptions): void => {
   if (typeof lookup === 'function') throw new NetworkBlockedError('a host with its own lookup');
 };
 
+/** Node keeps the proxy of an agent under a symbol, also after its options have changed. */
+const usesProxy = (agent: http.Agent): boolean => {
+  const options: unknown = Reflect.get(agent, 'options');
+  return (
+    (isObject(options) && Boolean(Reflect.get(options, 'proxyEnv'))) ||
+    Object.getOwnPropertySymbols(agent).some(
+      (symbol) => symbol.description === 'kProxyConfig' && Boolean(Reflect.get(agent, symbol)),
+    )
+  );
+};
+
 type AnyFunction = (...args: unknown[]) => unknown;
 
 /**
@@ -76,8 +88,7 @@ type AnyFunction = (...args: unknown[]) => unknown;
  */
 export const installNodeNetworkGuard = (): (() => void) => {
   // Node reads this setting when it starts, so it is too late to switch it off here.
-  const agentOptions: unknown = Reflect.get(http.globalAgent, 'options');
-  if (isObject(agentOptions) && Reflect.get(agentOptions, 'proxyEnv')) {
+  if (usesProxy(http.globalAgent)) {
     throw new NetworkBlockedError(
       'a proxy. Unset NODE_USE_ENV_PROXY and --use-env-proxy, then start again',
     );
@@ -111,20 +122,16 @@ export const installNodeNetworkGuard = (): (() => void) => {
   }
 
   // A proxy on this computer would look like a local connection and carry requests outside.
-  for (const module of [http, https]) {
+  // Every request passes here, however its agent was made.
+  for (const { prototype } of [http.Agent, https.Agent]) {
     replace(
-      module,
-      'Agent',
+      prototype,
+      'addRequest',
       (original) =>
-        new Proxy(original, {
-          construct: (target, args: unknown[], newTarget) => {
-            const [options] = args;
-            if (isObject(options) && Reflect.get(options, 'proxyEnv')) {
-              throw new NetworkBlockedError('a proxy');
-            }
-            return Reflect.construct(target, args, newTarget) as object;
-          },
-        }),
+        function (this: http.Agent, ...args: unknown[]) {
+          if (usesProxy(this)) throw new NetworkBlockedError('a proxy');
+          return original.apply(this, args);
+        },
     );
   }
   replace(http, 'setGlobalProxyFromEnv', () => () => {
