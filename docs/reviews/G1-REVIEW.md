@@ -4,7 +4,7 @@
 - **Checked commit:** `74b662211c36d6b4985544e174b41569a1b4dd21` on `phase/p1`. The pull request of this document corrects one test, adds seven tests in two test files, and changes records and this review. It changes no product code.
 - **Approved baseline:** `cf7a8e3f1f29c9e8e0706c00c42a09b0901befa0` (G0 closure)
 - **Founder approval for this phase:** the G0 decision of 2026-12-23, item 8, in [G0-ACCEPTANCE.md](G0-ACCEPTANCE.md)
-- **Gate recommendation:** **CONDITIONAL**. Every criterion that was tested in the web demo passes. The functional test on one Windows 11 computer passed on 2026-12-24, after the decision. It accepts neither the installer nor its distribution. QA-11 is fixed since then (PR 16), and its installer still needs a test on Windows 11.
+- **Gate recommendation:** **CONDITIONAL**. Every criterion that was tested in the web demo passes. The functional test on one Windows 11 computer passed on 2026-12-24, after the decision. It accepts neither the installer nor its distribution. QA-11 is fixed since then (PR 16), and the installer with the fix passed a second test there.
 - **Founder decision:** conditional pass, 2026-12-24, see [G1-ACCEPTANCE.md](G1-ACCEPTANCE.md). This review approves nothing, and nothing has been distributed.
 
 ## Tasks
@@ -90,7 +90,17 @@ Rayyan approved this test for this laptop only, and it ran on 2026-12-24. **Test
 
 **Two steps of the test failed first, because of the test.** It looked for the first button with the name of the file. That is the preview button, so no file was saved. In Chromium, with the same version of the interface, the preview button saves nothing and the download button saves the file. With the right button, both steps passed. The demo was not changed.
 
-**What this shows:** the demo works on this computer, with this build. It does not accept the installer in general. Windows warns about the unsigned file, so the web demo stays the alternative, and nobody is asked to turn protection off. A computer without WebView2, Smart App Control turned on, a Windows shutdown and the corrected build of P1-06 were NOT RUN on Windows 11.
+**What this shows:** the demo works on this computer, with this build. It does not accept the installer in general. Windows warns about the unsigned file, so the web demo stays the alternative, and nobody is asked to turn protection off. A computer without WebView2, Smart App Control turned on, and a Windows shutdown were NOT RUN on Windows 11.
+
+**Second test, with the fix of QA-11.** With Rayyan's separate approval, the installer built from `d0cb73e` ran once on the same computer on 2026-12-24. SHA-256: `556595078b3b81e92f9e6c6ca303bf5361775adf7c3fc7eefcf8f500c51caaf4`. All 22 checks passed ([complete output](g1/windows-11-log-2.txt)). In both languages:
+
+- **Storage one second late:** the window waits, and the data is gone after a new start.
+- **Storage later than the window waits:** the window stays open and warns. Once the deletion is stored, the data is gone, also after a new start.
+- **Storage refuses:** the message appears, the data stays visible, and a second try deletes.
+
+A second close after the warning ends the app, and the data was still there on the next start. This is the known limit. Office, airplane mode and the Windows warning were not repeated with this build.
+
+**Limit of both tests:** the scripts ran inside another desktop app, which may see its own copy of the folder for application data. That the demo left nothing behind was not checked from outside that app.
 
 ## Verification of earlier findings
 
@@ -135,9 +145,9 @@ QA-11 and QA-12 describe the checked commit. Both were fixed in PR 16, and Rayya
 - **Slow storage:** before, no question appeared and the data came back. Now the browser asks. If the person stays, the deletion finishes and the data is gone on the next start.
 - **Failing storage:** the message appears, the data stays visible, and a second try deletes.
 - **Leaving in spite of the question:** the data can still be there. This limit stays.
-- **Windows app:** GitHub's test of the installed app passed in both languages, 14 of 14 steps on Windows Server. On Windows 11: NOT RUN.
+- **Windows app:** GitHub's test of the installed app passed in both languages, 14 of 14 steps on Windows Server. The second test on Windows 11 passed too, see above.
 
-ChatGPT's verdict on PR 16 is "pending evidence", with no problem found in the code. It still asks for a Windows 11 test of the new installer, including the deletion, before anyone receives the demo.
+ChatGPT's verdict on PR 16 is "pending evidence", with no problem found in the code. It asked for a Windows 11 test of the new installer, including the deletion, before anyone receives the demo. That test was done afterwards. ChatGPT has not given a verdict on it yet.
 
 | ID | Severity | Finding | Status or proposed deadline |
 | --- | --- | --- | --- |
@@ -185,8 +195,7 @@ For QA-12, these places also started a task right after opening a page without w
 
 ## Recommended next steps
 
-1. With Rayyan's separate approval, test the installer built from `d0cb73e` on Windows 11, including the deletion. Nobody receives the demo before that.
-2. Rayyan decides separately whether anyone may receive the demo.
-3. If Rayyan approves Phase 2: first QA-04, QA-05, the new error codes (contract 2.2.0) and P1-R3-A, then P2-01. At most two implementation threads.
+1. Rayyan decides separately whether anyone may receive the demo.
+2. If Rayyan approves Phase 2: first QA-04, QA-05, the new error codes (contract 2.2.0) and P1-R3-A, then P2-01. At most two implementation threads.
 
 Phase 2 does not start without Rayyan's explicit approval.

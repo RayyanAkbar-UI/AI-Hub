@@ -1,0 +1,42 @@
+Second Windows 11 test of the AI Hub demo, 2026-12-24 (UTC): deleting the demo data
+
+Installer: SHA-256 556595078b3b81e92f9e6c6ca303bf5361775adf7c3fc7eefcf8f500c51caaf4, built from d0cb73e
+The output of the test script, complete. It ran once.
+"en" and "id" are the languages of the interface. A deletion returns to "id".
+
+2026-12-24T07:02:54.033Z PASS the installer is the recorded one
+2026-12-24T07:02:56.163Z Windows Microsoft Windows 11 Home Single Language 10.0.26300 WebView2 159.0.4402.78
+2026-12-24T07:02:58.013Z installed
+2026-12-24T07:02:58.957Z --- first start
+2026-12-24T07:03:00.724Z PASS Bahasa Indonesia, dark, introduction, empty {"lang":"id","theme":"dark","intro":true,"chats":0,"draft":"","credits":"1000","messages":[],"marks":[]}
+2026-12-24T07:03:02.389Z --- id: storage is one second late
+2026-12-24T07:03:05.443Z PASS marked as not stored yet
+2026-12-24T07:03:06.998Z PASS the window waits
+2026-12-24T07:03:09.970Z PASS the data is gone after a new start {"lang":"id","theme":"dark","intro":true,"chats":0,"draft":"","credits":"1000","messages":[],"marks":[]}
+2026-12-24T07:03:11.200Z --- id: storage is later than the window waits
+2026-12-24T07:03:17.847Z PASS the window stays open and warns Data tidak dapat disimpan di perangkat ini. Perubahan dapat hilang saat halaman ditutup.
+2026-12-24T07:03:18.111Z PASS the mark is gone
+2026-12-24T07:03:21.066Z PASS the data is gone after a new start {"lang":"id","theme":"dark","intro":true,"chats":0,"draft":"","credits":"1000","messages":[],"marks":[]}
+2026-12-24T07:03:22.244Z --- id: storage refuses
+2026-12-24T07:03:25.719Z PASS message, and nothing looks deleted {"lang":"id","theme":"dark","intro":true,"chats":1,"draft":"","credits":"995","messages":["user:7","assistant:200"],"marks":[]}
+2026-12-24T07:03:29.454Z PASS a second try deletes, also after a new start {"lang":"id","theme":"dark","intro":true,"chats":0,"draft":"","credits":"1000","messages":[],"marks":[]}
+2026-12-24T07:03:30.543Z --- en: storage is one second late
+2026-12-24T07:03:33.247Z PASS marked as not stored yet
+2026-12-24T07:03:34.691Z PASS the window waits
+2026-12-24T07:03:37.506Z PASS the data is gone after a new start {"lang":"id","theme":"dark","intro":true,"chats":0,"draft":"","credits":"1000","messages":[],"marks":[]}
+2026-12-24T07:03:38.645Z --- en: storage is later than the window waits
+2026-12-24T07:03:44.966Z PASS the window stays open and warns Data cannot be saved on this device. Changes may be lost when the page closes.
+2026-12-24T07:03:45.340Z PASS the mark is gone
+2026-12-24T07:03:48.306Z PASS the data is gone after a new start {"lang":"id","theme":"dark","intro":true,"chats":0,"draft":"","credits":"1000","messages":[],"marks":[]}
+2026-12-24T07:03:49.419Z --- en: storage refuses
+2026-12-24T07:03:52.719Z PASS message, and nothing looks deleted {"lang":"en","theme":"dark","intro":true,"chats":1,"draft":"","credits":"995","messages":["user:7","assistant:164"],"marks":[]}
+2026-12-24T07:03:56.399Z PASS a second try deletes, also after a new start {"lang":"id","theme":"dark","intro":true,"chats":0,"draft":"","credits":"1000","messages":[],"marks":[]}
+2026-12-24T07:03:57.614Z --- a second close after the warning
+2026-12-24T07:04:09.354Z known limit, the data can still be there. Conversations: 1
+2026-12-24T07:04:12.339Z PASS deleting again works {"lang":"id","theme":"dark","intro":true,"chats":0,"draft":"","credits":"1000","messages":[],"marks":[]}
+2026-12-24T07:04:13.512Z --- short check of the rest
+2026-12-24T07:04:18.432Z PASS language, conversation, credits and draft are kept {"lang":"en","theme":"dark","intro":true,"chats":1,"draft":"My draft","credits":"995","messages":["user:7","assistant:164"],"marks":[]}
+2026-12-24T07:04:19.476Z PASS sample file saved unchanged
+2026-12-24T07:04:20.735Z --- remove everything
+2026-12-24T07:04:23.098Z PASS program and data are gone
+2026-12-24T07:04:23.100Z finished, all passed
