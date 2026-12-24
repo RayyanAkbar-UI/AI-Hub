@@ -26,6 +26,7 @@ After an approved change, raise `CONTRACT_VERSION`, run `pnpm contracts:write` a
 | 2.1.0 | Additions for the demo journeys. [ADR-010](ADR-010-demo-journeys.md) lists them. |
 | 2.2.0 | Two error codes for P2-01, see below. No field changed. |
 | 2.3.0 | Bodies of the local server's `/api/v1` and three error codes for P2-02, see below. No existing field changed. |
+| 2.4.0 | The place of a new question and the decision about an action, for P2-03, see below. One optional field, no stored field changed. |
 
 ### Error codes of 2.2.0
 
@@ -69,6 +70,13 @@ Events and jobs carry error codes, but they are not stored in the browser. The s
 | `SERVER_FAILED` | 500 | The local server itself had a fault, such as a lost database connection. It does not say whether credits were charged. | true |
 
 After `SERVER_FAILED`, the outcome can be unknown. A client repeats the request with the same `clientRequestId`, and the server answers with the run that already exists, so a repeat never makes a second reservation or a second charge. A reservation whose usage is unknown stays until it is settled. P2-02 has to test a repeat after a fault before, during and after the commit.
+
+### Branches and decisions of 2.4.0
+
+- `TaskRequest.parentId` is optional. It names the message that a new question follows. To edit a question, the interface sends the new text with the parent of the original question, or null if that was the first one. The original and its answers stay stored, and both questions then have the same parent. Without the field, a question follows the newest message, as before.
+- The field needs a `conversationId` and excludes a `questionId`, which answers a stored question again. A message that is not in the conversation is refused with `INVALID_INPUT`. If the conversation itself is no longer stored, the question starts a new one, as before.
+- Stored data keeps its form, because `Message.parentId` exists since 1.0.0. An older tab can read branches. It shows them one below the other.
+- `POST /runs/:id/decision` takes a `DecideActionRequest` and returns the `Job`. It follows the rules of `decideApproval`: the same decision again changes nothing, and a different, late or unknown one gets `INVALID_INPUT`.
 
 ## Changes to the draft in docs/04
 

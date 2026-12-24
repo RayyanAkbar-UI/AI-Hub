@@ -1,7 +1,7 @@
 # ADR-013 — Local server, sign-in, database and simulated ledger
 
 Date: 2026-12-24
-Status: proposed. Rayyan decides before the P2-02 merge.
+Status: accepted by Rayyan on 2026-12-24, before the P2-02 merge.
 Owner: Data (P2-02), reviewed by the Coordinator and QA
 
 ## Problem

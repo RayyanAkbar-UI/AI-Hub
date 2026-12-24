@@ -38,6 +38,7 @@ All adapters implement declared supported subset; unsupported returns typed erro
 | GET /runs/:id | metadata, owner scope |
 | GET /runs/:id/events | SSE authenticated, event sequence and reconnect last ID, redacted in logs |
 | POST /runs/:id/cancel | idempotent, may not refund provider charge |
+| POST /runs/:id/decision | approve or deny one action of a run, owner only, before it expires |
 | POST /files | bounded multipart upload, validate content/type/hash/storage ownership |
 | GET /files/:id/download | authorized short-lived controlled download |
 | DELETE /files/:id | delete reference and underlying data per retention policy |

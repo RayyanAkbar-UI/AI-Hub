@@ -1,7 +1,7 @@
 # ADR-012 — Local models through Ollama
 
 Date: 2026-12-24
-Status: proposed. Rayyan decides. Accepting it does not switch local mode on.
+Status: accepted by Rayyan on 2026-12-24, before the P2-01 merge. Local mode stays switched off.
 Owner: CORE (P2-01), reviewed by the Coordinator and QA
 
 ## Problem
