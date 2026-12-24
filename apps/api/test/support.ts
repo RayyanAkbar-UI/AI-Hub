@@ -11,7 +11,7 @@ import { startCluster, type Cluster } from '@ai-hub/storage/test-cluster';
 import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { createServer } from 'node:net';
+import { connect, createServer, type AddressInfo, type Socket } from 'node:net';
 import { join } from 'node:path';
 import type { Account, CreatedInvite } from '../src/contract.ts';
 import type { ExecutionResult, RunExecutor } from '../src/executor.ts';
@@ -202,6 +202,8 @@ export interface TestServer {
   readonly env: Readonly<Record<string, string>>;
   readonly executor: TestExecutor;
   readonly log: string[];
+  /** Counts rows with the rights of the owner, so that nothing stays hidden. */
+  readonly count: (table: 'estimates' | 'reservations' | 'runs', person: Person) => Promise<number>;
   readonly browser: () => Browser;
   readonly admin: Person;
   readonly addPerson: (credits?: number) => Promise<Person>;
@@ -211,6 +213,8 @@ export interface TestServer {
    * Lets a separate process serve while `work` runs, and then kills it without a warning. The
    * promise resolves when the normal server is back on the same database.
    */
+  /** Breaks the next transaction of the app role that sends `marker`, at its commit. */
+  readonly breakNextCommit: (marker: string, moment: CommitFault) => void;
   readonly crashDuring: (work: () => Promise<void>) => Promise<void>;
   readonly stop: () => Promise<void>;
 }
@@ -221,6 +225,62 @@ const freePort = async (): Promise<number> => {
   const { port } = probe.address() as { port: number };
   await new Promise((resolve) => probe.close(resolve));
   return port;
+};
+
+export type CommitFault = 'before' | 'after';
+
+/**
+ * Passes everything on to the database until it is told to break a connection: before the COMMIT
+ * reaches the database, or after the database has answered it and before the server hears that.
+ */
+const startFaultyRoute = async (databasePort: number) => {
+  let armed: { readonly marker: string; readonly moment: CommitFault } | undefined;
+  const sockets = new Set<Socket>();
+  const route = createServer((server) => {
+    const database = connect(databasePort, '127.0.0.1');
+    let found: CommitFault | undefined;
+    let isLastAnswer = false;
+    const cut = (): void => {
+      server.destroy();
+      database.destroy();
+    };
+    for (const socket of [server, database]) {
+      sockets.add(socket);
+      socket.on('error', cut).on('close', () => {
+        sockets.delete(socket);
+        cut();
+      });
+    }
+    server.on('data', (data) => {
+      if (armed && data.includes(armed.marker)) {
+        found = armed.moment;
+        armed = undefined;
+      }
+      if (found && data.includes('COMMIT')) {
+        if (found === 'before') {
+          cut();
+          return;
+        }
+        isLastAnswer = true;
+      }
+      database.write(data);
+    });
+    database.on('data', (data) => {
+      if (isLastAnswer) cut();
+      else server.write(data);
+    });
+  });
+  await new Promise<void>((resolve) => route.listen(0, '127.0.0.1', resolve));
+  return {
+    port: (route.address() as AddressInfo).port,
+    arm: (marker: string, moment: CommitFault): void => {
+      armed = { marker, moment };
+    },
+    stop: (): void => {
+      route.close();
+      for (const socket of sockets) socket.destroy();
+    },
+  };
 };
 
 export const redeemBody = (invite: string, name: string = randomUUID()) => ({
@@ -242,6 +302,9 @@ export const createTestServer = async (
     AI_HUB_AUTH_DATABASE_URL: cluster.url('aihub_auth', randomBytes(24).toString('hex')),
     AI_HUB_SESSION_SECRET: randomBytes(32).toString('hex'),
   };
+  const route = await startFaultyRoute(Number(new URL(cluster.ownerUrl).port));
+  const appUrl = new URL(env.AI_HUB_APP_DATABASE_URL);
+  appUrl.port = String(route.port);
   const executor = createTestExecutor();
   const log: string[] = [];
   const port = await freePort();
@@ -249,7 +312,7 @@ export const createTestServer = async (
     startServer({
       config: {
         port,
-        appDatabaseUrl: env.AI_HUB_APP_DATABASE_URL,
+        appDatabaseUrl: appUrl.href,
         authDatabaseUrl: env.AI_HUB_AUTH_DATABASE_URL,
         sessionSecret: env.AI_HUB_SESSION_SECRET,
       },
@@ -289,6 +352,8 @@ export const createTestServer = async (
       env,
       executor,
       log,
+      count: async (table, { account }) =>
+        (await owner.query(`SELECT FROM ${table} WHERE owner_id = $1`, [account.id])).rowCount ?? 0,
       browser,
       admin,
       invite,
@@ -297,6 +362,7 @@ export const createTestServer = async (
         await server.stop();
         server = await start();
       },
+      breakNextCommit: route.arm,
       crashDuring: async (work) => {
         await server.stop();
         const child = spawn(process.execPath, [join(import.meta.dirname, 'separate-server.ts')], {
@@ -320,10 +386,12 @@ export const createTestServer = async (
         executor.releaseAll();
         await server.stop().catch(() => undefined);
         await owner.end();
+        route.stop();
         cluster.stop();
       },
     };
   } catch (error) {
+    route.stop();
     cluster.stop();
     throw error;
   }

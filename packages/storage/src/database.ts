@@ -97,6 +97,12 @@ export const inTransaction = async <T>(
 ): Promise<T> => {
   const client = await pool.connect();
   let broken: Error | undefined;
+  // The pool listens only to idle connections. Without this, a connection that breaks during a
+  // transaction would end the whole server. The query that is waiting fails by itself.
+  const onError = (error: Error): void => {
+    broken = error;
+  };
+  client.on('error', onError);
   try {
     await client.query('BEGIN');
     const result = await work(client);
@@ -110,6 +116,7 @@ export const inTransaction = async <T>(
     });
     throw error;
   } finally {
+    client.off('error', onError);
     // A connection whose state is unknown must not serve the next person.
     client.release(broken);
   }

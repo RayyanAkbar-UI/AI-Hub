@@ -43,8 +43,11 @@ export interface RunnerOptions {
 }
 
 export interface Runner {
-  /** Starts a run that has just been reserved. Returns before the work begins. */
-  readonly start: (ownerId: Uuid, run: StoredRun, request: TaskRequest, seconds: number) => void;
+  /**
+   * Starts a reserved run and returns before the work begins. Calling it again changes nothing:
+   * the database lets the work of a run begin once.
+   */
+  readonly start: (ownerId: Uuid, run: StoredRun, request: TaskRequest) => void;
   /** Idempotent. Resolves once the run has ended. */
   readonly cancel: (ownerId: Uuid, runId: Uuid) => Promise<StoredRun>;
   /** All events after `afterSeq`, then new ones until the run ends. Null: nothing new for a while. */
@@ -251,14 +254,15 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
   };
 
   return {
-    start: (ownerId, { id: runId }, request, seconds) => {
+    start: (ownerId, { id: runId, timeoutSeconds }, request) => {
+      if (active.has(runId)) return;
       const controller = new AbortController();
       let cause: StopCause | undefined;
       const stop = (reason: StopCause): void => {
         cause ??= reason;
         controller.abort();
       };
-      const timer = setTimeout(() => stop('timeout'), seconds * 1_000);
+      const timer = setTimeout(() => stop('timeout'), timeoutSeconds * 1_000);
       const ended = work(ownerId, runId, request, controller, () => cause)
         .catch((error: unknown) => log('run.not_stored', { runId, ...describeError(error) }))
         .finally(() => {
@@ -274,8 +278,14 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
       const run = await requestCancel(app, ownerId, runId);
       if (isTerminalJobStatus(run.status)) return run;
       const found = active.get(runId);
-      found?.stop('user');
-      await found?.ended;
+      if (found) {
+        found.stop('user');
+        await found.ended;
+      } else {
+        // A fault kept this run from starting, or its end from being stored.
+        const usage = { kind: run.status === 'queued' ? 'none' : 'unknown' } as const;
+        await finish(ownerId, runId, { status: 'cancelled', usage }, { cause: 'user' });
+      }
       return findRun(app, ownerId, runId);
     },
 

@@ -8,13 +8,13 @@ Until the orchestrator is connected, `POST /estimates` answers that no model is 
 
 You need PostgreSQL 16 on the same computer and an empty database in it. Put these settings into the `.env` file in the root of the repository, which Git ignores. Use long random passwords made of letters and digits.
 
-| Variable                    | Meaning                                                                   |
-| --------------------------- | ------------------------------------------------------------------------- |
+| Variable                    | Meaning                                                                            |
+| --------------------------- | ---------------------------------------------------------------------------------- |
 | `AI_HUB_OWNER_DATABASE_URL` | Address with the rights to create roles and tables. Only `setup:database` uses it. |
-| `AI_HUB_APP_DATABASE_URL`   | Address with the role `aihub_app`                                         |
-| `AI_HUB_AUTH_DATABASE_URL`  | Address with the role `aihub_auth`                                        |
-| `AI_HUB_SESSION_SECRET`     | Signs the session cookie. At least 32 random characters.                  |
-| `AI_HUB_API_PORT`           | Optional, normally 8787                                                   |
+| `AI_HUB_APP_DATABASE_URL`   | Address with the role `aihub_app`                                                  |
+| `AI_HUB_AUTH_DATABASE_URL`  | Address with the role `aihub_auth`                                                 |
+| `AI_HUB_SESSION_SECRET`     | Signs the session cookie. At least 32 random characters.                           |
+| `AI_HUB_API_PORT`           | Optional, normally 8787                                                            |
 
 An address looks like `postgres://role:password@127.0.0.1:5432/database`.
 

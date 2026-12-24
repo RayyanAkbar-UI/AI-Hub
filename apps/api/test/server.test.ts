@@ -325,7 +325,39 @@ describe.skipIf(!canRunPostgres)('local server', () => {
       expect((await credits(person)).balance).toMatchObject({ settled: 0, reserved });
     });
 
-    it('refuse the wrong epoch, mode, ceiling and estimate', async () => {
+    it.each(['live', 'local'] as const)(
+      'are refused in %s mode and leave no trace',
+      async (mode) => {
+        const person = await server.addPerson(100);
+        const { epoch } = person.account;
+        const mock = taskRequest('answer');
+        const { estimateId } = await person.json<Estimate>('POST', '/estimates', {
+          request: mock,
+          epoch,
+        });
+        for (const maxCharge of [
+          { kind: 'real', currency: 'IDR', amountMicroIdr: 1 },
+          { kind: 'simulated', simulatedCredits: 100 },
+        ]) {
+          const request = { ...mock, mode, maxCharge };
+          for (const [path, body] of [
+            ['/estimates', { request, epoch }],
+            ['/runs', { request, estimateId, epoch }],
+          ] as const) {
+            const response = await person.send('POST', path, body);
+            expect([path, ...(await refusalOf(response))]).toEqual([path, 403, 'MODE_DISABLED']);
+          }
+        }
+        const real = { ...mock, maxCharge: { kind: 'real', currency: 'IDR', amountMicroIdr: 1 } };
+        const response = await person.send('POST', '/estimates', { request: real, epoch });
+        expect(await refusalOf(response)).toEqual([400, 'INVALID_INPUT']);
+        expect(await server.count('estimates', person)).toBe(1);
+        expect(await server.count('runs', person)).toBe(0);
+        expect((await credits(person)).entries).toHaveLength(1);
+      },
+    );
+
+    it('refuse the wrong epoch, ceiling and estimate', async () => {
       const person = await server.addPerson(100);
       const { epoch } = person.account;
       const ask = async (body: unknown) => refusalOf(await person.send('POST', '/estimates', body));
@@ -335,11 +367,6 @@ describe.skipIf(!canRunPostgres)('local server', () => {
         400,
         'INVALID_INPUT',
       ]);
-      const real = { kind: 'real', currency: 'IDR', amountMicroIdr: 1 } as never;
-      for (const mode of ['live', 'local'] as const) {
-        const other = taskRequest('answer', { mode, maxCharge: real });
-        expect(await ask({ request: other, epoch })).toEqual([403, 'MODE_DISABLED']);
-      }
       const maxCharge = { kind: 'simulated', simulatedCredits: 9 } as never;
       expect(await ask({ request: { ...request, maxCharge }, epoch })).toEqual([
         402,

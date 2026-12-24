@@ -61,6 +61,7 @@ Row security compares each row with the signed-in person, whom the server sets f
 - Grant, reserve, release and settle each have a unique key. The same key with other content is refused.
 - Every change of a balance locks the period, then the person, then compares and writes. A reservation is committed before any work starts.
 - If the usage is unknown, the reservation stays. After a crash, a run that never started is released, and a run that may have started keeps its reservation until an administrator settles it.
+- After a fault of the server, the client sends the same request again. It gets the run that was stored, also if the estimate has expired by then, and the work of a run begins only once.
 - A charge above the reservation is not booked. The reservation stays and new runs are paused, as `docs/06` asks.
 
 ### Deleting an account

@@ -1,6 +1,7 @@
 import {
   idempotencyPayload,
   LocaleSchema,
+  RunModeSchema,
   type ConsentRecord,
   type Estimate,
   type Job,
@@ -147,17 +148,31 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
     if (!(await takeAttempt(authPool, { ...limit, subject }))) throw new Refusal('RATE_LIMITED');
   };
 
-  const readBody = async <T extends z.ZodType>(c: Request, schema: T): Promise<z.output<T>> => {
+  const readJson = async (c: Request): Promise<unknown> => {
     const type = c.req.header('content-type')?.split(';')[0]?.trim().toLowerCase();
     if (type !== 'application/json') throw new Refusal('INVALID_INPUT');
-    const body = await c.req.json<unknown>().catch((error: unknown) => {
+    return c.req.json<unknown>().catch((error: unknown) => {
       // Too large, which bodyLimit reports while the body is read.
       if (error instanceof Refusal) throw error;
       return undefined;
     });
+  };
+
+  const parse = <T extends z.ZodType>(body: unknown, schema: T): z.output<T> => {
     const parsed = schema.safeParse(body);
     if (!parsed.success) throw new Refusal('INVALID_INPUT');
     return parsed.data;
+  };
+
+  const readBody = async <T extends z.ZodType>(c: Request, schema: T): Promise<z.output<T>> =>
+    parse(await readJson(c), schema);
+
+  /** Another mode gets its own answer, whatever else is wrong with the request. */
+  const readTask = async <T extends z.ZodType>(c: Request, schema: T): Promise<z.output<T>> => {
+    const body = await readJson(c);
+    const asked = z.object({ request: z.object({ mode: RunModeSchema }) }).safeParse(body);
+    if (asked.success && asked.data.request.mode !== 'mock') throw new Refusal('MODE_DISABLED');
+    return parse(body, schema);
   };
 
   const readId = (c: Request): Uuid => {
@@ -345,8 +360,7 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
   routes.post('/estimates', async (c) => {
     const account = await requireAccount(c);
     await limitAttempts(LIMITS.estimate, account.id);
-    const { request, epoch } = await readBody(c, CreateEstimateRequestSchema);
-    if (request.mode !== 'mock') throw new Refusal('MODE_DISABLED');
+    const { request, epoch } = await readTask(c, CreateEstimateRequestSchema);
     const { worstCase, warnings, ...quote } = await executor.quote(request);
     const { maxCharge } = request;
     if (maxCharge.kind !== 'simulated' || maxCharge.simulatedCredits < worstCase) {
@@ -384,9 +398,8 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
   routes.post('/runs', async (c) => {
     const account = await requireAccount(c);
     await limitAttempts(LIMITS.run, account.id);
-    const { request, estimateId, epoch } = await readBody(c, CreateRunRequestSchema);
-    if (request.mode !== 'mock') throw new Refusal('MODE_DISABLED');
-    const { run, isNew, timeoutSeconds } = await reserveRun(pool, {
+    const { request, estimateId, epoch } = await readTask(c, CreateRunRequestSchema);
+    const { run, isNew } = await reserveRun(pool, {
       id: randomUUID(),
       reservationId: randomUUID(),
       ownerId: account.id,
@@ -396,8 +409,9 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
       estimateId,
       taskType: request.taskType,
     });
-    // The reservation is stored. Only now may the work begin, and only once.
-    if (isNew) runner.start(account.id, run, request, timeoutSeconds);
+    // The reservation is stored. Only now may the work begin. A repeated request also starts a run
+    // that was stored although the first answer was a fault. The runner starts each run once.
+    if (run.status === 'queued') runner.start(account.id, run, request);
     return c.json(toJob(account.id, run), isNew ? 201 : 200);
   });
 

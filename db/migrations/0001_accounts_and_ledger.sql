@@ -177,6 +177,7 @@ CREATE TABLE runs (
   estimate_id uuid NOT NULL,
   epoch uuid NOT NULL,
   task_type text NOT NULL,
+  timeout_seconds integer NOT NULL CHECK (timeout_seconds > 0),
   status text NOT NULL DEFAULT 'queued'
     CHECK (status IN ('queued', 'running', 'waiting_approval', 'completed', 'failed', 'cancelled')),
   error_code text,

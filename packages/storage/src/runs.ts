@@ -25,6 +25,8 @@ export interface StoredRun {
   readonly estimateId: Uuid;
   readonly reservationId: Uuid;
   readonly taskType: TaskType;
+  readonly timeoutSeconds: number;
+  /** `queued` means that no work has begun. */
   readonly status: JobStatus;
   readonly errorCode: ErrorCode | null;
   readonly resultRefs: Job['resultRefs'];
@@ -35,7 +37,8 @@ export interface StoredRun {
 }
 
 const RUN = `SELECT runs.id, runs.epoch, estimate_id AS "estimateId",
-  reservations.id AS "reservationId", task_type AS "taskType", runs.status,
+  reservations.id AS "reservationId", task_type AS "taskType",
+  timeout_seconds AS "timeoutSeconds", runs.status,
   error_code AS "errorCode", result_refs AS "resultRefs", cancel_requested AS "cancelRequested",
   runs.created_at AS "createdAt", runs.updated_at AS "updatedAt", finished_at AS "finishedAt"
   FROM runs JOIN reservations ON reservations.run_id = runs.id`;
@@ -141,7 +144,7 @@ export interface NewRun {
 
 /**
  * Creates a run and reserves its worst case, or returns the run that the same request created
- * before. The caller may start work only after this has been stored, and only if `isNew`.
+ * before. The caller may start work only after this has been stored.
  *
  * Every function that changes a balance locks in the same order: period, person, reservation.
  * That way two of them can wait for each other, but never in a circle.
@@ -149,7 +152,7 @@ export interface NewRun {
 export const reserveRun = (
   app: Pool,
   run: NewRun,
-): Promise<{ readonly run: StoredRun; readonly isNew: boolean; readonly timeoutSeconds: number }> =>
+): Promise<{ readonly run: StoredRun; readonly isNew: boolean }> =>
   asAccount(app, run.ownerId, async (client) => {
     const { ownerId } = run;
     const { rows: periods } = await client.query<CreditAccount & { id: Uuid }>(
@@ -170,7 +173,6 @@ export const reserveRun = (
       return {
         run: await readRun(client, ownerId, earlier[0].id),
         isNew: false,
-        timeoutSeconds: 0,
       };
     }
 
@@ -209,8 +211,9 @@ export const reserveRun = (
     ]);
     await client.query(
       `INSERT INTO runs
-         (id, owner_id, client_request_id, payload_hash, estimate_id, epoch, task_type)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+         (id, owner_id, client_request_id, payload_hash, estimate_id, epoch, task_type,
+          timeout_seconds)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
       [
         run.id,
         ownerId,
@@ -219,6 +222,7 @@ export const reserveRun = (
         run.estimateId,
         run.epoch,
         run.taskType,
+        estimate.timeout_seconds,
       ],
     );
     await client.query(
@@ -230,7 +234,6 @@ export const reserveRun = (
     return {
       run: await readRun(client, ownerId, run.id),
       isNew: true,
-      timeoutSeconds: estimate.timeout_seconds,
     };
   });
 

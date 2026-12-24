@@ -1,8 +1,23 @@
-import { ErrorSchema, type ErrorCode, type Estimate, type Job, type Uuid } from '@ai-hub/contracts';
+import {
+  ErrorSchema,
+  JobSchema,
+  type ErrorCode,
+  type Estimate,
+  type Job,
+  type Uuid,
+} from '@ai-hub/contracts';
 import { canRunPostgres } from '@ai-hub/storage/test-cluster';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CreditStatementSchema } from '../src/contract.ts';
-import { createTestServer, redeemBody, start, taskRequest, type TestServer } from './support.ts';
+import { CreditStatementSchema, type AccountExport } from '../src/contract.ts';
+import { toContractCode } from '../src/errors.ts';
+import {
+  createTestServer,
+  redeemBody,
+  start,
+  taskRequest,
+  type Person,
+  type TestServer,
+} from './support.ts';
 
 const refusalOf = async (response: Response): Promise<[number, ErrorCode]> => {
   const { code } = ErrorSchema.parse(await response.json());
@@ -41,6 +56,79 @@ describe.skipIf(!canRunPostgres)('restart, limits and logs', () => {
     expect((await person.json<Job>('GET', `/runs/${id}`)).status).toBe('failed');
     const { balance } = CreditStatementSchema.parse(await person.json('GET', '/credits'));
     expect(balance).toMatchObject({ reserved: 0, settled: 0 });
+  });
+
+  describe('after a lost connection, the same request again', () => {
+    const FAILED = [500, toContractCode('SERVER_FAILED')];
+    const prepare = async () => {
+      const person = await server.addPerson(100);
+      const { epoch } = person.account;
+      const request = taskRequest('answer');
+      const { estimateId } = await person.json<Estimate>('POST', '/estimates', { request, epoch });
+      const send = () => person.send('POST', '/runs', { request, estimateId, epoch });
+      return { person, send };
+    };
+    const expectOneCharge = async (person: Person, response: Response) => {
+      const { id } = JobSchema.parse(await response.json());
+      expect((await person.events(id)).at(-1)?.kind).toBe('run.completed');
+      expect(server.executor.started.filter((started) => started === id)).toHaveLength(1);
+      expect(await server.count('runs', person)).toBe(1);
+      expect(await server.count('reservations', person)).toBe(1);
+      const { balance } = CreditStatementSchema.parse(await person.json('GET', '/credits'));
+      expect(balance).toEqual({ granted: 100, reserved: 0, settled: 4, available: 96 });
+    };
+    const untilExpired = () => new Promise((resolve) => setTimeout(resolve, 1_100));
+
+    it('makes the first run if the fault came before the commit', async () => {
+      const { person, send } = await prepare();
+      server.breakNextCommit('reserve:', 'before');
+      expect(await refusalOf(await send())).toEqual(FAILED);
+      expect(await server.count('runs', person)).toBe(0);
+      const response = await send();
+      expect(response.status).toBe(201);
+      await expectOneCharge(person, response);
+    });
+
+    it('continues the stored run if the answer to the commit was lost', async () => {
+      const { person, send } = await prepare();
+      server.breakNextCommit('reserve:', 'after');
+      expect(await refusalOf(await send())).toEqual(FAILED);
+      expect(await server.count('runs', person)).toBe(1);
+      await untilExpired();
+      const responses = await Promise.all([send(), send(), send()]);
+      expect(responses.map(({ status }) => status)).toEqual([200, 200, 200]);
+      await expectOneCharge(person, responses[0]);
+    });
+
+    it('returns the finished run if only the answer to the browser was lost', async () => {
+      const { person, send } = await prepare();
+      await expectOneCharge(person, await send());
+      await untilExpired();
+      const response = await send();
+      expect(response.status).toBe(200);
+      await expectOneCharge(person, response);
+    });
+
+    it.each(['before', 'after'] as const)(
+      'is not needed for a fault %s the commit of a charge',
+      async (moment) => {
+        const { person, send } = await prepare();
+        server.breakNextCommit('settle:', moment);
+        await expectOneCharge(person, await send());
+      },
+    );
+
+    it('is not needed to stop a run that never started', async () => {
+      const { person, send } = await prepare();
+      server.breakNextCommit('reserve:', 'after');
+      expect(await refusalOf(await send())).toEqual(FAILED);
+      const { runs } = await person.json<AccountExport>('GET', '/me/data');
+      const job = await person.json<Job>('POST', `/runs/${runs[0]?.id ?? ''}/cancel`);
+      expect(job.status).toBe('cancelled');
+      const { balance } = CreditStatementSchema.parse(await person.json('GET', '/credits'));
+      expect(balance).toMatchObject({ reserved: 0, settled: 0 });
+      expect((await (await send()).json()) as Job).toMatchObject({ status: 'cancelled' });
+    });
   });
 
   it('refuses an expired estimate', async () => {

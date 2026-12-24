@@ -99,15 +99,25 @@ export const AccountSchema = z.strictObject({
 });
 export type Account = z.infer<typeof AccountSchema>;
 
+/**
+ * The server runs simulated tasks only. `TaskRequest` already ties mock mode to simulated
+ * credits, so this also refuses every task that would cost money. Another mode needs a new
+ * contract version.
+ */
+const MockTaskRequestSchema = TaskRequestSchema.refine(({ mode }) => mode === 'mock', {
+  error: 'The local server accepts only mock mode',
+  path: ['mode'],
+});
+
 /** `epoch` is the one the client knows. Another one is refused with STATE_RESET. */
 export const CreateEstimateRequestSchema = z.strictObject({
-  request: TaskRequestSchema,
+  request: MockTaskRequestSchema,
   epoch: UuidSchema,
 });
 export type CreateEstimateRequest = z.infer<typeof CreateEstimateRequestSchema>;
 
 export const CreateRunRequestSchema = z.strictObject({
-  request: TaskRequestSchema,
+  request: MockTaskRequestSchema,
   estimateId: UuidSchema,
   epoch: UuidSchema,
 });
