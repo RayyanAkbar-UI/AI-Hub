@@ -7,8 +7,10 @@ type PlainKey = { [K in MessageKey]: ParamsFor<K> extends undefined ? K : never 
 /** Adding an error code without a message in both languages fails type checking. */
 export const ERROR_MESSAGE_KEYS = {
   INVALID_INPUT: 'error.invalidInput',
+  NOT_SIGNED_IN: 'error.notSignedIn',
   FORBIDDEN: 'error.forbidden',
   MODE_DISABLED: 'error.modeDisabled',
+  RUNS_PAUSED: 'error.runsPaused',
   CAPABILITY_UNAVAILABLE: 'error.unavailable',
   QUOTA_EXCEEDED: 'error.quotaExceeded',
   ESTIMATE_EXPIRED: 'error.estimateExpired',
@@ -19,6 +21,7 @@ export const ERROR_MESSAGE_KEYS = {
   JOB_CANCELLED: 'error.jobCancelled',
   VALIDATION_FAILED: 'error.validationFailed',
   UNKNOWN_USAGE: 'error.unknownUsage',
+  SERVER_FAILED: 'error.serverFailed',
   STATE_RESET: 'error.stateReset',
   APP_OUTDATED: 'error.appOutdated',
 } as const satisfies Record<ErrorCode, PlainKey>;

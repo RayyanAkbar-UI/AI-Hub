@@ -25,6 +25,7 @@ After an approved change, raise `CONTRACT_VERSION`, run `pnpm contracts:write` a
 | 2.0.0 | Safe state for several tabs, frozen in `contracts.v2.json`. [ADR-009](ADR-009-tab-safe-state.md) lists the changes. `contracts.v1.json` stays as it was accepted. |
 | 2.1.0 | Additions for the demo journeys. [ADR-010](ADR-010-demo-journeys.md) lists them. |
 | 2.2.0 | Two error codes for P2-01, see below. No field changed. |
+| 2.3.0 | Bodies of the local server's `/api/v1` and three error codes for P2-02, see below. No existing field changed. |
 
 ### Error codes of 2.2.0
 
@@ -36,6 +37,38 @@ After an approved change, raise `CONTRACT_VERSION`, run `pnpm contracts:write` a
 `CAPABILITY_UNAVAILABLE` now always means that a model or function does not exist or is switched off, and `VALIDATION_FAILED` that stored data cannot be read. `retryable` is true for both new codes. It only allows the interface to offer another try. Nothing repeats a call on its own.
 
 Events and jobs carry error codes, but they are not stored in the browser. The stored data and the database version therefore stay as they are, and an older tab can read them.
+
+### Local server and error codes of 2.3.0
+
+`packages/contracts/src/server.ts` has the request and response bodies. Estimates, jobs, run events and errors keep the schemas they already have. ADR-013 decides how the server works.
+
+| Route | Request | Response |
+| --- | --- | --- |
+| `GET /models` | | `ModelList` |
+| `POST /auth/invite/redeem` | `RedeemInviteRequest` | `Account` |
+| `POST /auth/sign-in` | `SignInRequest` | `Account` |
+| `GET /me` | | `Account` |
+| `GET /me/data` | | `AccountExport` |
+| `GET /credits` | | `CreditStatement` |
+| `POST /estimates` | `CreateEstimateRequest` | `Estimate` |
+| `POST /runs` | `CreateRunRequest` | `Job` |
+| `POST /admin/beta/invites` | `CreateInviteRequest` | `CreatedInvite` |
+| `POST /admin/beta/pause`, `GET /admin/beta/spend` | `PauseRequest` | `BetaSpend` |
+
+- An account has an epoch, and estimates and runs carry the epoch that the client knows. Deleting the data of the account replaces it. A request with another epoch gets `STATE_RESET`, as in the browser.
+- The new amounts are all in simulated credits. The shared `TaskRequest`, `Estimate` and `Job` can also describe other modes and real money, so the request bodies narrow them: `CreateEstimateRequest` and `CreateRunRequest` accept only mock mode, and with it only simulated credits. Local mode or live mode on the server would need a new contract version.
+- The server refuses any other mode with `MODE_DISABLED` before it makes an estimate, a reservation or a run. P2-02 has to test this at the HTTP boundary and check that nothing was written.
+- `AccountExport` has all content the server stores about a person: the account, the address, the consents, the runs with their events, which hold the answers, and the ledger. It leaves out the password hash and the sessions, because they sign the person in, and technical records without content: the used invite, the audit records, estimates that were not used, the hash of each request and the counter of sign-in attempts.
+- A wrong address or password at sign-in gets `INVALID_INPUT`, because `NOT_SIGNED_IN` would ask the person to do what they just did.
+- `ModelList.sources` says why a source has no models, for example because Ollama is not installed.
+
+| Code | HTTP | Meaning | `retryable` |
+| --- | --- | --- | --- |
+| `NOT_SIGNED_IN` | 401 | Nobody is signed in, or the session has ended. `FORBIDDEN` now only means that a signed-in person lacks the right. | false |
+| `RUNS_PAUSED` | 503 | An administrator has paused new runs for everyone. `MODE_DISABLED` still means that a mode is switched off. | true |
+| `SERVER_FAILED` | 500 | The local server itself had a fault, such as a lost database connection. It does not say whether credits were charged. | true |
+
+After `SERVER_FAILED`, the outcome can be unknown. A client repeats the request with the same `clientRequestId`, and the server answers with the run that already exists, so a repeat never makes a second reservation or a second charge. A reservation whose usage is unknown stays until it is settled. P2-02 has to test a repeat after a fault before, during and after the commit.
 
 ## Changes to the draft in docs/04
 

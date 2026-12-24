@@ -293,8 +293,10 @@ export const id = {
 
   'error.title': 'Terjadi masalah',
   'error.invalidInput': 'Permintaan tidak valid. Periksa isian Anda, lalu coba lagi.',
+  'error.notSignedIn': 'Anda belum masuk atau sesi Anda telah berakhir. Masuk untuk melanjutkan.',
   'error.forbidden': 'Anda tidak memiliki izin untuk tindakan ini.',
   'error.modeDisabled': 'Mode ini tidak aktif.',
+  'error.runsPaused': 'Tugas baru sedang dijeda untuk semua orang. Coba lagi nanti.',
   'error.unavailable': 'Fitur ini belum tersedia.',
   'error.quotaExceeded': 'Kredit tidak mencukupi.',
   'error.estimateExpired': 'Estimasi sudah kedaluwarsa. Jalankan tugas lagi.',
@@ -307,6 +309,7 @@ export const id = {
   'error.validationFailed':
     'Data demo di perangkat ini tidak dapat dibaca. Hapus data demo untuk memulai lagi.',
   'error.unknownUsage': 'Pemakaian belum dapat dipastikan.',
+  'error.serverFailed': 'Server mengalami gangguan. Coba lagi sebentar lagi.',
   'error.stateReset': 'Data demo telah dihapus. Jalankan tugas lagi.',
   'error.appOutdated':
     'Versi AI Hub yang lebih baru sudah digunakan. Tutup semua tab AI Hub, lalu buka lagi.',
