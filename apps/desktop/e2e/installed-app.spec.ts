@@ -2,7 +2,9 @@ import { sampleArtifacts } from '@ai-hub/fixtures';
 import { createTranslator, type Translate } from '@ai-hub/i18n';
 import { expect, test, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
+import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { cpus } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
@@ -373,6 +375,41 @@ test('keeps two open windows in step', async () => {
   await show(app.page, 'conversations');
   await expect(app.page.getByRole('main').getByText('Second window')).toBeVisible();
   await expect(second.locator('.message-assistant')).toHaveCount(1);
+  await close(app);
+});
+
+// An experiment for one run, taken out again afterwards. A lost key does not stop it.
+test('compares keys that are held with keys that are released at once', async () => {
+  test.setTimeout(900_000);
+  const app = await start();
+  const { page } = app;
+  const normal = await pixelRatio(page);
+  await recordKeys(page);
+  const busy = Array.from({ length: cpus().length * 3 }, () =>
+    spawn(process.execPath, ['-e', 'for (;;);'], { stdio: 'ignore' }),
+  );
+  const lost = { held: 0, released: 0 };
+  try {
+    for (let press = 1; press <= 40; press += 1) {
+      const kind = press % 2 === 0 ? 'held' : 'released';
+      const ratio = await pixelRatio(page);
+      const key = ratio === normal ? '+' : '0';
+      await takeKeys(page);
+      const focus = pressWithCtrl(key, kind === 'held');
+      const deadline = Date.now() + 5_000;
+      let isChanged = false;
+      while (!isChanged && Date.now() < deadline) {
+        isChanged = (await pixelRatio(page)) !== ratio;
+        if (!isChanged) await sleep(50);
+      }
+      if (!isChanged) lost[kind] += 1;
+      const result = isChanged ? 'worked' : 'LOST';
+      console.log(`Press ${press} ${key} ${kind} ${result}. ${focus}; ${await takeKeys(page)}`);
+    }
+  } finally {
+    for (const child of busy) child.kill();
+  }
+  console.log(`Lost of 20 each: ${JSON.stringify(lost)}`);
   await close(app);
 });
 

@@ -231,7 +231,7 @@ const HOLD_MS = 100;
  * Presses Ctrl and this key in the app's window. Returns where the keyboard focus was directly
  * before and some time after that, with the time of each look.
  */
-export const pressWithCtrl = (key: ZoomKey): string =>
+export const pressWithCtrl = (key: ZoomKey, isHeld = true): string =>
   powershell(`
     ${FOCUS}
     ${HOLD}
@@ -239,7 +239,11 @@ export const pressWithCtrl = (key: ZoomKey): string =>
     if (-not (New-Object -ComObject WScript.Shell).AppActivate($app.Id)) { throw 'No window' }
     Start-Sleep -Milliseconds 400
     $before = [AiHub.Focus]::Describe()
-    [AiHub.Keys]::HoldWithCtrl(${KEY_CODES[key]}, ${HOLD_MS})
+    if ('${isHeld}' -eq 'true') { [AiHub.Keys]::HoldWithCtrl(${KEY_CODES[key]}, ${HOLD_MS}) }
+    else {
+      Add-Type -AssemblyName System.Windows.Forms
+      [System.Windows.Forms.SendKeys]::SendWait('${key === '+' ? '^{ADD}' : '^0'}')
+    }
     Start-Sleep -Milliseconds 400
     "before: $before; after: $([AiHub.Focus]::Describe())"`);
 
