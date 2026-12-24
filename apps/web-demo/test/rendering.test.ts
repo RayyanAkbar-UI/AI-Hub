@@ -126,6 +126,7 @@ const conversation = (
       onEdit: () => undefined,
       onSendEdit: () => undefined,
       onVersion: () => undefined,
+      liveEndRef: null,
     }),
   );
 
@@ -200,6 +201,45 @@ describe.each(['id', 'en'] as const)('in %s', (locale) => {
     expect(html).toContain(t('stage.other'));
     expect(html).not.toContain('a_new_code');
     expect(html.split(t('run.step', { current: 2, total: 3 }))).toHaveLength(2);
+  });
+
+  it('keeps a run below its own question if another one follows', () => {
+    const question = (n: number, parentId: string | null) =>
+      answer(n, { role: 'user', modelId: null, parentId });
+    const messages = [question(1, null), question(2, uuid(1)), answer(11, { parentId: uuid(2) })];
+    const run = (questionId: string | null): ActiveRun => ({
+      ...newRun('mock-model-a'),
+      runId: uuid(20),
+      questionId,
+      answers: [
+        {
+          messageId: uuid(30),
+          modelId: 'mock-model-a',
+          stage: null,
+          text: 'Sedang ditulis',
+          status: 'running',
+        },
+      ],
+      steps: [{ kind: 'progress', stage: 'opening_page', completed: null, total: null }],
+      artifacts: [file],
+      citations: [citation],
+    });
+    const parts = [
+      'Jawaban 1<',
+      'Sedang ditulis',
+      t('stage.opening_page'),
+      file.displayName,
+      citation.sourceUrl,
+    ];
+    const order = (questionId: string | null, last: string[]): boolean => {
+      const html = conversation(locale, messages, run(questionId));
+      const places = last.map((part) => html.indexOf(part));
+      return places.every((place, n) => place > (places[n - 1] ?? 0));
+    };
+    expect(order(uuid(1), [...parts, 'Jawaban 2<', 'Jawaban 11<'])).toBe(true);
+    const [first = '', ...live] = parts;
+    expect(order(uuid(2), [first, 'Jawaban 2<', 'Jawaban 11<', ...live])).toBe(true);
+    expect(order(null, [first, 'Jawaban 2<', 'Jawaban 11<', ...live])).toBe(true);
   });
 
   it('shows one version of a question and names its place among all of them', () => {

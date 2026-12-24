@@ -215,6 +215,61 @@ for (const locale of ['id', 'en'] as const) {
       await expect(page.locator('.message-assistant')).not.toContainText(t('history.stopped'));
     });
 
+    for (const ending of ['completed', 'stopped'] as const) {
+      test(`an answer stays below its question if another tab asks the next one, ${ending}`, async ({
+        page,
+        context,
+      }) => {
+        await holdAnswers(page);
+        await open(page);
+        const prompt = page.getByRole('textbox', { name: text[locale].prompt });
+        await prompt.fill('Satu');
+        await expectCost(page);
+        await prompt.press('Enter');
+        await release(page);
+        await expect(answers(page).first()).not.toBeEmpty();
+        const other = await context.newPage();
+        await other.goto(page.url());
+        await expect(questions(other)).toHaveText(['Satu']);
+        await runTask(other, locale, 'Dua');
+
+        const roles = () =>
+          page
+            .locator('.messages .message')
+            .evaluateAll((cards) =>
+              cards.map((card) => (card.classList.contains('message-user') ? 'user' : 'answer')),
+            );
+        const inOrder = ['user', 'answer', 'user', 'answer'];
+        const own = page.locator('.message').nth(1);
+        await expect(questions(page)).toHaveText(['Satu', 'Dua']);
+        expect(await roles()).toEqual(inOrder);
+        await expect(own).toContainText(t('run.running'));
+        const length = (await own.locator('.message-text').innerText()).length;
+        await release(page);
+        await expect
+          .poll(async () => (await own.locator('.message-text').innerText()).length)
+          .toBeGreaterThan(length);
+        expect(await roles()).toEqual(inOrder);
+        await expect(own).toBeInViewport();
+
+        if (ending === 'stopped') await page.keyboard.press('Escape');
+        else await release(page, true);
+        await expect(status(page)).toHaveText(
+          ending === 'stopped' ? t('run.cancelled') : text[locale].completed,
+        );
+        expect(await roles()).toEqual(inOrder);
+        await expect(own).not.toContainText(t('run.running'));
+        if (ending === 'stopped') await expect(own).toContainText(t('history.stopped'));
+        const { messages } = await storedState(page);
+        const [first, answer, second, last] = messages;
+        expect(messages).toHaveLength(4);
+        expect(answer?.parentId).toBe(first?.id);
+        expect(second?.parentId).toBe(first?.id);
+        expect(last?.parentId).toBe(second?.id);
+        await expect(page.getByText(t('question.versions'))).toHaveCount(0);
+      });
+    }
+
     test('cancel changes nothing, and an empty or refused version keeps its text', async ({
       page,
     }) => {

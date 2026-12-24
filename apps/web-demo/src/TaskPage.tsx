@@ -97,7 +97,7 @@ export const TaskPage = ({
     setEdits({});
   }
   const prompt = useRef<HTMLTextAreaElement>(null);
-  const threadEnd = useRef<HTMLDivElement>(null);
+  const liveEnd = useRef<HTMLDivElement>(null);
 
   const taskType = view === 'chat' ? chatMode : VIEW_TASK[view];
   const enabled = models.filter((model) => model.enabled);
@@ -242,7 +242,7 @@ export const TaskPage = ({
   const followed = useRef<Uuid | null>(null);
   const shownRunId = shownRun?.runId ?? null;
   useLayoutEffect(() => {
-    const end = threadEnd.current;
+    const end = liveEnd.current;
     if (!end || shownRunId === null || liveLength === 0) return;
     const started = followed.current !== shownRunId;
     followed.current = shownRunId;
@@ -303,9 +303,9 @@ export const TaskPage = ({
         estimate={isBlocked ? null : <EstimateLine shown={estimate} />}
         onEdit={setEdit}
         onSendEdit={sendEdit}
+        liveEndRef={liveEnd}
         onVersion={(questionId) => conversationId && onBranch(conversationId, questionId)}
       />
-      <div ref={threadEnd} className="thread-end" />
 
       {unavailable && (
         <p className="warning">

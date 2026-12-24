@@ -682,8 +682,8 @@ select {
 }
 
 /* Room for the composer below, when a growing answer is followed. */
-.thread-end {
-  margin-top: calc(-1 * var(--ah-space-6));
+.live-end {
+  margin-top: calc(-1 * var(--ah-space-4));
   scroll-margin-bottom: 440px;
 }
 
@@ -745,6 +745,12 @@ select {
   color: var(--ah-accent-text);
   font-family: var(--ah-font-mono);
   line-height: 1;
+}
+
+.live,
+.live-answers {
+  display: grid;
+  gap: var(--ah-space-4);
 }
 
 .question-editor {

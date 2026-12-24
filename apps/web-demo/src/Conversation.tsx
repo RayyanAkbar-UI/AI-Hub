@@ -8,7 +8,7 @@ import type {
 } from '@ai-hub/contracts';
 import { formatTimestamp } from '@ai-hub/i18n';
 import { CircleAlert, CircleCheck, LoaderCircle, RotateCcw } from 'lucide-react';
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { ArtifactReference, ArtifactTile } from './ArtifactTile.tsx';
 import type { Branch } from './branches.ts';
 import { stageText } from './demo-text.ts';
@@ -218,6 +218,7 @@ export const Conversation = ({
   onEdit,
   onSendEdit,
   onVersion,
+  liveEndRef,
 }: {
   readonly state: LocalState;
   /** The part of the conversation on the screen. */
@@ -238,6 +239,8 @@ export const Conversation = ({
   readonly onEdit: (questionId: Uuid, text: string | null) => void;
   readonly onSendEdit: (question: Message) => void;
   readonly onVersion: (questionId: Uuid) => void;
+  /** The end of the run that is being shown, wherever it stands. */
+  readonly liveEndRef: Ref<HTMLDivElement>;
 }) => {
   const { t } = usePreferences();
   const { messages, turns } = branch;
@@ -256,84 +259,91 @@ export const Conversation = ({
   }
 
   const groups = groupMessages(messages);
+  const turnItems = groups.map((group) => {
+    const [first] = group;
+    const turn = first && turns.get(first.id);
+    if (turn) {
+      const edited = edits[first.id];
+      return (
+        // Named after its place, so that the focus stays when another version is shown.
+        <li key={`after-${turn.previousId ?? 'nothing'}`}>
+          <MessageCard
+            message={first}
+            citations={state.citations}
+            modelName={modelName}
+            editor={
+              edited !== undefined && (
+                <QuestionEditor
+                  key={first.id}
+                  text={edited}
+                  canSend={canSendEdit}
+                  estimate={estimate}
+                  onChange={(text) => onEdit(first.id, text)}
+                  onSend={() => onSendEdit(first)}
+                  onCancel={() => onEdit(first.id, null)}
+                />
+              )
+            }
+            actions={
+              <QuestionActions
+                turn={turn}
+                isEditing={edited !== undefined}
+                onEdit={() => onEdit(first.id, textOf(first))}
+                onVersion={onVersion}
+              />
+            }
+          />
+        </li>
+      );
+    }
+    return (
+      <li key={first?.id} className={group.length > 1 ? 'comparison' : undefined}>
+        {group.map((message) => (
+          <MessageCard
+            key={message.id}
+            message={message}
+            citations={state.citations}
+            modelName={modelName}
+          />
+        ))}
+      </li>
+    );
+  });
+
+  // A run stays below its own question, also if another tab has asked the next one meanwhile.
+  const ownIndex = groups.findIndex(([first]) => first?.id === run?.questionId);
+  const nextIndex = groups.findIndex(
+    ([first], index) => index > ownIndex && first?.role === 'user',
+  );
+  const liveIndex = ownIndex < 0 || nextIndex < 0 ? groups.length : nextIndex;
+  const isComparison =
+    run !== null && run.answers.length > 1 && run.answers.every(({ stage }) => stage === null);
+  const live = run && (
+    <li key="live" className="live">
+      {run.answers.length > 0 && (
+        <div className={isComparison ? 'comparison' : 'live-answers'}>
+          {run.answers.map((answer) => (
+            <LiveCard
+              key={answer.messageId}
+              answer={answer}
+              modelName={modelName(answer.modelId)}
+            />
+          ))}
+        </div>
+      )}
+      <Progress run={run} />
+      {run.artifacts.map((artifact) => (
+        <ArtifactTile key={artifact.id} artifact={artifact} />
+      ))}
+      <Sources citations={run.citations} />
+      <div ref={liveEndRef} className="live-end" />
+    </li>
+  );
   const lastQuestion = messages.findLast(({ role }) => role === 'user');
   return (
     <section className="conversation" aria-labelledby="conversation-title">
       <h2 id="conversation-title">{t('history.title')}</h2>
-      <ol className="messages">
-        {groups.map((group) => {
-          const [first] = group;
-          const turn = first && turns.get(first.id);
-          if (turn) {
-            const edited = edits[first.id];
-            return (
-              // Named after its place, so that the focus stays when another version is shown.
-              <li key={`after-${turn.previousId ?? 'nothing'}`}>
-                <MessageCard
-                  message={first}
-                  citations={state.citations}
-                  modelName={modelName}
-                  editor={
-                    edited !== undefined && (
-                      <QuestionEditor
-                        key={first.id}
-                        text={edited}
-                        canSend={canSendEdit}
-                        estimate={estimate}
-                        onChange={(text) => onEdit(first.id, text)}
-                        onSend={() => onSendEdit(first)}
-                        onCancel={() => onEdit(first.id, null)}
-                      />
-                    )
-                  }
-                  actions={
-                    <QuestionActions
-                      turn={turn}
-                      isEditing={edited !== undefined}
-                      onEdit={() => onEdit(first.id, textOf(first))}
-                      onVersion={onVersion}
-                    />
-                  }
-                />
-              </li>
-            );
-          }
-          return (
-            <li key={first?.id} className={group.length > 1 ? 'comparison' : undefined}>
-              {group.map((message) => (
-                <MessageCard
-                  key={message.id}
-                  message={message}
-                  citations={state.citations}
-                  modelName={modelName}
-                />
-              ))}
-            </li>
-          );
-        })}
-        {run && run.answers.length > 0 && (
-          <li
-            className={
-              run.answers.length > 1 && run.answers.every(({ stage }) => stage === null)
-                ? 'comparison'
-                : undefined
-            }
-          >
-            {run.answers.map((answer) => (
-              <LiveCard
-                key={answer.messageId}
-                answer={answer}
-                modelName={modelName(answer.modelId)}
-              />
-            ))}
-          </li>
-        )}
-      </ol>
-      {run && <Progress run={run} />}
-      {run?.artifacts.map((artifact) => (
-        <ArtifactTile key={artifact.id} artifact={artifact} />
-      ))}
-      {run && <Sources citations={run.citations} />}
+      <ol className="messages">{live ? turnItems.toSpliced(liveIndex, 0, live) : turnItems}</ol>
       <div className="conversation-footer">
         <p className="helper">{t('history.count', { count: storedCount })}</p>
         {lastQuestion && canAnswerAgain && (
