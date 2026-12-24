@@ -1,4 +1,4 @@
-import { canRunPostgres } from '@ai-hub/storage/test-cluster';
+import { canRunPostgres } from '../../storage/test/cluster.ts';
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createEngine } from '../../../apps/api/src/engine.ts';

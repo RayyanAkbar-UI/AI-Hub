@@ -1,11 +1,11 @@
 import type { RunEvent, TaskRequest, Uuid } from '@ai-hub/contracts';
-import { createMockProvider, type ModelProvider } from '@ai-hub/providers';
-import { canRunPostgres } from '@ai-hub/storage/test-cluster';
+import { createTranslator } from '@ai-hub/i18n';
+import { canRunPostgres } from '../../storage/test/cluster.ts';
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { createEngine } from '../../../apps/api/src/engine.ts';
 import { createTestServer, type TestServer } from '../../../apps/api/test/support.ts';
 import type { ServerClient } from '../src/client.ts';
+import { createTroubledEngine } from './troubled-engine.ts';
 import {
   begin,
   collect,
@@ -22,29 +22,6 @@ const agent = (prompt: string): TaskRequest =>
     taskType: 'agent',
     toolPolicy: { allowedCapabilities: ['computer'], requireApproval: true },
   });
-
-/** `no-usage` in a prompt: the model never says what it used. `hang`: it writes until stopped. */
-const createTroubledProvider = (): ModelProvider => {
-  const mock = createMockProvider({ pause: async () => undefined });
-  return {
-    ...mock,
-    stream: async function* (request, signal, call): AsyncGenerator<RunEvent> {
-      let seq = 0;
-      for await (const event of mock.stream(request, signal, call)) {
-        if (request.prompt.includes('no-usage') && event.kind === 'usage.reported') continue;
-        seq += 1;
-        yield { ...event, seq };
-        if (request.prompt.includes('hang') && event.kind === 'text.delta') {
-          await new Promise((resolve) => {
-            if (signal.aborted) resolve(undefined);
-            signal.addEventListener('abort', resolve, { once: true });
-          });
-          return;
-        }
-      }
-    },
-  };
-};
 
 describe.skipIf(!canRunPostgres)('the client of the local server', () => {
   let server: TestServer;
@@ -88,7 +65,7 @@ describe.skipIf(!canRunPostgres)('the client of the local server', () => {
 
   beforeAll(async () => {
     server = await createTestServer({
-      engine: createEngine({ provider: createTroubledProvider(), pauseMs: 5 }),
+      engine: createTroubledEngine(5),
     });
   }, 60_000);
   afterEach(async () => {
@@ -305,6 +282,22 @@ describe.skipIf(!canRunPostgres)('the client of the local server', () => {
     expect((await client.loadState()).messages[1]?.contentParts).toContainEqual(
       expect.objectContaining({ type: 'tool_call_result', outcome: 'denied' }),
     );
+  });
+
+  it('stores that an approved action never happened', async () => {
+    const { client } = await enter();
+    const { id } = await begin(client, agent('stuck'));
+    const { payload } = await until(client, id, 'tool.approval_required');
+    const { toolCallId } = payload;
+    await client.decideApproval({ runId: id, toolCallId, decision: 'approve' });
+    await until(client, id, 'tool.decided');
+    await client.cancel(id);
+    expect((await client.loadState()).messages[1]?.contentParts).toContainEqual({
+      type: 'tool_call_result',
+      toolCallId,
+      outcome: 'denied',
+      summary: createTranslator('id')('server.actionMissed'),
+    });
   });
 
   it('shows the credits of a task whose question could not be stored', async () => {

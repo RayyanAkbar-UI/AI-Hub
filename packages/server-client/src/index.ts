@@ -1,10 +1,13 @@
+export { createBrowserTabSignal } from '@ai-hub/mock-client/local-state';
+export { createBrowserData } from './browser-data.ts';
 export {
-  createIndexedDbStateStore,
-  createBrowserTabSignal,
-  type StateStore,
-  type TabSignal,
-} from '@ai-hub/mock-client/local-state';
-export type { ConnectionState, RunCredits, Restored, RestoredRun, ServerClient } from './client.ts';
+  QuestionNotStoredError,
+  type ConnectionState,
+  type RunCredits,
+  type Restored,
+  type RestoredRun,
+  type ServerClient,
+} from './client.ts';
 export {
   createServerSession,
   type FullExport,
@@ -13,4 +16,4 @@ export {
   type SessionView,
   type SignedOutReason,
 } from './session.ts';
-export { createObservable, type Observable } from './observable.ts';
+export type { Observable } from './observable.ts';

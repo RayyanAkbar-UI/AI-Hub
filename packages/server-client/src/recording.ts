@@ -1,6 +1,26 @@
-import type { Locale, RunEvent, TaskRequest, Uuid } from '@ai-hub/contracts';
+import type { ContentPart, Locale, RunEvent, TaskRequest, Uuid } from '@ai-hub/contracts';
 import { toolSummary } from '@ai-hub/fixtures';
+import { createTranslator } from '@ai-hub/i18n';
 import { createTaskRecord, planTask, type TaskRecord } from '@ai-hub/orchestrator';
+
+/** An action that the person approved, but that never happened because the run ended first. */
+const missedAction = (events: readonly RunEvent[], locale: Locale): ContentPart | undefined => {
+  const approved = events.find(
+    ({ kind, payload }) => kind === 'tool.decided' && payload.outcome === 'approved',
+  );
+  if (approved?.kind !== 'tool.decided') return undefined;
+  const { toolCallId } = approved.payload;
+  const isDone = events.some(
+    ({ kind, payload }) =>
+      kind === 'tool.progress' &&
+      payload.toolCallId === toolCallId &&
+      payload.completedSteps !== null &&
+      payload.completedSteps === payload.totalSteps,
+  );
+  if (isDone) return undefined;
+  const summary = createTranslator(locale)('server.actionMissed');
+  return { type: 'tool_call_result', toolCallId, outcome: 'denied', summary };
+};
 
 /**
  * What a finished run wrote, in the form in which the demo stores it. The server chooses the IDs
@@ -44,5 +64,17 @@ export const recordRun = (
         record.apply(event);
     }
   }
-  return record;
+  const missed = missedAction(events, locale);
+  if (!missed) return record;
+  return {
+    citations: () => record.citations(),
+    answers: () => {
+      const [first, ...others] = record.answers();
+      if (first) return [{ ...first, contentParts: [...first.contentParts, missed] }, ...others];
+      // The run was stopped before it wrote anything else.
+      const { modelId } = request;
+      const id = answerIds[0] ?? newId();
+      return [{ id, modelId, stage: null, contentParts: [missed], ending: 'stopped' }];
+    },
+  };
 };

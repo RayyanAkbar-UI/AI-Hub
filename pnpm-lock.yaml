@@ -456,9 +456,6 @@ importers:
       '@ai-hub/providers':
         specifier: workspace:*
         version: link:../providers
-      '@ai-hub/storage':
-        specifier: workspace:*
-        version: link:../storage
 
   packages/storage:
     dependencies:

@@ -567,6 +567,8 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
         isFault(error) ||
         (faults.length > 0 && (hasCode(error, 'RATE_LIMITED') || hasCode(error, 'NOT_SIGNED_IN')));
       if (!isOpen) await forget(intent, epoch);
+      // Too few credits or a pause: the numbers on the screen were too old.
+      void refreshCredits();
       throw error;
     }
     const run = await adopt(intent, job, epoch);
