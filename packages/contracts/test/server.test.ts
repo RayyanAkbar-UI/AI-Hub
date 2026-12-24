@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AccountExportSchema,
   AccountSchema,
   CreateEstimateRequestSchema,
   CreateRunRequestSchema,
@@ -45,6 +46,11 @@ describe('bodies of the local server', () => {
     expect(accepts(AccountSchema, { ...account, consent: null })).toBe(true);
     expect(accepts(AccountSchema, { ...account, role: 'owner' })).toBe(false);
     expect(accepts(AccountSchema, { ...account, email: 'a@contoh.test' })).toBe(false);
+
+    const everything = { account, email: 'a@contoh.test', consents: [], runs: [], ledger: [] };
+    expect(accepts(AccountExportSchema, everything)).toBe(true);
+    expect(accepts(AccountExportSchema, { ...everything, email: undefined })).toBe(false);
+    expect(accepts(AccountExportSchema, { ...everything, password: 'x' })).toBe(false);
   });
 
   it('refuses an unusable invite, address, password or name', () => {

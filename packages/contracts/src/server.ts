@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ConsentRecordSchema } from './content.ts';
-import { JobSchema } from './jobs.ts';
+import { JobSchema, RunEventSchema } from './jobs.ts';
 import { LocaleSchema } from './locale.ts';
 import { ModelDescriptorSchema, UnavailableReasonSchema } from './models.ts';
 import { SimulatedCreditsSchema } from './money.ts';
@@ -114,11 +114,13 @@ export const CreateRunRequestSchema = z.strictObject({
 });
 export type CreateRunRequest = z.infer<typeof CreateRunRequestSchema>;
 
-/** GET /me/data */
+/** GET /me/data: everything the server stores about the person, except what signs them in. */
 export const AccountExportSchema = z.strictObject({
   account: AccountSchema,
+  email: EmailSchema,
   consents: z.array(ConsentRecordSchema),
-  runs: z.array(JobSchema),
+  /** The events hold the answers. The server does not store the prompts. */
+  runs: z.array(z.strictObject({ job: JobSchema, events: z.array(RunEventSchema) })),
   ledger: z.array(LedgerEntrySchema),
 });
 export type AccountExport = z.infer<typeof AccountExportSchema>;

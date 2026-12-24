@@ -58,6 +58,8 @@ Events and jobs carry error codes, but they are not stored in the browser. The s
 - An account has an epoch, and estimates and runs carry the epoch that the client knows. Deleting the data of the account replaces it. A request with another epoch gets `STATE_RESET`, as in the browser.
 - The new amounts are all in simulated credits. The shared `TaskRequest`, `Estimate` and `Job` can also describe other modes and real money, so the request bodies narrow them: `CreateEstimateRequest` and `CreateRunRequest` accept only mock mode, and with it only simulated credits. Local mode or live mode on the server would need a new contract version.
 - The server refuses any other mode with `MODE_DISABLED` before it makes an estimate, a reservation or a run. P2-02 has to test this at the HTTP boundary and check that nothing was written.
+- `AccountExport` has everything the server stores about a person: the account, the address, the consents, the runs with their events, which hold the answers, and the ledger. It leaves out the password hash and the sessions.
+- A wrong address or password at sign-in gets `INVALID_INPUT`, because `NOT_SIGNED_IN` would ask the person to do what they just did.
 - `ModelList.sources` says why a source has no models, for example because Ollama is not installed.
 
 | Code | HTTP | Meaning | `retryable` |
