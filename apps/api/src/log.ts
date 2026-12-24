@@ -29,6 +29,8 @@ export type LogEvent =
   | 'run.finished'
   | 'run.executor_failed'
   | 'run.not_stored'
+  /** Has the code of what went wrong. The person sees UNKNOWN_USAGE. */
+  | 'run.usage_unknown'
   | 'run.charge_above_reservation';
 
 export type Log = (event: LogEvent, fields?: LogFields) => void;
