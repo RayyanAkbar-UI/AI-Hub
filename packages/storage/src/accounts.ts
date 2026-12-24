@@ -1,0 +1,263 @@
+import { createHash } from 'node:crypto';
+import { type Locale, type SimulatedCredits, type Uuid } from '@ai-hub/contracts';
+import { entryKey } from '@ai-hub/ledger';
+import { actAs, asAccount, inTransaction, single, StorageError, type Pool } from './database.ts';
+
+export type Role = 'tester' | 'admin';
+
+export interface StoredAccount {
+  readonly id: Uuid;
+  readonly role: Role;
+  readonly epoch: Uuid;
+}
+
+export interface StoredConsent {
+  readonly consentVersion: string;
+  readonly displayedLocale: Locale;
+  readonly grantedAt: Date;
+  readonly revokedAt: Date | null;
+}
+
+const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
+
+/** An invite is 256 random bits, so a plain hash cannot be guessed back. */
+export const hashInvite = sha256;
+
+export interface NewInvite {
+  readonly id: Uuid;
+  readonly tokenHash: string;
+  readonly role: Role;
+  readonly credits: SimulatedCredits;
+  readonly lifetimeSeconds: number;
+}
+
+const insertInvite = `INSERT INTO invites
+  (id, token_hash, role, simulated_credits, created_by, expires_at)
+  VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6)) RETURNING expires_at`;
+
+/** `auth` is the pool of the role aihub_auth. The app role cannot see invites. */
+export const createInvite = (auth: Pool, adminId: Uuid, invite: NewInvite): Promise<Date> =>
+  asAccount(auth, adminId, async (client) => {
+    const { rowCount } = await client.query(
+      "SELECT FROM accounts WHERE id = $1 AND role = 'admin' AND status = 'active'",
+      [adminId],
+    );
+    if (rowCount !== 1) throw new StorageError('not_an_admin');
+    const { rows } = await client.query<{ expires_at: Date }>(insertInvite, [
+      invite.id,
+      invite.tokenHash,
+      invite.role,
+      invite.credits,
+      adminId,
+      invite.lifetimeSeconds,
+    ]);
+    await client.query(
+      "INSERT INTO audit_events (actor_id, action, resource_id) VALUES ($1, 'invite.created', $2)",
+      [adminId, invite.id],
+    );
+    return single(rows).expires_at;
+  });
+
+/** Only for the setup command, which has the rights of the owner. */
+export const createFirstInvite = async (owner: Pool, invite: NewInvite): Promise<Date> => {
+  const { rows } = await owner.query<{ expires_at: Date }>(insertInvite, [
+    invite.id,
+    invite.tokenHash,
+    invite.role,
+    invite.credits,
+    null,
+    invite.lifetimeSeconds,
+  ]);
+  return single(rows).expires_at;
+};
+
+export interface Redemption {
+  readonly tokenHash: string;
+  readonly accountId: Uuid;
+  readonly epoch: Uuid;
+  readonly displayName: string;
+  readonly email: string;
+  readonly passwordHash: string;
+  readonly consentVersion: string;
+  readonly displayedLocale: Locale;
+}
+
+const UNIQUE_VIOLATION = '23505';
+
+const isUniqueViolation = (error: unknown): boolean =>
+  error instanceof Error && 'code' in error && error.code === UNIQUE_VIOLATION;
+
+/**
+ * Uses up the invite and creates the account with its first credits, all or nothing. An unknown,
+ * used or expired invite and an address that is taken give the same refusal, so that nobody can
+ * find out which one it was.
+ */
+export const redeemInvite = async (auth: Pool, redemption: Redemption): Promise<void> => {
+  const { accountId, tokenHash } = redemption;
+  try {
+    await inTransaction(auth, async (client) => {
+      await actAs(client, accountId);
+      // A second attempt waits here until the first one is stored, and then finds nothing.
+      const { rows } = await client.query<{ id: Uuid; role: Role; simulated_credits: number }>(
+        `SELECT id, role, simulated_credits FROM invites
+         WHERE token_hash = $1 AND used_by IS NULL AND expires_at > clock_timestamp()
+         FOR UPDATE`,
+        [tokenHash],
+      );
+      const [invite] = rows;
+      if (!invite) throw new StorageError('invite_refused');
+      await client.query('INSERT INTO accounts (id, role, epoch) VALUES ($1, $2, $3)', [
+        accountId,
+        invite.role,
+        redemption.epoch,
+      ]);
+      await client.query('INSERT INTO auth."user" (id, name, email) VALUES ($1, $2, $3)', [
+        accountId,
+        redemption.displayName,
+        redemption.email,
+      ]);
+      await client.query(
+        `INSERT INTO auth.account (id, "userId", "accountId", "providerId", password)
+         VALUES (gen_random_uuid(), $1, $2, 'credential', $3)`,
+        [accountId, accountId, redemption.passwordHash],
+      );
+      await client.query('INSERT INTO allowances (owner_id, granted) VALUES ($1, $2)', [
+        accountId,
+        invite.simulated_credits,
+      ]);
+      await client.query(
+        `INSERT INTO ledger_entries (owner_id, type, amount, idempotency_key)
+         VALUES ($1, 'grant', $2, $3)`,
+        [accountId, invite.simulated_credits, entryKey.grant(invite.id)],
+      );
+      await client.query(
+        `INSERT INTO consents (owner_id, consent_version, displayed_locale)
+         VALUES ($1, $2, $3)`,
+        [accountId, redemption.consentVersion, redemption.displayedLocale],
+      );
+      await client.query(
+        'UPDATE invites SET used_by = $1, used_at = clock_timestamp() WHERE id = $2',
+        [accountId, invite.id],
+      );
+      await client.query(
+        `INSERT INTO audit_events (actor_id, action, resource_id)
+         VALUES ($1, 'invite.redeemed', $2)`,
+        [accountId, invite.id],
+      );
+    });
+  } catch (error) {
+    throw isUniqueViolation(error) ? new StorageError('invite_refused') : error;
+  }
+};
+
+/**
+ * Adds credits once for each `grantId`. Repeating it changes nothing, and the same ID with
+ * another amount or person is refused.
+ */
+export const grantCredits = (
+  auth: Pool,
+  accountId: Uuid,
+  grant: { readonly grantId: Uuid; readonly credits: SimulatedCredits },
+): Promise<void> =>
+  asAccount(auth, accountId, async (client) => {
+    const { rowCount: known } = await client.query(
+      'SELECT FROM allowances WHERE owner_id = $1 FOR UPDATE',
+      [accountId],
+    );
+    if (known !== 1) throw new StorageError('not_found');
+    const key = entryKey.grant(grant.grantId);
+    const { rowCount: added } = await client.query(
+      `INSERT INTO ledger_entries (owner_id, type, amount, idempotency_key)
+       VALUES ($1, 'grant', $2, $3) ON CONFLICT (idempotency_key) DO NOTHING`,
+      [accountId, grant.credits, key],
+    );
+    if (added === 1) {
+      await client.query('UPDATE allowances SET granted = granted + $2 WHERE owner_id = $1', [
+        accountId,
+        grant.credits,
+      ]);
+      return;
+    }
+    // Row security hides the entry if it belongs to somebody else.
+    const { rowCount: same } = await client.query(
+      'SELECT FROM ledger_entries WHERE owner_id = $1 AND idempotency_key = $2 AND amount = $3',
+      [accountId, key, grant.credits],
+    );
+    if (same !== 1) throw new StorageError('same_key_other_content');
+  });
+
+/** Undefined if the account was deleted, even if a session is left. */
+export const findAccount = (app: Pool, accountId: Uuid): Promise<StoredAccount | undefined> =>
+  asAccount(app, accountId, async (client) => {
+    const { rows } = await client.query<StoredAccount>(
+      "SELECT id, role, epoch FROM accounts WHERE id = $1 AND status = 'active'",
+      [accountId],
+    );
+    return rows[0];
+  });
+
+export const listConsents = (app: Pool, accountId: Uuid): Promise<StoredConsent[]> =>
+  asAccount(app, accountId, async (client) => {
+    const { rows } = await client.query<StoredConsent>(
+      `SELECT consent_version AS "consentVersion", displayed_locale AS "displayedLocale",
+         granted_at AS "grantedAt", revoked_at AS "revokedAt"
+       FROM consents WHERE owner_id = $1 ORDER BY id`,
+      [accountId],
+    );
+    return rows;
+  });
+
+/**
+ * Deletes the name, address, password, sessions, estimates and runs with their events. The
+ * ledger, reservations, consents and audit records stay under an ID that leads to nobody.
+ */
+export const deleteAccountData = (app: Pool, accountId: Uuid): Promise<void> =>
+  asAccount(app, accountId, async (client) => {
+    // The same first lock as a new reservation takes, so no run can start in between.
+    await client.query('SELECT FROM budget_periods ORDER BY id FOR UPDATE');
+    const { rowCount: unfinished } = await client.query(
+      'SELECT FROM runs WHERE owner_id = $1 AND finished_at IS NULL LIMIT 1',
+      [accountId],
+    );
+    if (unfinished) throw new StorageError('unfinished_runs');
+    await client.query('DELETE FROM runs WHERE owner_id = $1', [accountId]);
+    await client.query('DELETE FROM estimates WHERE owner_id = $1', [accountId]);
+    await client.query(
+      'UPDATE consents SET revoked_at = now() WHERE owner_id = $1 AND revoked_at IS NULL',
+      [accountId],
+    );
+    await client.query(
+      `UPDATE accounts SET status = 'deleted', deleted_at = now(), epoch = gen_random_uuid()
+       WHERE id = $1 AND status = 'active'`,
+      [accountId],
+    );
+    await client.query(
+      "INSERT INTO audit_events (actor_id, action) VALUES ($1, 'account.deleted')",
+      [accountId],
+    );
+    await client.query('SELECT delete_own_sign_in()');
+  });
+
+/** Counts an attempt and says whether it is still within the limit. */
+export const takeAttempt = async (
+  auth: Pool,
+  limit: {
+    readonly scope: string;
+    readonly subject: string;
+    readonly max: number;
+    readonly windowSeconds: number;
+  },
+): Promise<boolean> => {
+  await auth.query("DELETE FROM auth.rate_limits WHERE window_start < now() - interval '1 day'");
+  const { rows } = await auth.query<{ attempts: number }>(
+    `INSERT INTO auth.rate_limits AS known (key, window_start, attempts) VALUES ($1, now(), 1)
+     ON CONFLICT (key) DO UPDATE SET
+       attempts = CASE WHEN known.window_start <= now() - make_interval(secs => $2)
+         THEN 1 ELSE known.attempts + 1 END,
+       window_start = CASE WHEN known.window_start <= now() - make_interval(secs => $2)
+         THEN now() ELSE known.window_start END
+     RETURNING attempts`,
+    [sha256(`${limit.scope}\n${limit.subject}`), limit.windowSeconds],
+  );
+  return single(rows).attempts <= limit.max;
+};

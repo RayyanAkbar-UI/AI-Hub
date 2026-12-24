@@ -1,0 +1,137 @@
+import { isLoopbackHost } from '@ai-hub/config';
+import type { Uuid } from '@ai-hub/contracts';
+import pg from 'pg';
+
+export type Client = pg.PoolClient;
+export type Pool = pg.Pool;
+
+/** Names a refusal without any value from the request, so that it is safe to log. */
+export type StorageRefusal =
+  | 'not_found'
+  | 'epoch_replaced'
+  | 'same_key_other_content'
+  | 'estimate_mismatch'
+  | 'estimate_expired'
+  | 'paused'
+  | 'person_limit'
+  | 'period_limit'
+  | 'invite_refused'
+  | 'not_an_admin'
+  | 'unfinished_runs'
+  | 'result_conflict';
+
+export class StorageError extends Error {
+  readonly refusal: StorageRefusal;
+
+  constructor(refusal: StorageRefusal) {
+    super(refusal);
+    this.name = 'StorageError';
+    this.refusal = refusal;
+  }
+}
+
+/** The driver gives BIGINT as text, because not every one fits a JavaScript number. */
+const parseInt8 = (text: string): number => {
+  const value = Number(text);
+  if (!Number.isSafeInteger(value)) throw new RangeError('A stored number is too large');
+  return value;
+};
+
+const types: pg.CustomTypesConfig = {
+  getTypeParser: ((
+    oid: Parameters<typeof pg.types.getTypeParser>[0],
+    format?: 'text' | 'binary',
+  ) =>
+    oid === pg.types.builtins.INT8 && format !== 'binary'
+      ? parseInt8
+      : (pg.types.getTypeParser(oid, format) as unknown)) as typeof pg.types.getTypeParser,
+};
+
+export interface PoolOptions {
+  readonly url: string;
+  readonly maxConnections?: number;
+  readonly searchPath?: 'auth' | 'public';
+}
+
+/** Refuses a database on another computer, and every setting that the address could add. */
+export const createPool = ({
+  url,
+  maxConnections = 10,
+  searchPath = 'public',
+}: PoolOptions): Pool => {
+  const parsed = URL.parse(url);
+  if (
+    !parsed ||
+    !/^postgres(?:ql)?:$/.test(parsed.protocol) ||
+    !isLoopbackHost(parsed.hostname) ||
+    parsed.search !== '' ||
+    parsed.hash !== ''
+  ) {
+    // The address holds a password, so the message must not repeat it.
+    throw new Error('The database address must be postgres://role:password@127.0.0.1:port/name');
+  }
+  const pool = new pg.Pool({
+    host: parsed.hostname.replace(/^\[|\]$/g, ''),
+    port: Number(parsed.port || 5432),
+    user: decodeURIComponent(parsed.username),
+    password: decodeURIComponent(parsed.password),
+    database: decodeURIComponent(parsed.pathname.slice(1)),
+    // Without this, PGSSLMODE and similar variables of the computer would decide.
+    ssl: false,
+    max: maxConnections,
+    connectionTimeoutMillis: 10_000,
+    statement_timeout: 15_000,
+    idle_in_transaction_session_timeout: 15_000,
+    options: `-c search_path=${searchPath}`,
+    types,
+  });
+  // An idle connection that breaks is replaced on the next use. Without a listener, Node stops.
+  pool.on('error', () => undefined);
+  return pool;
+};
+
+export const inTransaction = async <T>(
+  pool: Pool,
+  work: (client: Client) => Promise<T>,
+): Promise<T> => {
+  const client = await pool.connect();
+  let broken: Error | undefined;
+  try {
+    await client.query('BEGIN');
+    const result = await work(client);
+    const { command } = await client.query('COMMIT');
+    // PostgreSQL answers ROLLBACK if an error inside `work` was caught and ignored.
+    if (command !== 'COMMIT') throw new Error('The transaction was not stored');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+      broken = rollbackError instanceof Error ? rollbackError : new Error('Rollback failed');
+    });
+    throw error;
+  } finally {
+    // A connection whose state is unknown must not serve the next person.
+    client.release(broken);
+  }
+};
+
+/** Row security compares every row with this person until the transaction ends. */
+export const actAs = async (client: Client, accountId: Uuid): Promise<void> => {
+  await client.query("SELECT set_config('app.account_id', $1, true)", [accountId]);
+};
+
+export const asAccount = <T>(
+  pool: Pool,
+  accountId: Uuid,
+  work: (client: Client) => Promise<T>,
+): Promise<T> =>
+  inTransaction(pool, async (client) => {
+    await actAs(client, accountId);
+    return work(client);
+  });
+
+/** For statements that always give one row. */
+export const single = <T>(rows: readonly T[]): T => {
+  const [row] = rows;
+  if (row === undefined) throw new StorageError('not_found');
+  return row;
+};
