@@ -87,16 +87,19 @@ const CHECKS: readonly (readonly [name: string, sql: string])[] = [
          AND runs.error_code <> 'UNKNOWN_USAGE'))`,
   ],
   [
-    'an ended run has not exactly one last event',
-    `SELECT runs.id::text AS problem FROM runs JOIN run_events e ON e.run_id = runs.id
+    'the events of a run have a gap, or an end that is missing, doubled or not the last',
+    `SELECT runs.id::text AS problem FROM runs LEFT JOIN (
+       SELECT run_id, seq, event->>'kind' IN
+         ('run.completed', 'run.failed', 'run.cancelled') AS is_end FROM run_events
+     ) e ON e.run_id = runs.id
      GROUP BY runs.id, runs.finished_at
-     HAVING count(*) FILTER (WHERE event->>'kind' IN
-         ('run.completed', 'run.failed', 'run.cancelled')) <> (runs.finished_at IS NOT NULL)::int
-       OR max(seq) <> count(*)`,
+     HAVING count(*) FILTER (WHERE e.is_end) <> (runs.finished_at IS NOT NULL)::int
+       OR coalesce(max(e.seq), 0) <> count(e.seq)
+       OR max(e.seq) FILTER (WHERE e.is_end) <> max(e.seq)`,
   ],
 ];
 
-export const auditLedger = async (owner: Pool): Promise<Audit> => {
+export const auditLedger = async (owner: Pick<Pool, 'query'>): Promise<Audit> => {
   const problems: string[] = [];
   for (const [name, sql] of CHECKS) {
     const { rows } = await owner.query<Row>(sql);

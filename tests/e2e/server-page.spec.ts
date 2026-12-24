@@ -157,7 +157,12 @@ for (const locale of LOCALES) {
     const downloading = page.waitForEvent('download');
     await page.getByRole('button', { name: t.exportData }).click();
     const stream = await (await downloading).createReadStream();
-    for await (const chunk of stream) shown.push(String(chunk));
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) chunks.push(chunk as Buffer);
+    // As one text, because a word can lie across two chunks.
+    const file = Buffer.concat(chunks).toString('utf8');
+    expect(JSON.parse(file)).toBeTruthy();
+    shown.push(file);
     for (const content of shown) {
       expect(content).not.toContain(plantedText);
       expect(content).not.toContain(first.email);

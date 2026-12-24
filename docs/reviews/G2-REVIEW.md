@@ -56,7 +56,9 @@ Clean clone, Linux, Node 26.15.1, pnpm 12.30.1, PostgreSQL 16.
 | `pnpm test:e2e` | 240 of 240 passed | 264 of 264 passed |
 | GitHub, CI and Windows app | passed, 14 of 14 steps with the installed app on Windows Server | passed ([CI](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/51654386421), [Windows app](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/51654386515)) |
 
-The complete run was made at `3fce668`, this pull request on top of `b6b431a`. After it, only the review, the time limit of QA-G2-03 and stricter checks in `account-and-modes.test.ts` changed. Those test files ran again here, and GitHub runs everything at the head.
+The complete run was made at `3fce668`, this pull request on top of `b6b431a`. After it, only the review, the time limit of QA-G2-03 and stricter checks in `account-and-modes.test.ts` changed. Those test files ran again here.
+
+At `5d8c9ab`, GitHub ran everything: 1,994 of 1,994 unit tests, 264 of 264 browser tests and 14 of 14 steps with the installed app ([CI](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/51657987834), [Windows app](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/51657987809)). After it, only tests and this review changed, for QA-G2-04 and QA-G2-05. That adds two unit tests. The two changed test files ran again here: `ledger-load.test.ts` 6 of 6, `server-page.spec.ts` 14 of 14. The results at the head are in the pull request.
 
 `check:env` fails in this cloud workspace because the workspace itself sets two AWS variable names. The check is right to refuse them. It passes with both left out, and on GitHub.
 
@@ -70,6 +72,8 @@ The complete run was made at `3fce668`, this pull request on top of `b6b431a`. A
 | QA-G2-01, new | Medium | Another tab of the same account that was in use during the deletion created its database again. The page said "deleted". The database was empty or held only a draft typed at that moment. No older conversation was seen in it. | Fixed in PR 28, verified here |
 | QA-G2-02, new | Low | A control that has the focus in the first moment after loading can lose it, and one key press goes nowhere. Demo: the language switch moved, fixed in PR 28. Page for the server: the top bar is built twice within 0.1 seconds. | Demo fixed. The page stays as a limit. |
 | QA-G2-03, new | Low, test only | "is either decided or stopped if both come at the same time" in `apps/api/test/engine.test.ts` does ten rounds within a limit of 5 seconds. Here they took about 4 seconds on a quiet computer and 7 on a busy one, so the test timed out in the final run. With a longer limit it passed 3 of 3 times on a busy computer. GitHub needed 2.5 seconds. | Fixed in this pull request: a limit of 30 seconds for this one test. The rounds and checks are unchanged. The planning thread allowed this exception to the paths of the check. |
+| QA-G2-04, new | Low, test only | Found by ChatGPT. The separate SQL check of the events could not see an ended run without any event, or an event after the end. | Fixed in this pull request. A new test plants five such faults, and the check finds each. |
+| QA-G2-05, new | Low, test only | Found by ChatGPT. The load test could keep a lock or a connection after a failed check, which would hide the first error. | Fixed in this pull request. A new test lets the work fail on purpose and finds nothing left behind. |
 
 **How the fixes were checked:** six new browser tests failed before the fix and pass after it, in both languages: unreadable state, a reset in another tab, and another tab in use. In repeated runs with a tab in use, 23 of 26 left a database behind before the fix without any added delay, and 0 of 23 after it, with and without one. A tab that is stopped as by a debugger leads to the message that not everything is deleted, never to "deleted", and the next visit deletes the rest.
 
@@ -108,7 +112,7 @@ Rayyan closes a finding. No Critical, High or Medium finding is open.
 - **Decision records:** ADR-012, ADR-013 and ADR-014 are accepted.
 - **Sample artifacts:** unchanged since Phase 1, checked by the tests of `packages/fixtures`.
 - **Private evidence:** complete output, single screenshots and scripts are in the project's private folder.
-- **Independent review:** ChatGPT reviewed the Phase 2 pull requests. Its review of this packet is pending.
+- **Independent review:** ChatGPT reviewed the Phase 2 pull requests. Its [first review of this packet](https://github.com/RayyanAkbar-UI/AI-Hub/pull/29#issuecomment-8045267307), at `5d8c9ab`, is a conditional pass without a new fault in the product. Its two findings about the tests are QA-G2-04 and QA-G2-05. It did not repeat the measurements that were made by hand for this check.
 
 ## Recommended next steps
 

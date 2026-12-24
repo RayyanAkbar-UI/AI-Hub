@@ -72,6 +72,37 @@ describe.skipIf(!canRunPostgres)('the simulated ledger under load', { timeout: 1
     }
   };
 
+  /** Audits again and again until it is told to stop, which also returns its connection. */
+  const watchLedger = (pool: Pool) => {
+    let isRunning = true;
+    const audit = async () => {
+      const problems: string[] = [];
+      let audits = 0;
+      while (isRunning) {
+        // One snapshot for all checks, because the ledger changes between two statements.
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+          problems.push(...(await auditLedger(client)).problems);
+        } finally {
+          // Closed instead of reused, so no transaction can stay open, whatever happened.
+          client.release(true);
+        }
+        audits += 1;
+      }
+      return { problems, audits };
+    };
+    const watching = audit();
+    // A failure is reported by stop(), not as an error that nobody handled.
+    watching.catch(() => undefined);
+    return {
+      stop: () => {
+        isRunning = false;
+        return watching;
+      },
+    };
+  };
+
   it('adds up at every moment while eight people start, repeat and stop at once', async () => {
     const PERIOD = 300;
     const { server, owner } = await open(PERIOD);
@@ -86,42 +117,35 @@ describe.skipIf(!canRunPostgres)('the simulated ledger under load', { timeout: 1
       }
     }
 
-    const load = { isRunning: true };
-    let audits = 0;
-    const watching = (async () => {
-      const seen: string[] = [];
-      while (load.isRunning) {
-        // One snapshot for all checks, because the ledger changes between two statements.
-        const client = await owner.connect();
-        await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-        seen.push(...(await auditLedger(client as unknown as Pool)).problems);
-        await client.query('COMMIT');
-        client.release();
-        audits += 1;
-      }
-      return seen;
-    })();
-
     // Every request three times at once, and every run that began is stopped twice.
-    const outcomes = await Promise.all(
-      prepared.map(async (item) => {
-        const answers = await Promise.all([send(item), send(item), send(item)]);
-        const ids = new Set(
-          answers.filter(({ status }) => status < 300).map(({ body }) => body.id),
-        );
-        const [id] = ids;
-        if (id && ['wait', 'late-answer'].includes(item.body.request.prompt)) {
-          await Promise.all([
-            item.person.json('POST', `/runs/${id}/cancel`),
-            item.person.json('POST', `/runs/${id}/cancel`),
-          ]);
-        }
-        return { answers, ids };
-      }),
-    );
-    await expect.poll(() => countUnfinished(owner), { timeout: 20_000 }).toBe(0);
-    load.isRunning = false;
-    expect(await watching).toEqual([]);
+    const putLoad = () =>
+      Promise.all(
+        prepared.map(async (item) => {
+          const answers = await Promise.all([send(item), send(item), send(item)]);
+          const ids = new Set(
+            answers.filter(({ status }) => status < 300).map(({ body }) => body.id),
+          );
+          const [id] = ids;
+          if (id && ['wait', 'late-answer'].includes(item.body.request.prompt)) {
+            await Promise.all([
+              item.person.json('POST', `/runs/${id}/cancel`),
+              item.person.json('POST', `/runs/${id}/cancel`),
+            ]);
+          }
+          return { answers, ids };
+        }),
+      );
+    const watcher = watchLedger(owner);
+    let outcomes: Awaited<ReturnType<typeof putLoad>>;
+    try {
+      outcomes = await putLoad();
+      await expect.poll(() => countUnfinished(owner), { timeout: 20_000 }).toBe(0);
+    } finally {
+      // Its own failure must not hide the one that came first.
+      await watcher.stop().catch(() => undefined);
+    }
+    const { problems, audits } = await watcher.stop();
+    expect(problems).toEqual([]);
     expect(audits).toBeGreaterThan(5);
 
     let started = 0;
@@ -190,16 +214,91 @@ describe.skipIf(!canRunPostgres)('the simulated ledger under load', { timeout: 1
     expect(found.known).toBeGreaterThan(0);
   });
 
-  /** Lets every event wait, as a database does that is too slow. */
-  const holdEvents = async (pool: Pool) => {
-    const client = await pool.connect();
-    await client.query('BEGIN');
-    await client.query('LOCK TABLE run_events IN SHARE MODE');
-    return async (): Promise<void> => {
-      await client.query('COMMIT');
-      client.release();
+  it('finds a run whose events are missing or do not stop at its end', async () => {
+    const { server, owner } = await open(100_000);
+    const person = await server.addPerson(100);
+    const { body: run } = await send(await prepare(person, 'answer'));
+    await expect.poll(() => countUnfinished(owner), { timeout: 20_000 }).toBe(0);
+    await expectSameCredits(owner, [person]);
+
+    const LAST = '(SELECT max(seq) FROM run_events WHERE run_id = $1)';
+    const faults = {
+      'no events at all': 'DELETE FROM run_events WHERE run_id = $1',
+      'no end': `DELETE FROM run_events WHERE run_id = $1 AND seq = ${LAST}`,
+      'a gap': 'DELETE FROM run_events WHERE run_id = $1 AND seq = 1',
+      'two ends': `INSERT INTO run_events (run_id, seq, owner_id, event)
+        SELECT run_id, seq + 1, owner_id, event FROM run_events
+        WHERE run_id = $1 AND seq = ${LAST}`,
+      'something after the end': `INSERT INTO run_events (run_id, seq, owner_id, event)
+        SELECT run_id, ${LAST} + 1, owner_id, event FROM run_events
+        WHERE run_id = $1 AND seq = 1`,
     };
+    for (const [name, sql] of Object.entries(faults)) {
+      const client = await owner.connect();
+      try {
+        await client.query('BEGIN');
+        expect((await client.query(sql, [run.id])).rowCount, name).toBeGreaterThan(0);
+        const { problems } = await auditLedger(client);
+        expect(problems, name).toEqual([expect.stringContaining(`events of a run`)]);
+        expect(problems[0], name).toContain(run.id);
+      } finally {
+        // Closing the connection takes the fault back.
+        client.release(true);
+      }
+    }
+    await expectSameCredits(owner, [person]);
+  });
+
+  /**
+   * Lets every event wait, as a database does that is too slow, until the work releases them or
+   * ends, also if it fails.
+   */
+  const whileEventsWait = async (
+    pool: Pool,
+    work: (release: () => Promise<void>) => Promise<void>,
+  ): Promise<void> => {
+    const client = await pool.connect();
+    let released: Promise<void> | undefined;
+    const release = () =>
+      (released ??= (async () => {
+        try {
+          await client.query('COMMIT');
+        } finally {
+          client.release(true);
+        }
+      })());
+    try {
+      await client.query('BEGIN');
+      await client.query('LOCK TABLE run_events IN SHARE MODE');
+      await work(release);
+    } finally {
+      await release();
+    }
   };
+
+  it('leaves no lock and no connection behind when a check fails', async () => {
+    const { server, owner } = await open(100_000);
+    const person = await server.addPerson(100);
+    await expect(
+      whileEventsWait(owner, () => Promise.reject(new Error('planted failure'))),
+    ).rejects.toThrow('planted failure');
+    expect(owner.totalCount).toBe(owner.idleCount);
+    // A lock left behind would keep this run waiting.
+    await send(await prepare(person, 'answer'));
+    await expect.poll(() => countUnfinished(owner), { timeout: 20_000 }).toBe(0);
+
+    const broken = {
+      connect: async () => {
+        const client = await owner.connect();
+        await client.query("SET search_path = 'nowhere'");
+        return client;
+      },
+    };
+    await expect(watchLedger(broken as unknown as Pool).stop()).rejects.toThrow('does not exist');
+    expect(owner.totalCount).toBe(owner.idleCount);
+    await expectSameCredits(owner, [person]);
+  });
+
   const isRunning = async (person: Person, { id }: Job): Promise<void> => {
     const read = async () => (await person.json<Job>('GET', `/runs/${id}`)).status;
     await expect.poll(read).toBe('running');
@@ -212,31 +311,35 @@ describe.skipIf(!canRunPostgres)('the simulated ledger under load', { timeout: 1
   it('returns the credits of a stop that had to wait for a slow database', async () => {
     const { server, owner } = await open(100_000, createEngine({ pauseMs: 200 }));
     const person = await server.addPerson(100);
-    const release = await holdEvents(owner);
-    const { body: run } = await send(await prepare(person, 'Halo', 'mock-model-a'));
-    await isRunning(person, run);
-    const stopping = person.json<Job>('POST', `/runs/${run.id}/cancel`);
-    // Longer than the server gives a run that was stopped.
-    await sleep(2_500);
-    await release();
-    expect(await stopping).toMatchObject({ status: 'cancelled', cancelRequested: true });
-    expect(await entriesOf(person, run)).toEqual(['release', 'reserve']);
+    await whileEventsWait(owner, async (release) => {
+      const { body: run } = await send(await prepare(person, 'Halo', 'mock-model-a'));
+      await isRunning(person, run);
+      const stopping = person.json<Job>('POST', `/runs/${run.id}/cancel`);
+      stopping.catch(() => undefined);
+      // Longer than the server gives a run that was stopped.
+      await sleep(2_500);
+      await release();
+      expect(await stopping).toMatchObject({ status: 'cancelled', cancelRequested: true });
+      expect(await entriesOf(person, run)).toEqual(['release', 'reserve']);
+    });
     await expectSameCredits(owner, [person]);
   });
 
   it('holds the credits and says so if the total time is over before the stop is stored', async () => {
     const { server, owner } = await open(100_000);
     const person = await server.addPerson(100);
-    const release = await holdEvents(owner);
-    // The stand-in has a total time of one second.
-    const { body: run } = await send(await prepare(person, 'wait'));
-    await isRunning(person, run);
-    const stopping = person.json<Job>('POST', `/runs/${run.id}/cancel`);
-    await sleep(2_700);
-    await release();
-    expect(await stopping).toMatchObject({ status: 'failed', error: { code: 'UNKNOWN_USAGE' } });
-    // Never charged, and the page shows this entry as still held, because no other one closes it.
-    expect(await entriesOf(person, run)).toEqual(['reserve']);
+    await whileEventsWait(owner, async (release) => {
+      // The stand-in has a total time of one second.
+      const { body: run } = await send(await prepare(person, 'wait'));
+      await isRunning(person, run);
+      const stopping = person.json<Job>('POST', `/runs/${run.id}/cancel`);
+      stopping.catch(() => undefined);
+      await sleep(2_700);
+      await release();
+      expect(await stopping).toMatchObject({ status: 'failed', error: { code: 'UNKNOWN_USAGE' } });
+      // Never charged, and the page shows this entry as still held, because no other one closes it.
+      expect(await entriesOf(person, run)).toEqual(['reserve']);
+    });
     const { balance } = await person.json<CreditStatement>('GET', '/credits');
     expect(balance).toMatchObject({ settled: 0, reserved: WORST_CASE, available: 90 });
     await expectSameCredits(owner, [person]);
