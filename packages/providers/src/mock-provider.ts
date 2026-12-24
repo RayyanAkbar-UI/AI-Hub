@@ -1,19 +1,15 @@
 import {
-  AiHubError,
-  simulatedCredits,
+  type AiHubError,
   type CouncilStage,
   type ErrorCode,
-  type Locale,
-  type ProviderAdapter,
   type RunEvent,
   type TaskRequest,
   type Uuid,
 } from '@ai-hub/contracts';
-import { findScript, MOCK_PRICE_VERSION, mockModels, type ApprovalOutcome } from '@ai-hub/fixtures';
+import { findScript, mockModels } from '@ai-hub/fixtures';
 import { chunkText, DEFAULT_SEED } from './chunks.ts';
-
-/** What one simulated answer costs. */
-export const MOCK_ANSWER_CREDITS = simulatedCredits(5);
+import { MOCK_ANSWER_PRICE } from './prices.ts';
+import { createEvents, createFail, type ModelCall, type ModelProvider } from './provider.ts';
 
 /** What one simulated model does when it is called. Everything but `normal` is a test case. */
 export const MOCK_SCENARIOS = [
@@ -31,16 +27,6 @@ export const MOCK_SCENARIOS = [
 ] as const;
 export type MockScenario = (typeof MOCK_SCENARIOS)[number];
 
-/** What the caller knows about its call. A provider would find most of it in the messages. */
-export interface MockCall {
-  readonly runId: Uuid;
-  readonly messageId: Uuid;
-  readonly locale: Locale;
-  readonly stage: CouncilStage | null;
-  readonly outcome?: ApprovalOutcome | undefined;
-  readonly critiqueFailed?: boolean | undefined;
-}
-
 export interface MockProviderOptions {
   readonly now?: (() => Date) | undefined;
   readonly newId?: (() => Uuid) | undefined;
@@ -52,9 +38,7 @@ export interface MockProviderOptions {
     ((request: TaskRequest, stage: CouncilStage | null) => MockScenario) | undefined;
 }
 
-export interface MockProvider extends ProviderAdapter {
-  stream(request: TaskRequest, signal: AbortSignal, call?: MockCall): AsyncIterable<RunEvent>;
-}
+export type MockProvider = ModelProvider;
 
 const REFUSALS: Partial<Record<MockScenario, readonly [ErrorCode, string, retryable: boolean]>> = {
   quota_exceeded: ['QUOTA_EXCEEDED', 'Simulated: not enough credits', false],
@@ -62,8 +46,6 @@ const REFUSALS: Partial<Record<MockScenario, readonly [ErrorCode, string, retrya
   rate_limited: ['RATE_LIMITED', 'Simulated: too many requests', true],
 };
 const SLOW_PAUSES = 8;
-
-type Body<K extends RunEvent['kind']> = Extract<RunEvent, { kind: K }>['payload'];
 
 /**
  * Returns prepared text for one model call. It opens no connection, and nothing in this
@@ -74,8 +56,7 @@ export const createMockProvider = (options: MockProviderOptions): MockProvider =
   const now = options.now ?? (() => new Date());
   const newId = options.newId ?? (() => crypto.randomUUID());
 
-  const fail = (code: ErrorCode, humanMessage: string, retryable = false): AiHubError =>
-    new AiHubError({ code, humanMessage, requestId: newId(), retryable, details: {} });
+  const fail = createFail(newId);
   const unsupported = async (): Promise<never> => {
     throw fail('CAPABILITY_UNAVAILABLE', 'The mock provider only streams');
   };
@@ -83,24 +64,15 @@ export const createMockProvider = (options: MockProviderOptions): MockProvider =
   async function* stream(
     request: TaskRequest,
     signal: AbortSignal,
-    given?: MockCall,
+    given?: ModelCall,
   ): AsyncGenerator<RunEvent> {
     const { uiLocale, responseLanguage } = request.language;
-    const call: MockCall = given ?? {
-      runId: newId(),
-      messageId: newId(),
+    const call: ModelCall = given ?? {
       locale: responseLanguage === 'auto' ? uiLocale : responseLanguage,
       stage: null,
     };
-    let seq = 0;
-    const event = <K extends RunEvent['kind']>(kind: K, payload: Body<K>): RunEvent =>
-      ({
-        runId: call.runId,
-        seq: ++seq,
-        timestamp: now().toISOString(),
-        kind,
-        payload,
-      }) as RunEvent;
+    const messageId = newId();
+    const event = createEvents(newId(), now);
     const failed = (error: AiHubError): RunEvent => event('run.failed', { error: error.data });
 
     const scenario = options.scenario?.(request, call.stage) ?? 'normal';
@@ -128,7 +100,7 @@ export const createMockProvider = (options: MockProviderOptions): MockProvider =
           await pause(signal);
           if (signal.aborted) return;
         }
-        yield event('text.delta', { messageId: call.messageId, text });
+        yield event('text.delta', { messageId, text });
         if (scenario === 'provider_error') {
           yield failed(fail('PROVIDER_FAILED', 'Simulated: the provider failed', true));
           return;
@@ -142,7 +114,7 @@ export const createMockProvider = (options: MockProviderOptions): MockProvider =
         }
         if (scenario === 'malformed_event') {
           yield {
-            ...event('text.delta', { messageId: call.messageId, text }),
+            ...event('text.delta', { messageId, text }),
             payload: {},
           } as never;
           return;
@@ -159,12 +131,12 @@ export const createMockProvider = (options: MockProviderOptions): MockProvider =
         reasoningTokens: null,
         cachedInputTokens: null,
         toolCharge: null,
-        totalCharge: { kind: 'simulated', simulatedCredits: MOCK_ANSWER_CREDITS },
-        priceVersion: MOCK_PRICE_VERSION,
+        totalCharge: MOCK_ANSWER_PRICE.charge,
+        priceVersion: MOCK_ANSWER_PRICE.priceVersion,
         status: 'confirmed',
       },
     });
-    yield event('run.completed', { messageId: call.messageId });
+    yield event('run.completed', { messageId });
   }
 
   return {

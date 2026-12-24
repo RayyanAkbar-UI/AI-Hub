@@ -39,6 +39,7 @@ import {
 } from '@ai-hub/fixtures';
 import { resolveResponseLanguage } from '@ai-hub/i18n';
 import {
+  capabilitiesOf,
   createTaskRecord,
   estimateTask,
   planTask,
@@ -49,7 +50,7 @@ import {
   type TaskPlan,
   type TaskRecord,
 } from '@ai-hub/orchestrator';
-import { createMockProvider, type MockProviderOptions } from '@ai-hub/providers';
+import { createMockProvider, requireModel, type MockProviderOptions } from '@ai-hub/providers';
 import { NewerDatabaseError, type StateStore } from './state-store.ts';
 import type { TabSignal } from './tab-signal.ts';
 
@@ -357,12 +358,9 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
     if (!parsed.success) throw fail('INVALID_INPUT', 'The task request is not valid');
     const request = parsed.data;
     if (request.mode !== 'mock') throw fail('MODE_DISABLED', 'Only mock mode exists here');
+    const needs = { ...request, capabilities: capabilitiesOf(request) };
     for (const id of [request.modelId, ...(request.additionalModelIds ?? [])]) {
-      const model = mockModels.find((item) => item.id === id);
-      if (!model) throw fail('CAPABILITY_UNAVAILABLE', 'The mock service has no such model');
-      if (request.maxOutputTokens > model.maxOutputTokens) {
-        throw fail('INVALID_INPUT', 'The output limit is above the limit of the model');
-      }
+      requireModel(mockModels, id, needs, fail);
     }
     if (request.taskType === 'compare' && !request.additionalModelIds) {
       throw fail('INVALID_INPUT', 'A comparison needs at least two models');

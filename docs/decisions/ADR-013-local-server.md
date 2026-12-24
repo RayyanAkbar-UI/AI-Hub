@@ -94,8 +94,9 @@ The tests start a temporary PostgreSQL on 127.0.0.1 with the programs already on
 
 ## Limits
 
-- No model is connected yet. The orchestrator follows after P2-01, and until then every estimate is refused.
-- The server stops a whole run after `limits.timeoutSeconds`. The engine uses the same field for the longest silence of one answer (30 seconds), and it waits up to 2 minutes for an approval. Whoever connects the orchestrator has to give the runner a total time that covers every answer and the approval, or longer runs would be stopped too early.
+- Open for P2-03: the engine in `packages/orchestrator` is not connected yet. Connecting it is the first step of P2-03, and until then every estimate is refused.
+- Open for P2-03: the total time of a run. The server stops a whole run after `limits.timeoutSeconds`. The engine uses the same field for the longest silence of one answer (30 seconds), and it waits up to 2 minutes for an approval. The connection has to give the runner a total time that covers every answer and the approval, or longer runs would be stopped too early.
+- A run that ends early closes the engine and waits for its cleanup for at most 5 seconds. The engine itself allows one model call one second, so its own cleanup fits into that.
 - There is no route yet to approve or deny an action during a run. An action that needs approval has to expire.
 - Credits of a run with unknown usage stay reserved. The function that settles them exists and is tested, but no route offers it yet.
 - All callers on one computer share the limit for sign-in attempts. Hosting would need a limit for each address.

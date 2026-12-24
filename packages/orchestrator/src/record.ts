@@ -1,19 +1,19 @@
-import {
-  addSimulatedCredits,
-  simulatedCredits,
-  type Artifact,
-  type Citation,
-  type ContentPart,
-  type Message,
-  type SimulatedCredits,
-  type Uuid,
+import type {
+  Artifact,
+  Charge,
+  Citation,
+  ContentPart,
+  Message,
+  SimulatedCredits,
+  Uuid,
 } from '@ai-hub/contracts';
 import type { ApprovalOutcome } from '@ai-hub/fixtures';
+import { addCharges, creditsOf, noCharge } from './charge.ts';
 import type { PlannedAnswer, TaskPlan } from './plan.ts';
 import type { EventBody } from './run-task.ts';
 
 /** An answer as it is stored. */
-export interface RecordedAnswer extends PlannedAnswer {
+export interface RecordedAnswer extends Omit<PlannedAnswer, 'price'> {
   readonly id: Uuid;
   readonly contentParts: readonly ContentPart[];
   readonly ending?: NonNullable<Message['ending']>;
@@ -28,7 +28,9 @@ export interface TaskRecord {
   answers(): readonly RecordedAnswer[];
   citations(): readonly Citation[];
   artifacts(): readonly Artifact[];
-  /** Failed answers cost nothing. */
+  /** Only completed answers cost something. */
+  charge(): Charge;
+  /** The same in simulated credits. Zero outside mock mode. */
   credits(): SimulatedCredits;
 }
 
@@ -42,11 +44,15 @@ export const createTaskRecord = (
     id: answerIds[index] ?? '',
     parts: [] as ContentPart[],
     result: undefined as 'completed' | 'failed' | undefined,
-    credits: simulatedCredits(0),
+    charge: noCharge(plan.charge),
   }));
   const citations: Citation[] = [];
   const artifacts: Artifact[] = [];
   const isSingle = answers.length === 1;
+  const charge = (): Charge => {
+    if (isSingle) return answers[0]?.result === 'completed' ? plan.charge : noCharge(plan.charge);
+    return answers.reduce((sum, answer) => addCharges(sum, answer.charge), noCharge(plan.charge));
+  };
 
   const update = (id: Uuid | undefined, change: (answer: (typeof answers)[number]) => void) => {
     const answer = id === undefined ? answers[0] : answers.find((item) => item.id === id);
@@ -81,7 +87,7 @@ export const createTaskRecord = (
       } else if (kind === 'answer.completed') {
         update(payload.messageId, (answer) => {
           answer.result = 'completed';
-          if (payload.charge.kind === 'simulated') answer.credits = payload.charge.simulatedCredits;
+          answer.charge = payload.charge;
         });
       } else if (kind === 'answer.failed') {
         update(payload.messageId, (answer) => {
@@ -100,12 +106,7 @@ export const createTaskRecord = (
       }),
     citations: () => citations,
     artifacts: () => artifacts,
-    credits: () =>
-      isSingle
-        ? plan.credits
-        : answers.reduce(
-            (sum, answer) => addSimulatedCredits(sum, answer.credits),
-            simulatedCredits(0),
-          ),
+    charge,
+    credits: () => creditsOf(charge()),
   };
 };
