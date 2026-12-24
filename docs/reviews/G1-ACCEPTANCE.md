@@ -12,8 +12,10 @@
 
 ## Conditions
 
-1. The Windows installer stays excluded until it is tested on Windows 11. The test ran on 2026-12-24, after this decision, and passed: see "Windows 11 laptop" in the review. It does not allow giving the installer to anyone.
+1. The Windows installer stays excluded until it is tested on Windows 11. A functional test on one Windows 11 computer passed on 2026-12-24, after this decision: see "Windows 11 laptop" in the review. It shows that the tested build works there. It is no acceptance of the installer and does not allow giving it to anyone. The web demo stays the alternative.
 2. QA-11 is fixed and independently verified before anyone receives the demo. The task is P1-06.
 3. Development stays mock-only, with Rp0 of additional spending.
 
 This decision does not start Phase 2 and does not allow signing, hosting or giving the demo to anyone. Each of these needs Rayyan's separate approval.
+
+The gate decision, the closing of findings, distribution and the start of Phase 2 are four separate decisions. This record contains only the first two.

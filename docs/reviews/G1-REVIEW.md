@@ -4,7 +4,7 @@
 - **Checked commit:** `74b662211c36d6b4985544e174b41569a1b4dd21` on `phase/p1`. The pull request of this document corrects one test, adds seven tests in two test files, and changes records and this review. It changes no product code.
 - **Approved baseline:** `cf7a8e3f1f29c9e8e0706c00c42a09b0901befa0` (G0 closure)
 - **Founder approval for this phase:** the G0 decision of 2026-12-23, item 8, in [G0-ACCEPTANCE.md](G0-ACCEPTANCE.md)
-- **Gate recommendation:** **CONDITIONAL**. Every criterion that was tested in the web demo passes. The test on Windows 11 passed on 2026-12-24, after the decision. The remaining condition is QA-11.
+- **Gate recommendation:** **CONDITIONAL**. Every criterion that was tested in the web demo passes. The functional test on one Windows 11 computer passed on 2026-12-24, after the decision. It accepts neither the installer nor its distribution. QA-11 is still open.
 - **Founder decision:** conditional pass, 2026-12-24, see [G1-ACCEPTANCE.md](G1-ACCEPTANCE.md). This review approves nothing, and nothing has been distributed.
 
 ## Tasks
@@ -33,7 +33,7 @@ Since the baseline, 196 files changed. The pull requests describe the implementa
 | --- | --- | --- |
 | R01 Two mock models with labels, switch in one conversation | Walk through journeys 1 and 2, both languages | PASS |
 | R02 Every module can be explored, tasks can be stopped, files can be downloaded | Nine journeys of `docs/08` by hand, both languages, screenshots below | PASS |
-| R03 Installs without setup and works offline, with a web fallback | Server: PASS. Web: PASS with the server switched off. Laptop: PASS in airplane mode. | PASS |
+| R03 Installs without setup and works offline, with a web fallback | Server: PASS. Web: PASS with the server switched off. Laptop: PASS in airplane mode. | PASS for use on the tested computers. Windows warns about the unsigned file. |
 | R19 Indonesian first, full English, switch without reload | First start in Indonesian on an English browser. The switch keeps messages, draft, theme, titles, credits and the address. Restart, offline, invalid preference and reset behave as specified. | PASS |
 | No raw key, mixed language or cut text | 240 layouts: 12 views, 5 widths, 2 languages, 2 themes | PASS |
 | Keyboard, focus and names | Every stop named and visibly focused, dialog keeps the focus, Escape denies or stops. 96 axe runs without a violation. Real 200% zoom in both languages. | PASS |
@@ -73,7 +73,7 @@ The first English walk recorded one failed check out of 28, "developer is marked
 
 ## Windows 11 laptop
 
-Rayyan approved this test for this laptop only, and it ran on 2026-12-24. **Tested build:** the installer from `1f0c0a6` in the table above, without the correction of QA-11. **Computer:** Windows 11 Home Single Language 10.0.26300 (64-bit), an ordinary user without administrator rights, Smart App Control off, WebView2 159.0.4402.78 already present. Rayyan installed the app by hand the first time, and a script did the rest.
+Rayyan approved this test for this laptop only, and it ran on 2026-12-24. **Tested build:** the installer from `1f0c0a6` in the table above, without the correction of QA-11. **Computer:** Windows 11 Home Single Language 10.0.26300 (64-bit), an ordinary user without administrator rights, Smart App Control off, WebView2 159.0.4402.78 already present. Rayyan installed the app by hand the first time, and a script did the rest. Its complete output: [windows-11-log.txt](g1/windows-11-log.txt).
 
 | Step | Result |
 | --- | --- |
@@ -88,6 +88,8 @@ Rayyan approved this test for this laptop only, and it ran on 2026-12-24. **Test
 | Uninstall with "Delete the application data" | PASS: program, data, list entry and shortcuts are gone |
 
 **Two steps of the test failed first, because of the test.** It looked for the first button with the name of the file. That is the preview button, so no file was saved. In Chromium, with the same version of the interface, the preview button saves nothing and the download button saves the file. With the right button, both steps passed. The demo was not changed.
+
+**What this shows:** the demo works on this computer, with this build. It does not accept the installer in general. Windows warns about the unsigned file, so the web demo stays the alternative, and nobody is asked to turn protection off. A computer without WebView2, Smart App Control turned on, a Windows shutdown and the corrected build of P1-06 were NOT RUN on Windows 11.
 
 ## Verification of earlier findings
 
