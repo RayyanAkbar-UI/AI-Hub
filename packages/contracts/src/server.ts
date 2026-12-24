@@ -114,7 +114,7 @@ export const CreateRunRequestSchema = z.strictObject({
 });
 export type CreateRunRequest = z.infer<typeof CreateRunRequestSchema>;
 
-/** GET /me/data: everything the server stores about the person, except what signs them in. */
+/** GET /me/data: all content the server stores about the person. ADR-007 names what is left out. */
 export const AccountExportSchema = z.strictObject({
   account: AccountSchema,
   email: EmailSchema,
