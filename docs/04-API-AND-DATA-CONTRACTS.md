@@ -28,6 +28,7 @@ All adapters implement declared supported subset; unsupported returns typed erro
 | Method path | Purpose / controls |
 |---|---|
 | GET /models | authorized registry; disabled capabilities/reasons |
+| POST /auth/sign-in; POST /auth/sign-out | rate limited; session cookie |
 | POST /auth/invite/redeem | single-use hashed invite, rate limited, expiry |
 | GET /me | account status, consent, mode, credits |
 | GET/POST /projects; GET/PATCH/DELETE /projects/:id | owner scope, validated resources |
@@ -47,6 +48,8 @@ All adapters implement declared supported subset; unsupported returns typed erro
 | POST /admin/beta/invites | admin only, cap, hashed unique invite, expiry |
 | POST /admin/beta/adjust | explicit founder authorization, idempotent limited grants/audit |
 | POST /payments/sandbox/webhook | P8 or approved sandbox; authenticated signature and event dedup |
+
+The bodies are in `packages/contracts/src/server.ts` since contract 2.3.0, see [ADR-007](decisions/ADR-007-contracts-v1.md).
 
 P1 does not need live endpoints; its frontend uses same request/response concepts via in-process mock client. Do not introduce endpoint drift without ADR. Authenticate requests via maintained session/token mechanism. Require TLS for live, CSRF protection where cookie-based, reject wrong audiences and expired credentials. Rate limit by account and global budget.
 

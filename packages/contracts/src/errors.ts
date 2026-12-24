@@ -3,8 +3,13 @@ import { UuidSchema } from './primitives.ts';
 
 export const ErrorCodeSchema = z.enum([
   'INVALID_INPUT',
+  /** Nobody is signed in, or the session has ended. */
+  'NOT_SIGNED_IN',
+  /** Signed in, but without the right to do this. */
   'FORBIDDEN',
   'MODE_DISABLED',
+  /** An administrator has paused new runs for everyone. */
+  'RUNS_PAUSED',
   'CAPABILITY_UNAVAILABLE',
   'QUOTA_EXCEEDED',
   'ESTIMATE_EXPIRED',
@@ -17,6 +22,8 @@ export const ErrorCodeSchema = z.enum([
   'JOB_CANCELLED',
   'VALIDATION_FAILED',
   'UNKNOWN_USAGE',
+  /** The local server itself had a fault. It may not know whether credits were charged. */
+  'SERVER_FAILED',
   /** The stored data was reset after the work began, so nothing was written or charged. */
   'STATE_RESET',
   /** A newer version of the app has upgraded the stored data. This one must be closed. */
