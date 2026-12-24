@@ -556,7 +556,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
           }
           // The engine has checked every amount already. This holds even if it is wrong.
           if (credits > maxCredits(run)) {
-            throw fail('PROVIDER_INVALID_RESPONSE', 'The charge is above the accepted estimate');
+            throw fail('PROVIDER_INVALID_RESPONSE', 'The charge is above the estimate', true);
           }
           isTried = true;
           return {

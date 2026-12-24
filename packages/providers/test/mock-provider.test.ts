@@ -81,6 +81,9 @@ describe('the simulated provider', () => {
     for (const [scenario, outcome] of Object.entries(outcomes)) {
       expect(errorOf((await play(scenario as MockScenario)).events)).toBe(outcome);
     }
+    expect((await play('provider_error')).events.at(-1)).toMatchObject({
+      payload: { error: { code: 'PROVIDER_FAILED', retryable: true } },
+    });
     const { events } = await play('malformed_event');
     expect(RunEventSchema.safeParse(events.at(-1)).success).toBe(false);
   });

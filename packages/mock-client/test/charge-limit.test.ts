@@ -45,6 +45,11 @@ it.each([
   const job = await client.startRun({ request, estimateId, epoch, draftEditId: draft.editId });
   const events = await Array.fromAsync(client.subscribe(job.id));
   expect(events.at(-1)?.kind).toBe(end);
+  if (!charged) {
+    const error = { code: 'PROVIDER_INVALID_RESPONSE', retryable: true };
+    expect(events.at(-1)).toMatchObject({ payload: { error } });
+    expect(await client.getJob(job.id)).toMatchObject({ status: 'failed', error });
+  }
   const state = await client.loadState();
   expect(state.simulatedCreditBalance).toBe(INITIAL_SIMULATED_CREDITS - charged);
   expect(state.messages.filter(({ role }) => role === 'assistant')).toHaveLength(charged ? 2 : 0);
