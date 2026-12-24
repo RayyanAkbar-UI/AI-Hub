@@ -1,7 +1,7 @@
 # Phase review: G2
 
 - **Phase:** P2, model layer, local server, simulated credits and the page for the server. Checked on 2026-12-24 and 2026-12-25 (WIB) by P2-04, a thread that wrote none of the Phase 2 product code.
-- **Checked commits:** first `dc416a9850be44d2369d0f650262c321474ed9e0`, then @@FIX@@, which adds only the fixes of the findings below (PR 28). The pull request of this document adds tests, records and this review. It changes no product code.
+- **Checked commits:** first `dc416a9850be44d2369d0f650262c321474ed9e0`, then `b6b431a90b96af53b836891d6f1e74ee03453301`, which adds only the fixes of the findings below (PR 28). The pull request of this document adds tests, records and this review. It changes no product code.
 - **Approved baseline:** `e083119e2056f0937445bd5f3388a179973e8fe3` (Phase 1)
 - **Founder approval for this phase:** given on 2026-12-24 in the project chat, for simulated mode on one computer only
 - **Gate recommendation:** @@REC@@
@@ -14,7 +14,7 @@
 | P2-00 stricter guards and error codes | Accepted | 18 | `b31fd77` |
 | P2-01 model layer and switched-off Ollama adapter | Accepted | 20 | `3a3dae7` |
 | P2-02 local server, invites and simulated ledger | Accepted | 19, 21 | `1fc388e`, `075ce8f` |
-| P2-03 editing and versions, engine on the server, page for the server | Accepted | 22, 23, 24, 25, 26, 28 | `176a0c9`, `07da186`, `13d08c9`, `0e835b4`, `dc416a9`, @@FIX7@@ |
+| P2-03 editing and versions, engine on the server, page for the server | Accepted | 22, 23, 24, 25, 26, 28 | `176a0c9`, `07da186`, `13d08c9`, `0e835b4`, `dc416a9`, `b6b431a` |
 | P2-04 this check | In review | @@PR@@ | none yet |
 
 From the baseline to `dc416a9`, 161 files changed. The pull requests describe the implementation.
@@ -27,7 +27,7 @@ From the baseline to `dc416a9`, 161 files changed. The pull requests describe th
 
 | Criterion | Evidence | Result |
 | --- | --- | --- |
-| G2-1 Everything at one commit | Commands below, at @@FIX7@@ | @@R1@@ |
+| G2-1 Everything at one commit | Commands below, at `b6b431a` | @@R1@@ |
 | G2-2 R04: new, edit, versions, answer again, continue in a branch | Scripted walk with screenshots, demo and page, both languages. The page keeps everything after a restart of the server, the demo after a reload. Deleting removes every version from the storage. | PASS |
 | G2-3 R05: estimate, reservation, charge, returned and held credits, too few, pause | The page and the ledger show the same numbers after each step, both languages. New in `tests/e2e/server-page.spec.ts`. | PASS |
 | G2-4 Ledger under load | Eight people start, repeat and stop at once. The server is killed at ten moments, then the same requests come again. Eight separate SQL checks add up the entries. No double reservation or charge, no limit exceeded. The new tests noticed 5 of 5 faults planted in the ledger code. New in `tests/integration/ledger-load.test.ts`. | PASS |
@@ -46,7 +46,7 @@ Screenshots of the page: [Bahasa Indonesia](g2/g2-server-page-id.webp) and [Engl
 
 Clean clone, Linux, Node 26.15.1, pnpm 12.30.1, PostgreSQL 16.
 
-| Command | `dc416a9` | @@FIX7@@ |
+| Command | `dc416a9` | `b6b431a` |
 | --- | --- | --- |
 | `pnpm lint`, `typecheck`, `check:config`, `build`, `build:server`, `check:licenses`, `scan:secrets` | exit 0 | exit 0 |
 | `pnpm check:env` without the two AWS names | not run in this form | exit 0 |
@@ -73,7 +73,7 @@ Rayyan closes a finding. No Critical, High or Medium finding is open.
 
 **Windows test of the 200% zoom.** It failed in three runs on 2026-12-24. The fourth failure printed a diagnosis: the test had released Ctrl before the 0 reached the app, so the app was right not to zoom. PR 28 makes the test hold the keys. A trial of 40 presses on a busy machine lost none, neither held nor released at once, so it does not show that the change is what helps. This check read that diagnosis in the [log of the run](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/51645511141). It does not prove the cause of the three earlier failures, which printed nothing.
 
-**A security check has one new exception.** The first commit of this pull request, `5436c0c`, had a made-up text in a constant called "secret". The secret scan takes it for a key, and it reads the history of all branches, so it failed for every pull request. PR 28 adds one line to `.gitleaksignore`, for this line of this commit only. No credential was involved. The constant has another name now.
+**A security check has one new exception.** The first commit of this pull request, `5436c0c`, had a made-up text in a constant called "secret". The secret scan takes it for a key, and it reads the history of all branches, so it failed for every pull request. PR 28 adds one line to `.gitleaksignore`, for this line of this commit only. Rayyan accepted this exception with the merge of PR 28. No credential was involved. The constant has another name now.
 
 ## Known limits and what they mean for a person
 

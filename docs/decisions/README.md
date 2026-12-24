@@ -1,6 +1,6 @@
 # Architecture decisions
 
-Rayyan accepted ADR-001 to ADR-008 at gate G0 on 2026-12-23, including their documented limits. See the [G0 acceptance record](../reviews/G0-ACCEPTANCE.md). Rayyan accepted ADR-009, ADR-010 and ADR-011 on 2026-12-23, before the P1-R2, P1-00 and P1-04 merges, and ADR-012, ADR-013 and ADR-014 on 2026-12-24, before the merges of P2-01, P2-02 and step C of P2-03.
+Rayyan accepted ADR-001 to ADR-008 at gate G0 on 2026-12-23, including their documented limits. See the [G0 acceptance record](../reviews/G0-ACCEPTANCE.md). Rayyan accepted ADR-009, ADR-010 and ADR-011 on 2026-12-23, before the P1-R2, P1-00 and P1-04 merges, and ADR-012, ADR-013 and ADR-014 on 2026-12-24, before the merges of P2-01, P2-02 and step C of P2-03. The change of ADR-014 in PR 28 was accepted with that merge.
 
 | Record | Decision | Status |
 | --- | --- | --- |

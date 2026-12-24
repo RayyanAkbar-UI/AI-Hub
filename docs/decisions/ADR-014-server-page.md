@@ -1,7 +1,7 @@
 # ADR-014 — Page for the local server
 
 Date: 2026-12-24
-Status: accepted by Rayyan on 2026-12-24, with the merge of P2-03, step C (PR 26)
+Status: accepted by Rayyan on 2026-12-24, with the merge of P2-03, step C (PR 26). The changed deletion and its limit for older browser profiles: accepted on 2026-12-24 (UTC), with the merge of PR 28.
 Owner: UX (P2-03, step C), reviewed by the Coordinator and QA
 
 ## Problem
