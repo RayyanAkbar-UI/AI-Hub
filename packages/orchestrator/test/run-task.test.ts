@@ -126,6 +126,7 @@ const INVALID: Readonly<Record<string, Change>> = {
     ...events.filter(({ kind }) => kind === 'text.delta').slice(0, 1),
     ...events.slice(-1),
   ],
+  'an event of another run': (events) => events.with(1, { ...events[1], runId: OTHER } as RunEvent),
   'the end of another answer': withPayload('run.completed', { messageId: OTHER }),
   'an end without an answer': withPayload('run.completed', { messageId: null }),
   'text for another answer': withPayload('text.delta', { messageId: OTHER }),
