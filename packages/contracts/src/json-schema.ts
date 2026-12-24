@@ -24,6 +24,7 @@ import {
   CreateInviteRequestSchema,
   CreateRunRequestSchema,
   CreditStatementSchema,
+  DecideActionRequestSchema,
   ModelListSchema,
   PauseRequestSchema,
   RedeemInviteRequestSchema,
@@ -59,6 +60,7 @@ const schemas = {
   CreditStatement: CreditStatementSchema,
   CreateEstimateRequest: CreateEstimateRequestSchema,
   CreateRunRequest: CreateRunRequestSchema,
+  DecideActionRequest: DecideActionRequestSchema,
   AccountExport: AccountExportSchema,
   CreateInviteRequest: CreateInviteRequestSchema,
   CreatedInvite: CreatedInviteSchema,
@@ -78,6 +80,7 @@ const crossFieldRules = {
   TaskRequest: [
     'maxCharge is simulated exactly when mode is mock',
     'demoSample is only for mock mode',
+    'parentId needs a conversationId and excludes a questionId',
     'questionId needs a conversationId',
     'additionalModelIds is only for compare, with different models, and for council',
     'outputFormat is only for create (docx, xlsx, pptx, pdf) and studio (image, video)',

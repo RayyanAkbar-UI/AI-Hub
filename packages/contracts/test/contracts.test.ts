@@ -132,12 +132,27 @@ describe('TaskRequest', () => {
     );
   });
 
+  it('accepts the place of a new question only within a conversation', () => {
+    const accepts = (changes: object) =>
+      TaskRequestSchema.safeParse({ ...request, ...changes }).success;
+    const conversationId = uuid(8);
+    expect(accepts({ conversationId, parentId: uuid(7) })).toBe(true);
+    expect(accepts({ conversationId, parentId: null })).toBe(true);
+    expect(accepts({ parentId: uuid(7) })).toBe(false);
+    expect(accepts({ parentId: null })).toBe(false);
+    expect(accepts({ conversationId, parentId: uuid(7), questionId: uuid(6) })).toBe(false);
+    expect(accepts({ conversationId, parentId: null, questionId: uuid(6) })).toBe(false);
+  });
+
   it('ignores interface language and key order for idempotency, but not the task itself', () => {
     const english = { ...request, language: { ...request.language, uiLocale: 'en' as const } };
     const reordered = Object.fromEntries(Object.entries(request).reverse()) as TaskRequest;
     expect(idempotencyPayload(english)).toBe(idempotencyPayload(request));
     expect(idempotencyPayload(reordered)).toBe(idempotencyPayload(request));
     expect(idempotencyPayload({ ...request, prompt: 'Hai' })).not.toBe(idempotencyPayload(request));
+    expect(idempotencyPayload({ ...request, parentId: null })).not.toBe(
+      idempotencyPayload(request),
+    );
   });
 });
 

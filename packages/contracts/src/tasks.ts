@@ -75,6 +75,12 @@ export const TaskRequestSchema = z
      * stay. The prompt must be the text of the question.
      */
     questionId: UuidSchema.optional(),
+    /**
+     * The message that a new question follows. Null starts the conversation again from the
+     * beginning. An edited question names the parent of the original, so both stay stored as
+     * two branches. If it is absent, the question follows the newest message.
+     */
+    parentId: UuidSchema.nullable().optional(),
     modelId: ModelIdSchema,
     /**
      * compare: the other models that answer the same prompt.
@@ -106,6 +112,14 @@ export const TaskRequestSchema = z
   .refine(({ questionId, conversationId }) => !questionId || conversationId !== undefined, {
     error: 'A question belongs to a conversation',
     path: ['questionId'],
+  })
+  .refine(({ parentId, conversationId }) => parentId === undefined || conversationId, {
+    error: 'A branch belongs to a conversation',
+    path: ['parentId'],
+  })
+  .refine(({ parentId, questionId }) => parentId === undefined || !questionId, {
+    error: 'A stored question already has its place',
+    path: ['parentId'],
   })
   .refine(
     ({ taskType, modelId, additionalModelIds: others }) =>

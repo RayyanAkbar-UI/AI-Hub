@@ -597,3 +597,84 @@ describe('sample files and approvals', () => {
     }
   });
 });
+
+describe('the place of a new question', () => {
+  const questionsOf = ({ messages }: LocalState) => messages.filter(({ role }) => role === 'user');
+
+  it('keeps an edited question and its answers beside the original', async () => {
+    const { openTab, stored } = setup();
+    const { client } = openTab();
+    await runToEnd(client);
+    const [first, answer] = (await stored()).messages;
+    if (!first || !answer) throw new Error('No answer');
+    const { conversationId } = first;
+    await runToEnd(client, { prompt: 'Lanjut', conversationId, parentId: answer.id });
+    const before = await stored();
+
+    await runToEnd(client, {
+      prompt: 'Lanjut, lebih singkat',
+      conversationId,
+      parentId: answer.id,
+    });
+    await runToEnd(client, { prompt: 'Pertanyaan lain', conversationId, parentId: null });
+
+    const state = await stored();
+    expect(state.messages.slice(0, before.messages.length)).toEqual(before.messages);
+    const questions = questionsOf(state);
+    expect(questions.map(({ parentId }) => parentId)).toEqual([null, answer.id, answer.id, null]);
+    for (const { id } of questions)
+      only(state.messages.filter(({ parentId, role }) => role === 'assistant' && parentId === id));
+    expect(only(state.conversations).id).toBe(conversationId);
+  });
+
+  it('follows the named message, and the newest one without a name', async () => {
+    const { openTab, stored } = setup();
+    const { client } = openTab();
+    await runToEnd(client);
+    const [first, answer] = (await stored()).messages;
+    if (!first || !answer) throw new Error('No answer');
+    const { conversationId } = first;
+    await runToEnd(client, { prompt: 'Kedua', conversationId, parentId: null });
+    const newest = (await stored()).messages.at(-1)?.id;
+    await runToEnd(client, { prompt: 'Ketiga', conversationId, parentId: answer.id });
+    expect(newest).not.toBe(answer.id);
+    expect(questionsOf(await stored()).at(-1)?.parentId).toBe(answer.id);
+    const last = (await stored()).messages.at(-1)?.id;
+    await runToEnd(client, { prompt: 'Keempat', conversationId });
+    expect(questionsOf(await stored()).at(-1)?.parentId).toBe(last);
+  });
+
+  it('refuses an unknown message and one of another conversation', async () => {
+    const { openTab, stored } = setup();
+    const { client } = openTab();
+    await runToEnd(client);
+    await runToEnd(client, { prompt: 'Percakapan lain' });
+    const before = await stored();
+    const [first, , other] = before.messages;
+    if (!first || !other) throw new Error('No question');
+    const { conversationId } = first;
+    expect(other.conversationId).not.toBe(conversationId);
+    for (const parentId of [uuid(), other.id]) {
+      expect(await codeOf(begin(client, { conversationId, parentId }))).toBe('INVALID_INPUT');
+    }
+    expect(await stored()).toEqual(before);
+  });
+
+  it('starts a new conversation if another tab deleted the old one after the estimate', async () => {
+    const { openTab, stored } = setup();
+    const { client } = openTab();
+    await runToEnd(client);
+    const [first, answer] = (await stored()).messages;
+    if (!first || !answer) throw new Error('No answer');
+    const { conversationId } = first;
+    const { epoch, draft } = await client.loadState();
+    const request = makeRequest({ conversationId, parentId: answer.id });
+    const { estimateId } = await client.estimate({ request, epoch });
+    await openTab().client.deleteConversation({ id: conversationId, epoch });
+    const job = await client.startRun({ request, estimateId, epoch, draftEditId: draft.editId });
+    await collect(client, job.id);
+    const state = await stored();
+    expect(only(state.conversations).id).not.toBe(conversationId);
+    expect(only(questionsOf(state)).parentId).toBeNull();
+  });
+});

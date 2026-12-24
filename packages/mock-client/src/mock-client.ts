@@ -382,7 +382,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
 
   /** Rules that need the stored state. Runs once for the estimate and again for the start. */
   const requireContext = (request: TaskRequest, state: LocalState): void => {
-    const { questionId, conversationId, projectId, memoryScope } = request;
+    const { questionId, parentId, conversationId, projectId, memoryScope } = request;
     if (projectId && !state.projects.some(({ id }) => id === projectId)) {
       throw fail('INVALID_INPUT', 'Unknown project');
     }
@@ -393,6 +393,12 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
     if (memoryScope === 'project') {
       if (!projectId) throw fail('INVALID_INPUT', 'Project memory needs a project');
       requireNoteConsent(state);
+    }
+    const isParent = (message: Message): boolean =>
+      message.id === parentId && message.conversationId === conversationId;
+    // If the whole conversation is gone, the question starts a new one, as without a parent.
+    if (parentId && conversation && !state.messages.some(isParent)) {
+      throw fail('INVALID_INPUT', 'The question follows a message that is not in its conversation');
     }
     if (!questionId) return;
     const question = state.messages.find(({ id }) => id === questionId);
@@ -456,6 +462,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
   ): LocalState => {
     const at = timestamp();
     const known = state.conversations.some(({ id }) => id === conversationId);
+    const newest = state.messages.findLast((message) => message.conversationId === conversationId);
     return {
       ...state,
       conversations: known
@@ -485,8 +492,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
           ],
           createdAt: at,
           parentId:
-            state.messages.findLast((message) => message.conversationId === conversationId)?.id ??
-            null,
+            known && request.parentId !== undefined ? request.parentId : (newest?.id ?? null),
           modelId: null,
           mode: 'mock',
         },

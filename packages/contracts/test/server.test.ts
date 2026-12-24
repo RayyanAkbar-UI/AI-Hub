@@ -5,6 +5,7 @@ import {
   CreateEstimateRequestSchema,
   CreateRunRequestSchema,
   CreditStatementSchema,
+  DecideActionRequestSchema,
   ModelListSchema,
   RedeemInviteRequestSchema,
   SignInRequestSchema,
@@ -51,6 +52,15 @@ describe('bodies of the local server', () => {
     expect(accepts(AccountExportSchema, everything)).toBe(true);
     expect(accepts(AccountExportSchema, { ...everything, email: undefined })).toBe(false);
     expect(accepts(AccountExportSchema, { ...everything, password: 'x' })).toBe(false);
+  });
+
+  it('accepts only a clear decision about one action', () => {
+    const decision = { toolCallId: uuid(1), decision: 'approve' };
+    expect(accepts(DecideActionRequestSchema, decision)).toBe(true);
+    expect(accepts(DecideActionRequestSchema, { ...decision, decision: 'deny' })).toBe(true);
+    expect(accepts(DecideActionRequestSchema, { ...decision, decision: 'expired' })).toBe(false);
+    expect(accepts(DecideActionRequestSchema, { decision: 'approve' })).toBe(false);
+    expect(accepts(DecideActionRequestSchema, { ...decision, always: true })).toBe(false);
   });
 
   it('refuses an unusable invite, address, password or name', () => {

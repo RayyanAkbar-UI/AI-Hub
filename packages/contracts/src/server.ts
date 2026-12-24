@@ -114,6 +114,13 @@ export const CreateRunRequestSchema = z.strictObject({
 });
 export type CreateRunRequest = z.infer<typeof CreateRunRequestSchema>;
 
+/** POST /runs/:id/decision. Answers a `tool.approval_required` event of this run. */
+export const DecideActionRequestSchema = z.strictObject({
+  toolCallId: UuidSchema,
+  decision: z.enum(['approve', 'deny']),
+});
+export type DecideActionRequest = z.infer<typeof DecideActionRequestSchema>;
+
 /** GET /me/data: all content the server stores about the person. ADR-007 names what is left out. */
 export const AccountExportSchema = z.strictObject({
   account: AccountSchema,
