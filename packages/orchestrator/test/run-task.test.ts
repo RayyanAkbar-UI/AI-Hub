@@ -58,6 +58,7 @@ const play = async (request: TaskRequest, provider: MockProvider) => {
   const record = createTaskRecord(plan, answerIds, () => '');
   const events: EventBody[] = [];
   let code: string | undefined;
+  let retryable: boolean | undefined;
   try {
     const run = runTask({
       request,
@@ -79,8 +80,9 @@ const play = async (request: TaskRequest, provider: MockProvider) => {
     }
   } catch (error) {
     code = error instanceof AiHubError ? error.data.code : String(error);
+    retryable = error instanceof AiHubError ? error.data.retryable : undefined;
   }
-  return { code, events, record };
+  return { code, retryable, events, record };
 };
 
 const withUsage =
@@ -169,8 +171,8 @@ describe('events that match the schema but not the task', () => {
   });
 
   it.each(Object.entries(INVALID))('refuses %s in a single answer', async (_name, change) => {
-    const { code } = await play(makeRequest(), tampered('mock-model-a', change));
-    expect(code).toBe('VALIDATION_FAILED');
+    const { code, retryable } = await play(makeRequest(), tampered('mock-model-a', change));
+    expect({ code, retryable }).toEqual({ code: 'PROVIDER_INVALID_RESPONSE', retryable: true });
   });
 
   it.each(Object.entries(INVALID))(
@@ -189,7 +191,10 @@ describe('events that match the schema but not the task', () => {
         payload: { messageId: ANSWERS[0] },
       });
       expect(ends.find(({ kind }) => kind === 'answer.failed')).toMatchObject({
-        payload: { messageId: ANSWERS[1], error: { code: 'VALIDATION_FAILED' } },
+        payload: {
+          messageId: ANSWERS[1],
+          error: { code: 'PROVIDER_INVALID_RESPONSE', retryable: true },
+        },
       });
       expect(record.credits()).toBe(MOCK_ANSWER_CREDITS);
     },
@@ -218,12 +223,25 @@ describe('events that match the schema but not the task', () => {
   );
 
   it.each(Object.entries(INVALID))('ends a council whose draft has %s', async (_name, change) => {
-    const { code, events } = await play(
+    const { code, retryable, events } = await play(
       makeRequest({ taskType: 'council' }),
       tampered('draft', change),
     );
-    expect(code).toBe('VALIDATION_FAILED');
+    expect({ code, retryable }).toEqual({ code: 'PROVIDER_INVALID_RESPONSE', retryable: true });
     expect(events.some(({ kind }) => kind === 'answer.completed')).toBe(false);
+  });
+
+  it('reports a model that breaks off without a known error as a failure to try again', async () => {
+    const provider: MockProvider = {
+      ...createMockProvider({ pause: async () => undefined }),
+      // eslint-disable-next-line require-yield
+      stream: async function* () {
+        throw new Error('connection lost');
+      },
+    };
+    const { code, retryable, record } = await play(makeRequest(), provider);
+    expect({ code, retryable }).toEqual({ code: 'PROVIDER_FAILED', retryable: true });
+    expect(record.answers()).toEqual([]);
   });
 
   it('refuses an answer without any usage', async () => {

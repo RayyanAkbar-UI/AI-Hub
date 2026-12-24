@@ -326,6 +326,55 @@ test('R2-32: an upgrade that waited too long is given up and never happens later
   expect(await readDatabase(page)).toMatchObject({ version: 2, state: { origin: 'upgraded' } });
 });
 
+for (const locale of ['id', 'en'] as const) {
+  test(`P1-R3-A: a tab that sleeps while saving only delays the upgrade, and the app says what to do, ${locale}`, async ({
+    page,
+    context,
+  }) => {
+    await seedV1(page);
+    const before = await readDatabase(page);
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          const open = indexedDB.open('ai-hub-demo');
+          open.onsuccess = () => {
+            const database = open.result;
+            database.onversionchange = () => database.close();
+            const store = database.transaction('state', 'readwrite').objectStore('state');
+            // Each read keeps the transaction open, so the page is always asleep in the middle.
+            const keepOpen = () => {
+              store.get('current').onsuccess = keepOpen;
+              resolve();
+            };
+            keepOpen();
+          };
+        }),
+    );
+    const sleeping = await context.newCDPSession(page);
+    await sleeping.send('Page.setWebLifecycleState', { state: 'frozen' });
+
+    const app = await context.newPage();
+    await app.goto('/');
+    if (locale === 'en') await app.getByRole('radio', { name: 'English' }).check();
+    const advice = {
+      id: ['AI Hub tidak dapat membuka penyimpanan', /tutup tab AI Hub yang lain/, 'Muat ulang'],
+      en: ['AI Hub cannot open its storage', /close other AI Hub tabs/, 'Reload'],
+    } as const;
+    const [title, body, reload] = advice[locale];
+    const panel = app.getByRole('region', { name: title });
+    await expect(panel).toContainText(body, { timeout: 10_000 });
+
+    await page.close();
+    await panel.getByRole('button', { name: reload }).click();
+    await expect(prompt(app)).toBeVisible();
+    await expect(allMessages(app)).toHaveText(['Pesan versi 1']);
+    const { version, state } = await readDatabase(app);
+    expect(version).toBe(2);
+    expect(state.messages).toEqual(before.state.messages);
+    expect(state.simulatedCreditBalance).toBe(995);
+  });
+}
+
 for (const signal of ['on', 'off'] as const) {
   test(`R2-31: version 1 choices count until the reset, and old code cannot change them, signal ${signal}`, async ({
     page,

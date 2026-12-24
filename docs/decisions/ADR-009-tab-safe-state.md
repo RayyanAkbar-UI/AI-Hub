@@ -70,6 +70,21 @@ The database version goes from 1 to 2. The browser itself then refuses every `op
 
 A throwaway check in Chromium on 2026-12-23 supports this. With the accepted `state-store.ts` as the old client, 20 writes racing the upgrade were all converted, and a later read, a reset and a write after a reload each failed with `VersionError`. A second check confirmed the abandoned upgrade: after the blocking connection closed, the late upgrade was aborted, the data was still version 1, and a new request then upgraded it. Both checks covered the storage layer only. R2-23 to R2-25 and R2-32 test the finished clients.
 
+### A tab that sleeps while saving (finding P1-R3-A), examined 2026-12-24
+
+An old tab that the browser freezes in the middle of a write holds up the upgrade in a newer tab. This was repeated with two full builds, database version 2 frozen by force and version 3 opened next to it.
+
+| Case | Result |
+| --- | --- |
+| New tab while the old one is frozen | Blocked in 12 of 12 tries. After five seconds the app says that its storage is in use, and asks the person to close other AI Hub tabs and reload. |
+| Old tab woken up, new tab reloaded | Still blocked in 6 of 6 tries, and the old tab stored nothing more in the 7 runs where that was measured |
+| Old tab closed, new tab reloaded | Upgraded in 12 of 12 tries, with every message and the balance |
+| Old tab frozen and woken up without a newer version | Went on saving in 4 of 4 tries |
+
+Closing the connection differently in the old tab made no difference (4 of 4 still blocked), so the app cannot prevent it. The state is held by the browser until the old tab is closed. Chrome itself [does not freeze a page](https://developer.chrome.com/blog/freezing-on-energy-saver) whose IndexedDB connection blocks another one, so this needs a page that was frozen by force or by another program. Other browsers were not tested.
+
+**Result:** no change to the product. Everything that was stored before stays, and the message names the step that helps. Only the one write that was unfinished when the tab was frozen is lost once that tab is closed. `tests/e2e/upgrade.spec.ts` checks the message and the recovery in both languages with a page that is really frozen. A later version may raise the database version.
+
 ## Contract changes, version 2.0.0
 
 | Change | Reason |

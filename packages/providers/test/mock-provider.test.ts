@@ -76,11 +76,14 @@ describe('the simulated provider', () => {
       quota_exceeded: 'QUOTA_EXCEEDED',
       model_unavailable: 'CAPABILITY_UNAVAILABLE',
       rate_limited: 'RATE_LIMITED',
-      provider_error: 'CAPABILITY_UNAVAILABLE',
+      provider_error: 'PROVIDER_FAILED',
     } as const;
     for (const [scenario, outcome] of Object.entries(outcomes)) {
       expect(errorOf((await play(scenario as MockScenario)).events)).toBe(outcome);
     }
+    expect((await play('provider_error')).events.at(-1)).toMatchObject({
+      payload: { error: { code: 'PROVIDER_FAILED', retryable: true } },
+    });
     const { events } = await play('malformed_event');
     expect(RunEventSchema.safeParse(events.at(-1)).success).toBe(false);
   });

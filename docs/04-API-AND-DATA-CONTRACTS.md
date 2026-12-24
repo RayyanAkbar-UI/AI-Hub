@@ -12,7 +12,7 @@ COORD owns packages/contracts and versioned API schema. Validate via runtime sch
 - Job: id, ownerId, type, status, progress?, timestamps, estimateId, reservationId?, resultRefs[], error?, cancelRequested.
 - Artifact: id, ownerId, jobId, mime, extension, hash, sizeBytes, storageKey, sourceMode, createdAt. Never trust original filename as path.
 - Citation: id, sourceUrl, title, retrievedAt, excerptBoundary/hash, linked claim. Only actual retrieved or demo fixture references labeled mock.
-- Error: code, humanMessage, requestId, retryable, safe details. Error codes: INVALID_INPUT, FORBIDDEN, MODE_DISABLED, CAPABILITY_UNAVAILABLE, QUOTA_EXCEEDED, ESTIMATE_EXPIRED, RATE_LIMITED, PROVIDER_TIMEOUT, JOB_CANCELLED, VALIDATION_FAILED, UNKNOWN_USAGE.
+- Error: code, humanMessage, requestId, retryable, safe details. Error codes: INVALID_INPUT, FORBIDDEN, MODE_DISABLED, CAPABILITY_UNAVAILABLE, QUOTA_EXCEEDED, ESTIMATE_EXPIRED, RATE_LIMITED, PROVIDER_TIMEOUT, JOB_CANCELLED, VALIDATION_FAILED, UNKNOWN_USAGE. Codes added since are in ADR-007 and ADR-009.
 
 ## Provider adapter
 listModels() -> descriptor[]

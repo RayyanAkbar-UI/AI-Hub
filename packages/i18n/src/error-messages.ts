@@ -14,6 +14,8 @@ export const ERROR_MESSAGE_KEYS = {
   ESTIMATE_EXPIRED: 'error.estimateExpired',
   RATE_LIMITED: 'error.rateLimited',
   PROVIDER_TIMEOUT: 'error.providerTimeout',
+  PROVIDER_FAILED: 'error.providerFailed',
+  PROVIDER_INVALID_RESPONSE: 'error.providerInvalidResponse',
   JOB_CANCELLED: 'error.jobCancelled',
   VALIDATION_FAILED: 'error.validationFailed',
   UNKNOWN_USAGE: 'error.unknownUsage',

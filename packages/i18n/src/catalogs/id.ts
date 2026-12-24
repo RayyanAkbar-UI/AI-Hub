@@ -300,6 +300,9 @@ export const id = {
   'error.estimateExpired': 'Estimasi sudah kedaluwarsa. Jalankan tugas lagi.',
   'error.rateLimited': 'Terlalu banyak permintaan. Tunggu sebentar, lalu coba lagi.',
   'error.providerTimeout': 'Penyedia tidak merespons tepat waktu. Coba lagi.',
+  'error.providerFailed': 'Penyedia mengalami masalah. Coba lagi.',
+  'error.providerInvalidResponse':
+    'Penyedia mengirim respons yang tidak dapat digunakan AI Hub. Coba lagi.',
   'error.jobCancelled': 'Tugas telah dihentikan.',
   'error.validationFailed':
     'Data demo di perangkat ini tidak dapat dibaca. Hapus data demo untuk memulai lagi.',

@@ -18,6 +18,56 @@ describe('credential name check', () => {
       ]),
     ).toEqual(['ANTHROPIC_AUTH_TOKEN', 'MIDTRANS_SERVER_KEY', 'OPENAI_API_KEY']);
   });
+
+  it.each([
+    'OPENAI_KEY',
+    'OPENAI_API_KEYS',
+    'VITE_OPENAI_APIKEY',
+    'openai_api_key',
+    'AZURE_OPENAI_KEY',
+    'PERPLEXITY_API_KEY',
+    'TOGETHER_API_KEY',
+    'FAL_KEY',
+    'HF_TOKEN',
+    'AWS_ACCESS_KEY_ID',
+    'AWS_SECRET_ACCESS_KEY',
+    'AWS_SESSION_TOKEN',
+    'GOOGLE_APPLICATION_CREDENTIALS',
+    'CLAUDE_API_KEY',
+    'CLAUDE_CODE_OAUTH_TOKEN',
+    'CF_API_TOKEN',
+    'GOPAY_SECRET',
+    'DANA_CLIENT_SECRET',
+    'OPENAIKEY',
+    'OPENAI_KEY_BACKUP',
+    'AZURE_KEY_VAULT_SECRET',
+    'STRIPE_SECRET_KEY',
+    'PAYPAL_CLIENT_SECRET',
+    'SOME_NEW_PROVIDER_API_KEY',
+  ])('finds %s', (name) => {
+    expect(findCredentialNames([name])).toEqual([name]);
+  });
+
+  it.each([
+    'OPENAI_BASE_URL',
+    'OPENAI_MAX_TOKENS',
+    'OPENAI_TOKEN_LIMIT',
+    'AZURE_KEY_VAULT_URL',
+    'AWS_CREDENTIAL_EXPIRATION',
+    'FALLBACK_KEY',
+    'VOYAGER_KEY',
+    'CLAUDE_CODE_MESSAGING_TOKEN',
+    'GOOGLE_KEYBOARD',
+    'AWS_REGION',
+    'GITHUB_TOKEN',
+    'SHELF_TOKEN',
+    'DEFAULT_KEY',
+    'GIT_CONFIG_KEY_0',
+    'CLAUDE_CODE_VERSION',
+    'npm_config_user_agent',
+  ])('does not report %s', (name) => {
+    expect(findCredentialNames([name])).toEqual([]);
+  });
 });
 
 describe('secret scan', () => {

@@ -130,7 +130,7 @@ export const createMockProvider = (options: MockProviderOptions): MockProvider =
         }
         yield event('text.delta', { messageId: call.messageId, text });
         if (scenario === 'provider_error') {
-          yield failed(fail('CAPABILITY_UNAVAILABLE', 'Simulated: the provider failed', true));
+          yield failed(fail('PROVIDER_FAILED', 'Simulated: the provider failed', true));
           return;
         }
         if (scenario === 'timeout') {

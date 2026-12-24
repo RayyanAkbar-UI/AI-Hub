@@ -308,25 +308,28 @@ describe('files and sources', () => {
 
 describe('failures', () => {
   it.each([
-    ['quota_exceeded', 'QUOTA_EXCEEDED', ''],
-    ['model_unavailable', 'CAPABILITY_UNAVAILABLE', ''],
-    ['rate_limited', 'RATE_LIMITED', ''],
-    ['provider_error', 'CAPABILITY_UNAVAILABLE', 'Ini'],
-    ['malformed_event', 'VALIDATION_FAILED', 'Ini'],
-  ] as const)('%s ends as failed, keeps the text and charges nothing', async (name, code, text) => {
-    const { client, stored } = setup({ scenario: () => name });
-    const events = await runToEnd(client);
-    expect(failureOf(events)).toBe(code);
-    expect(events.filter(isTerminalEvent)).toHaveLength(1);
-    expect(chargeOf(events)).toBeUndefined();
-    const state = await stored();
-    expect(state.simulatedCreditBalance).toBe(INITIAL_SIMULATED_CREDITS);
-    const [answer] = answersOf(state);
-    expect(answer?.ending).toBe('failed');
-    expect(JSON.stringify(answer?.contentParts)).toContain(text);
-    const job = JobSchema.parse(await client.getJob(events[0]?.runId ?? ''));
-    expect(job).toMatchObject({ status: 'failed', error: { code } });
-  });
+    ['quota_exceeded', 'QUOTA_EXCEEDED', '', false],
+    ['model_unavailable', 'CAPABILITY_UNAVAILABLE', '', false],
+    ['rate_limited', 'RATE_LIMITED', '', true],
+    ['provider_error', 'PROVIDER_FAILED', 'Ini', true],
+    ['malformed_event', 'PROVIDER_INVALID_RESPONSE', 'Ini', true],
+  ] as const)(
+    '%s ends as failed, keeps the text and charges nothing',
+    async (name, code, text, retryable) => {
+      const { client, stored } = setup({ scenario: () => name });
+      const events = await runToEnd(client);
+      expect(failureOf(events)).toBe(code);
+      expect(events.filter(isTerminalEvent)).toHaveLength(1);
+      expect(chargeOf(events)).toBeUndefined();
+      const state = await stored();
+      expect(state.simulatedCreditBalance).toBe(INITIAL_SIMULATED_CREDITS);
+      const [answer] = answersOf(state);
+      expect(answer?.ending).toBe('failed');
+      expect(JSON.stringify(answer?.contentParts)).toContain(text);
+      const job = JobSchema.parse(await client.getJob(events[0]?.runId ?? ''));
+      expect(job).toMatchObject({ status: 'failed', error: { code, retryable } });
+    },
+  );
 
   it('gives up on a silent model after the time in the estimate, and charges nothing', async () => {
     const { client, stored, clock } = setup({ scenario: () => 'timeout' });
@@ -426,7 +429,7 @@ describe('several answers', () => {
   });
 
   it.each([
-    ['draft', 'CAPABILITY_UNAVAILABLE', 0, ['failed']],
+    ['draft', 'PROVIDER_FAILED', 0, ['failed']],
     ['critique', 'run.completed', 10, [undefined, 'failed', undefined]],
     ['synthesis', 'run.completed', 10, [undefined, undefined, 'failed']],
   ] as const)('a council whose %s fails ends as %s', async (failing, end, cost, endings) => {
