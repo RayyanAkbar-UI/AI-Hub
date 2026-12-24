@@ -25,6 +25,8 @@ export const id = {
   'nav.voice': 'Suara',
   'nav.automation': 'Otomatisasi',
   'nav.offline': 'Tanpa internet',
+  'nav.credits': 'Kredit',
+  'nav.account': 'Akun',
 
   'settings.language': 'Bahasa',
   'settings.theme': 'Tema',
@@ -307,6 +309,149 @@ export const id = {
     'Catatan ini akan dihapus dari perangkat ini. Tindakan ini tidak dapat dibatalkan.',
   'note.deleteConfirm': 'Hapus catatan',
   'note.deleted': 'Catatan telah dihapus.',
+
+  'server.documentTitle': 'AI Hub · Server lokal (simulasi)',
+  'server.checking': 'Memeriksa sesi…',
+  'server.unreachableTitle': 'Server lokal tidak menjawab',
+  'server.unreachableBody':
+    'Halaman ini terus mencoba dan akan terbuka sendiri begitu server menjawab. Pastikan server lokal AI Hub berjalan di komputer ini.',
+  'server.connectionLost':
+    'Server lokal tidak menjawab. Tugas yang sudah dimulai tetap berjalan di server, dan halaman ini menyambung lagi sendiri.',
+  'server.paused':
+    'Tugas baru sedang dijeda untuk semua orang. Anda tetap dapat membaca percakapan dan melihat kredit.',
+  'server.gateTitle': 'Masuk ke AI Hub',
+  'server.gateIntro': 'Halaman ini berasal dari server lokal AI Hub di komputer ini.',
+  'server.gateStorage':
+    'Percakapan tetap tersimpan di peramban ini setelah Anda keluar, dan tidak dienkripsi. Orang lain yang memakai peramban ini mungkin dapat membacanya, walaupun halaman ini tidak menampilkannya.',
+  'server.signInTitle': 'Sudah punya akun',
+  'server.inviteTitle': 'Punya undangan',
+  'server.invite': 'Kode undangan',
+  'server.inviteHint': 'Kode hanya dapat dipakai sekali.',
+  'server.email': 'Alamat email contoh',
+  'server.emailHint':
+    'Gunakan alamat rekaan yang berakhiran .test, misalnya peserta@contoh.test. Jangan masukkan alamat asli Anda.',
+  'server.name': 'Nama samaran',
+  'server.password': 'Kata sandi',
+  'server.passwordHint':
+    'Paling sedikit 12 karakter. Jangan gunakan kata sandi dari layanan lain. Kata sandi yang lupa tidak dapat dipulihkan.',
+  'server.consentTitle': 'Data Anda di server ini',
+  'server.consentBody':
+    'Server menyimpan nama samaran, alamat email contoh, persetujuan ini, jawaban simulasi, dan catatan kredit. Instruksi Anda dikirim ke server untuk dijalankan, tetapi tidak disimpan di sana. Anda dapat mengekspor dan menghapus data Anda kapan saja.',
+  'server.consentAgree': 'Saya setuju dan hanya akan memakai data contoh.',
+  'server.redeem': 'Buat akun',
+  'server.signIn': 'Masuk',
+  'server.signOut': 'Keluar',
+  'server.working': 'Sebentar…',
+  'server.inviteInvalid': 'Kode undangan tidak lengkap. Salin seluruh kodenya.',
+  'server.emailInvalid': 'Masukkan alamat contoh yang berakhiran .test.',
+  'server.passwordInvalid': 'Kata sandi harus berisi 12 sampai 128 karakter.',
+  'server.passwordMissing': 'Masukkan kata sandi Anda.',
+  'server.nameInvalid': 'Masukkan nama samaran, paling banyak 80 karakter.',
+  'server.consentMissing': 'Akun hanya dapat dibuat jika Anda setuju.',
+  'server.redeemRefused':
+    'Akun tidak dapat dibuat. Kode undangan mungkin salah, sudah dipakai, atau kedaluwarsa, atau alamat email itu sudah dipakai.',
+  'server.signInRefused': 'Alamat email atau kata sandi salah.',
+  'server.signedOut': 'Anda telah keluar.',
+  'server.sessionEnded':
+    'Sesi Anda telah berakhir. Masuk lagi untuk melanjutkan. Percakapan Anda masih tersimpan di peramban ini.',
+  'server.accountDeleted': 'Akun Anda telah dihapus dari server.',
+  'server.deletionUnconfirmed':
+    'Server belum memastikan bahwa akun Anda telah dihapus. Coba masuk lagi. Jika masih berhasil, hapus akun sekali lagi.',
+  'server.localDeleted': 'Percakapan dan data lain akun itu di peramban ini juga telah dihapus.',
+  'server.localLeft':
+    'Percakapan dan data lain akun itu di peramban ini belum dapat dihapus. Tutup tab AI Hub yang lain, lalu coba lagi.',
+  'server.localRetry': 'Hapus dari peramban ini',
+  'server.creditsIntro': 'Semua angka di halaman ini berasal dari server dan hanya simulasi.',
+  'server.creditsLoading': 'Memuat kredit…',
+  'server.creditsAvailable': 'Tersedia',
+  'server.creditsHeld': 'Ditahan',
+  'server.creditsUsed': 'Digunakan',
+  'server.creditsGranted': 'Diberikan',
+  'server.creditsAmount': '{credits, plural, other {{credits, number} kredit demo}}',
+  'server.creditsRefresh': 'Perbarui',
+  'server.heldTitle': 'Mengapa kredit ditahan',
+  'server.heldBody':
+    'Saat tugas dimulai, server menahan perkiraan tertingginya. Setelah tugas berakhir, kredit yang terpakai dihitung dan sisanya dikembalikan.',
+  'server.heldUnknown':
+    'Jika pemakaian sebuah tugas tidak dapat dipastikan, kreditnya tetap ditahan, juga setelah tugas itu gagal atau dihentikan. Kredit itu belum dapat dilepas dari halaman ini.',
+  'server.heldNow': '{runs, plural, other {{runs, number} tugas masih menahan kredit.}}',
+  'server.heldNone': 'Saat ini tidak ada kredit yang ditahan.',
+  'server.entriesTitle': 'Catatan kredit',
+  'server.entriesNote': 'Halaman ini menampilkan paling banyak 100 catatan terbaru.',
+  'server.entryGrant': 'Diberikan untuk akun ini',
+  'server.entryReserve': 'Ditahan untuk sebuah tugas',
+  'server.entryRelease': 'Dikembalikan setelah tugas berakhir',
+  'server.entrySettle': 'Digunakan oleh sebuah tugas',
+  'server.entryOpen': 'Masih ditahan',
+  'server.runCredits':
+    '{used, plural, other {{used, number} kredit demo}} digunakan dan {released, plural, other {{released, number} kredit demo}} dikembalikan.',
+  'server.runHeld':
+    '{held, plural, other {{held, number} kredit demo}} masih ditahan karena pemakaiannya belum dapat dipastikan. Penjelasannya ada di halaman Kredit.',
+  'server.runCreditsUnknown':
+    'Kredit tugas ini belum dapat dibaca dari server. Lihat halaman Kredit.',
+  'server.runCompleted': 'Simulasi selesai.',
+  'server.runStopped': 'Simulasi dihentikan.',
+  'server.runTimedOut': 'Simulasi berhenti karena batas waktu tercapai.',
+  'server.runOverBudget': 'Simulasi berhenti karena batas kredit tercapai.',
+  'server.runDeleted': 'Percakapan dihapus dan tugasnya dihentikan.',
+  'server.runNotStored':
+    'Pertanyaan tidak dapat disimpan di peramban ini, jadi tugasnya dihentikan di server.',
+  'server.actionMissed':
+    'Anda menyetujui tindakan itu, tetapi tindakan tidak dilakukan karena tugas sudah berakhir.',
+  'server.notStarted':
+    'Tugas terakhir tidak sampai ke server, jadi tidak dijalankan dan tidak memakai kredit. Jalankan lagi jika masih Anda perlukan.',
+  'server.notEnough':
+    'Kredit demo Anda tidak cukup untuk tugas ini. Pilih tugas yang lebih kecil atau lihat halaman Kredit.',
+  'server.unknownUsage': 'Pemakaian tugas ini tidak dapat dipastikan.',
+  'server.noAnswer':
+    'Server lokal tidak menjawab atau mengalami gangguan. Anda dapat mencoba lagi dengan aman, karena tugas yang sama tidak memakai kredit dua kali.',
+  'server.unreadable':
+    'Data akun ini di peramban tidak dapat dibaca. Hapus data di peramban ini untuk memulai lagi.',
+  'server.accountIntro': 'Lihat, ekspor, dan hapus data akun simulasi Anda.',
+  'server.accountName': 'Nama',
+  'server.accountRole': 'Peran',
+  'server.roleTester': 'Penguji',
+  'server.roleAdmin': 'Pengelola',
+  'server.accountConsent': 'Persetujuan',
+  'server.accountConsentAt': 'Diberikan pada {time}',
+  'server.accountConsentNone': 'Tidak ada',
+  'server.signOutBody': 'Tugas yang sedang berjalan tetap diselesaikan di server.',
+  'server.exportTitle': 'Ekspor data Anda',
+  'server.exportBody':
+    'Satu berkas JSON berisi data akun di server dan percakapan, proyek, serta catatan di peramban ini. Berkas itu tidak dienkripsi.',
+  'server.exportAction': 'Unduh data saya',
+  'server.exportDone': 'Data Anda telah diunduh.',
+  'server.deleteTitle': 'Hapus akun',
+  'server.deleteIntro':
+    'Akun dihapus dari server, lalu data akun ini dihapus dari peramban ini. Data di peramban lain tidak ikut terhapus.',
+  'server.deleteAction': 'Hapus akun saya',
+  'server.deleteAsk': 'Hapus akun ini?',
+  'server.deleteWhat':
+    'Nama, alamat email, kata sandi, sesi, jawaban di server, serta percakapan, proyek, dan catatan di peramban ini akan dihapus. Anda tidak dapat masuk lagi. Tindakan ini tidak dapat dibatalkan.',
+  'server.deleteKept':
+    'Server tetap menyimpan catatan kredit, versi, bahasa, dan waktu persetujuan, serta catatan bahwa akun dihapus. Semuanya hanya memakai nomor acak akun. Tanda bahwa undangan sudah dipakai dan penghitung percobaan masuk juga tetap ada.',
+  'server.deleteRunning':
+    'Masih ada tugas yang berjalan. Hentikan atau tunggu tugas itu, lalu hapus akun lagi. Belum ada yang dihapus.',
+  'server.deleteUnclear':
+    'Server tidak menjawab, jadi belum jelas apakah akun sudah dihapus. Halaman ini akan memeriksanya sendiri.',
+  'server.aboutStorage':
+    'Percakapan, draf, proyek, catatan, dan preferensi akun ini disimpan di peramban ini tanpa enkripsi, juga setelah Anda keluar. Server lokal di komputer ini menyimpan akun, jawaban, dan kredit. Tidak ada yang dikirim ke internet.',
+  'server.dataTitle': 'Data tersimpan di komputer ini',
+  'server.dataDelete': 'Di halaman Akun, Anda dapat mengekspor semua data dan menghapus akun.',
+  'server.resetAction': 'Hapus data di peramban ini',
+  'server.resetTitle': 'Hapus data di peramban ini?',
+  'server.resetBody':
+    'Percakapan, draf, proyek, catatan, dan persetujuan catatan akun ini di peramban ini akan dihapus. Akun, jawaban di server, dan kredit tetap ada sampai akun dihapus. Bahasa kembali ke Bahasa Indonesia, tema kembali ke gelap, dan pengenalan ditampilkan lagi. Tindakan ini tidak dapat dibatalkan.',
+  'server.resetDone': 'Data di peramban ini telah dihapus.',
+  'server.resetElsewhere': 'Data di peramban ini telah dihapus di tab lain.',
+  'server.resetElsewhereStopped':
+    'Data di peramban ini telah dihapus di tab lain. Tugas yang sedang berjalan telah dihentikan.',
+  'server.stateReset': 'Data di peramban ini telah dihapus. Jalankan tugas lagi.',
+  'server.historyDelete':
+    'Semua pesan di dalamnya akan dihapus dari peramban ini. Tugas yang sedang berjalan di percakapan ini akan dihentikan. Salinan jawaban di server tetap ada sampai akun dihapus. Tindakan ini tidak dapat dibatalkan.',
+  'server.projectDelete':
+    'Catatan dan percakapan di dalamnya juga akan dihapus dari peramban ini. Tugas yang sedang berjalan di proyek ini akan dihentikan. Salinan jawaban di server tetap ada sampai akun dihapus. Tindakan ini tidak dapat dibatalkan.',
+  'server.conversationsIntro': 'Semua percakapan akun ini di peramban ini.',
 
   'error.title': 'Terjadi masalah',
   'error.invalidInput': 'Permintaan tidak valid. Periksa isian Anda, lalu coba lagi.',

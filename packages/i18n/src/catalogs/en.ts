@@ -23,6 +23,8 @@ export const en = {
   'nav.voice': 'Voice',
   'nav.automation': 'Automation',
   'nav.offline': 'Offline',
+  'nav.credits': 'Credits',
+  'nav.account': 'Account',
 
   'settings.language': 'Language',
   'settings.theme': 'Theme',
@@ -306,6 +308,152 @@ export const en = {
   'note.deleteBody': 'This note will be deleted from this device. This cannot be undone.',
   'note.deleteConfirm': 'Delete note',
   'note.deleted': 'Note deleted.',
+
+  'server.documentTitle': 'AI Hub · Local server (simulated)',
+  'server.checking': 'Checking the session…',
+  'server.unreachableTitle': 'The local server does not answer',
+  'server.unreachableBody':
+    'This page keeps trying and opens on its own once the server answers. Make sure the local AI Hub server is running on this computer.',
+  'server.connectionLost':
+    'The local server does not answer. Tasks that have started go on there, and this page reconnects on its own.',
+  'server.paused':
+    'New tasks are paused for everyone. You can still read your conversations and see your credits.',
+  'server.gateTitle': 'Sign in to AI Hub',
+  'server.gateIntro': 'This page comes from the local AI Hub server on this computer.',
+  'server.gateStorage':
+    'Conversations stay in this browser after you sign out, and they are not encrypted. Other people who use this browser may be able to read them, even though this page does not show them.',
+  'server.signInTitle': 'You have an account',
+  'server.inviteTitle': 'You have an invite',
+  'server.invite': 'Invite code',
+  'server.inviteHint': 'A code works only once.',
+  'server.email': 'Sample email address',
+  'server.emailHint':
+    'Use an invented address that ends in .test, for example tester@sample.test. Do not enter your real address.',
+  'server.name': 'Made-up name',
+  'server.password': 'Password',
+  'server.passwordHint':
+    'At least 12 characters. Do not use a password from another service. A forgotten password cannot be recovered.',
+  'server.consentTitle': 'Your data on this server',
+  'server.consentBody':
+    'The server stores the made-up name, the sample email address, this consent, the simulated answers and the credit records. Your instructions are sent to the server to run them, but they are not stored there. You can export and delete your data at any time.',
+  'server.consentAgree': 'I agree and will only use sample data.',
+  'server.redeem': 'Create account',
+  'server.signIn': 'Sign in',
+  'server.signOut': 'Sign out',
+  'server.working': 'One moment…',
+  'server.inviteInvalid': 'The invite code is not complete. Copy the whole code.',
+  'server.emailInvalid': 'Enter a sample address that ends in .test.',
+  'server.passwordInvalid': 'The password must have 12 to 128 characters.',
+  'server.passwordMissing': 'Enter your password.',
+  'server.nameInvalid': 'Enter a made-up name of at most 80 characters.',
+  'server.consentMissing': 'An account can only be created if you agree.',
+  'server.redeemRefused':
+    'The account could not be created. The invite code may be wrong, used or expired, or the email address may already be taken.',
+  'server.signInRefused': 'The email address or the password is wrong.',
+  'server.signedOut': 'You have signed out.',
+  'server.sessionEnded':
+    'Your session has ended. Sign in again to continue. Your conversations are still in this browser.',
+  'server.accountDeleted': 'Your account was deleted from the server.',
+  'server.deletionUnconfirmed':
+    'The server has not confirmed that your account was deleted. Try to sign in. If that still works, delete the account once more.',
+  'server.localDeleted':
+    'The conversations and other data of that account in this browser were deleted as well.',
+  'server.localLeft':
+    'The conversations and other data of that account in this browser could not be deleted yet. Close other AI Hub tabs, then try again.',
+  'server.localRetry': 'Delete from this browser',
+  'server.creditsIntro': 'All numbers on this page come from the server and are only simulated.',
+  'server.creditsLoading': 'Loading credits…',
+  'server.creditsAvailable': 'Available',
+  'server.creditsHeld': 'Held',
+  'server.creditsUsed': 'Used',
+  'server.creditsGranted': 'Granted',
+  'server.creditsAmount':
+    '{credits, plural, one {{credits, number} demo credit} other {{credits, number} demo credits}}',
+  'server.creditsRefresh': 'Refresh',
+  'server.heldTitle': 'Why credits are held',
+  'server.heldBody':
+    'When a task starts, the server holds its highest estimate. After the task ends, the credits it used are counted and the rest is returned.',
+  'server.heldUnknown':
+    'If the usage of a task cannot be confirmed, its credits stay held, also after the task has failed or was stopped. These credits cannot be released from this page yet.',
+  'server.heldNow':
+    '{runs, plural, one {{runs, number} task still holds credits.} other {{runs, number} tasks still hold credits.}}',
+  'server.heldNone': 'No credits are held right now.',
+  'server.entriesTitle': 'Credit records',
+  'server.entriesNote': 'This page shows at most the 100 newest records.',
+  'server.entryGrant': 'Granted to this account',
+  'server.entryReserve': 'Held for a task',
+  'server.entryRelease': 'Returned after a task ended',
+  'server.entrySettle': 'Used by a task',
+  'server.entryOpen': 'Still held',
+  'server.runCredits':
+    '{used, plural, one {{used, number} demo credit} other {{used, number} demo credits}} used and {released, plural, one {{released, number} demo credit} other {{released, number} demo credits}} returned.',
+  'server.runHeld':
+    '{held, plural, one {{held, number} demo credit is} other {{held, number} demo credits are}} still held because the usage could not be confirmed. The Credits page explains why.',
+  'server.runCreditsUnknown':
+    'The credits of this task could not be read from the server yet. See the Credits page.',
+  'server.runCompleted': 'Simulation complete.',
+  'server.runStopped': 'Simulation stopped.',
+  'server.runTimedOut': 'The simulation stopped because the time limit was reached.',
+  'server.runOverBudget': 'The simulation stopped because the credit limit was reached.',
+  'server.runDeleted': 'The conversation was deleted and its task was stopped.',
+  'server.runNotStored':
+    'The question could not be stored in this browser, so its task was stopped on the server.',
+  'server.actionMissed':
+    'You approved the action, but it was not carried out because the task had ended.',
+  'server.notStarted':
+    'The last task did not reach the server, so it did not run and used no credits. Run it again if you still need it.',
+  'server.notEnough':
+    'You do not have enough demo credits for this task. Choose a smaller task or see the Credits page.',
+  'server.unknownUsage': 'The usage of this task could not be confirmed.',
+  'server.noAnswer':
+    'The local server did not answer or had a problem. It is safe to try again, because the same task never uses credits twice.',
+  'server.unreadable':
+    'The data of this account in the browser cannot be read. Delete the data in this browser to start again.',
+  'server.accountIntro': 'See, export and delete the data of your simulated account.',
+  'server.accountName': 'Name',
+  'server.accountRole': 'Role',
+  'server.roleTester': 'Tester',
+  'server.roleAdmin': 'Administrator',
+  'server.accountConsent': 'Consent',
+  'server.accountConsentAt': 'Given on {time}',
+  'server.accountConsentNone': 'None',
+  'server.signOutBody': 'Tasks that are running are still finished on the server.',
+  'server.exportTitle': 'Export your data',
+  'server.exportBody':
+    'One JSON file with the account data on the server and the conversations, projects and notes in this browser. The file is not encrypted.',
+  'server.exportAction': 'Download my data',
+  'server.exportDone': 'Your data was downloaded.',
+  'server.deleteTitle': 'Delete the account',
+  'server.deleteIntro':
+    'The account is deleted from the server, and then its data is deleted from this browser. Data in other browsers is not deleted.',
+  'server.deleteAction': 'Delete my account',
+  'server.deleteAsk': 'Delete this account?',
+  'server.deleteWhat':
+    'The name, email address, password, sessions, answers on the server, and the conversations, projects and notes in this browser will be deleted. You cannot sign in again. This cannot be undone.',
+  'server.deleteKept':
+    'The server keeps the credit records, the version, language and times of the consent, and a record that the account was deleted. They carry only the random number of the account. The mark that the invite was used and the counter of sign-in attempts also stay.',
+  'server.deleteRunning':
+    'A task is still running. Stop it or wait for it, then delete the account again. Nothing was deleted yet.',
+  'server.deleteUnclear':
+    'The server did not answer, so it is not clear whether the account was deleted. This page will check on its own.',
+  'server.aboutStorage':
+    'The conversations, drafts, projects, notes and preferences of this account are stored in this browser without encryption, also after you sign out. The local server on this computer stores the account, the answers and the credits. Nothing is sent to the internet.',
+  'server.dataTitle': 'The data is stored on this computer',
+  'server.dataDelete': 'On the Account page, you can export all data and delete the account.',
+  'server.resetAction': 'Delete data in this browser',
+  'server.resetTitle': 'Delete the data in this browser?',
+  'server.resetBody':
+    'The conversations, drafts, projects, notes and note consent of this account in this browser will be deleted. The account, the answers on the server and the credits stay until the account is deleted. The language returns to Bahasa Indonesia, the theme returns to dark and the introduction is shown again. This cannot be undone.',
+  'server.resetDone': 'The data in this browser was deleted.',
+  'server.resetElsewhere': 'The data in this browser was deleted in another tab.',
+  'server.resetElsewhereStopped':
+    'The data in this browser was deleted in another tab. The running task was stopped.',
+  'server.stateReset': 'The data in this browser was deleted. Run the task again.',
+  'server.historyDelete':
+    'All messages in it will be deleted from this browser. A task running in this conversation will be stopped. The copy of the answers on the server stays until the account is deleted. This cannot be undone.',
+  'server.projectDelete':
+    'Its notes and conversations will also be deleted from this browser. A task running in this project will be stopped. The copy of the answers on the server stays until the account is deleted. This cannot be undone.',
+  'server.conversationsIntro': 'All conversations of this account in this browser.',
 
   'error.title': 'Something went wrong',
   'error.invalidInput': 'The request is not valid. Check your input and try again.',
