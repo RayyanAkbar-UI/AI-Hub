@@ -121,14 +121,14 @@ for (const locale of LOCALES) {
     context,
     server,
   }) => {
-    const secret = 'Rahasia-orang-pertama-7741';
+    const plantedText = 'Rahasia-orang-pertama-7741';
     const first = await enter(page, server, { locale });
-    await startTask(page, locale, secret);
+    await startTask(page, locale, plantedText);
     await expect(notice(page)).toHaveText(t.completed);
     const address = new URL(page.url()).hash;
     const other = await context.newPage();
     await other.goto(`/${address}`);
-    await expect(other.locator('main')).toContainText(secret);
+    await expect(other.locator('main')).toContainText(plantedText);
     await signOut(page, locale);
 
     const shown: string[] = [];
@@ -154,7 +154,7 @@ for (const locale of LOCALES) {
     const stream = await (await downloading).createReadStream();
     for await (const chunk of stream) shown.push(String(chunk));
     for (const content of shown) {
-      expect(content).not.toContain(secret);
+      expect(content).not.toContain(plantedText);
       expect(content).not.toContain(first.email);
       expect(content).not.toContain(address.slice(1));
     }
