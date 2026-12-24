@@ -373,6 +373,33 @@ test('keeps two open windows in step', async () => {
   await close(app);
 });
 
+// An experiment for one run, taken out again afterwards. A lost key does not stop it.
+test('counts the zoom keys that have no effect', async () => {
+  test.setTimeout(600_000);
+  const app = await start();
+  const { page } = app;
+  const normal = await pixelRatio(page);
+  await recordKeys(page);
+  let lost = 0;
+  for (let press = 1; press <= 40; press += 1) {
+    const ratio = await pixelRatio(page);
+    const keys = ratio === normal ? '^{ADD}' : '^0';
+    await takeKeys(page);
+    const focus = pressKeys(keys);
+    const deadline = Date.now() + 3_000;
+    let isChanged = false;
+    while (!isChanged && Date.now() < deadline) {
+      isChanged = (await pixelRatio(page)) !== ratio;
+      if (!isChanged) await sleep(50);
+    }
+    if (!isChanged) lost += 1;
+    const result = isChanged ? 'worked' : 'LOST';
+    console.log(`Press ${press} ${keys} ${result}. ${focus}; ${await takeKeys(page)}`);
+  }
+  console.log(`Lost ${lost} of 40`);
+  await close(app);
+});
+
 test('fits the window at 200% zoom in both languages', async () => {
   const app = await start();
   const { page } = app;
