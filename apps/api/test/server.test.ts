@@ -308,6 +308,8 @@ describe.skipIf(!canRunPostgres)('local server', () => {
     it('that complete while they are stopped are charged once', async () => {
       const person = await server.addPerson(100);
       const { id } = await start(person, taskRequest('late-answer'));
+      // Stopped before its work began, it would have nothing to complete.
+      await expect.poll(() => server.executor.started).toContain(id);
       const job = await person.json<Job>('POST', `/runs/${id}/cancel`);
       expect(job).toMatchObject({ status: 'completed', cancelRequested: true });
       expect((await credits(person)).balance).toMatchObject({ reserved: 0, settled: 4 });
@@ -399,14 +401,31 @@ describe.skipIf(!canRunPostgres)('local server', () => {
 
     it.each([
       ['refuse', 'PROVIDER_FAILED', 0],
-      ['crash', 'PROVIDER_FAILED', 10],
-      ['bad-event', 'PROVIDER_INVALID_RESPONSE', 10],
+      ['crash', 'UNKNOWN_USAGE', 10],
+      ['bad-event', 'UNKNOWN_USAGE', 10],
       ['no-usage', 'UNKNOWN_USAGE', 10],
     ] as const)('that end with "%s" are not charged', async (script, code, reserved) => {
       const person = await server.addPerson(100);
       const job = await runScript(person, script);
       expect(job).toMatchObject({ status: 'failed', error: { code } });
       expect((await credits(person)).balance).toMatchObject({ settled: 0, reserved });
+    });
+
+    it.each([
+      ['crash', ['PROVIDER_FAILED']],
+      ['bad-event', ['PROVIDER_INVALID_RESPONSE']],
+      ['ignore-stop', ['PROVIDER_TIMEOUT']],
+      ['no-usage', []],
+      ['refuse', []],
+    ] as const)('that end with "%s" keep the first cause in the log', async (script, causes) => {
+      const person = await server.addPerson(100);
+      const { id, error } = await runScript(person, script);
+      server.executor.releaseAll();
+      if (script !== 'refuse') expect(error?.code).toBe('UNKNOWN_USAGE');
+      const logged = server.log
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .filter(({ runId, event }) => runId === id && event === 'run.usage_unknown');
+      expect(logged.map(({ code }) => code)).toEqual(causes);
     });
 
     it.each(['live', 'local'] as const)(
@@ -580,7 +599,7 @@ describe.skipIf(!canRunPostgres)('local server', () => {
     const person = await server.addPerson(100);
     expect(await runScript(person, 'too-expensive')).toMatchObject({
       status: 'failed',
-      error: { code: 'PROVIDER_INVALID_RESPONSE' },
+      error: { code: 'UNKNOWN_USAGE' },
     });
     expect((await credits(person)).balance).toMatchObject({ settled: 0, reserved: 10 });
     expect((await credits(person)).isPaused).toBe(true);

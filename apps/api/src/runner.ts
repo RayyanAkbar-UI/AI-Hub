@@ -151,22 +151,27 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
     const usage = readUsage(result.usage);
     /** The database gives the last events their number, after whatever was stored before. */
     const last = (body: NewEvent): RunEvent => numbered(runId, 1, body);
-    const failed = (code: ErrorCode, booked: UsageOutcome): RunResult => ({
-      status: 'failed',
-      usage: booked,
-      errorCode: code,
-      events: [
-        last({
-          kind: 'run.failed',
-          payload: { error: errorData(code, runId) },
-        }),
-      ],
-    });
+    const failed = (cause: ErrorCode, booked: UsageOutcome): RunResult => {
+      // The person has to learn why credits stay reserved, whatever else went wrong.
+      const code = booked.kind === 'unknown' ? 'UNKNOWN_USAGE' : cause;
+      return {
+        status: 'failed',
+        usage: booked,
+        errorCode: code,
+        events: [last({ kind: 'run.failed', payload: { error: errorData(code, runId) } })],
+      };
+    };
+    const failedBy = (cause: ErrorCode): RunResult => {
+      if (usage.kind === 'unknown' && cause !== 'UNKNOWN_USAGE') {
+        log('run.usage_unknown', { runId, code: cause });
+      }
+      return failed(cause, usage);
+    };
     const decide = (): RunResult => {
-      if (result.status === 'failed') return failed(result.code, usage);
+      if (result.status === 'failed') return failedBy(result.code);
       if (result.status === 'cancelled') {
-        if (options.cause === 'timeout') return failed('PROVIDER_TIMEOUT', usage);
-        if (options.cause !== 'user') return failed('SERVER_FAILED', usage);
+        if (options.cause === 'timeout') return failedBy('PROVIDER_TIMEOUT');
+        if (options.cause !== 'user') return failedBy('SERVER_FAILED');
         return {
           status: 'cancelled',
           usage,
