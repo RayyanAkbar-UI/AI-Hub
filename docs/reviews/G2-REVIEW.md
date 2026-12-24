@@ -48,7 +48,12 @@ Clean clone, Linux, Node 26.15.1, pnpm 12.30.1, PostgreSQL 16.
 
 | Command | `dc416a9` | @@FIX7@@ |
 | --- | --- | --- |
-@@CMDS@@
+| `pnpm lint`, `typecheck`, `check:config`, `build`, `build:server`, `check:licenses`, `scan:secrets` | exit 0 | exit 0 |
+| `pnpm check:env` without the two AWS names | not run in this form | exit 0 |
+| `pnpm test` | 1,972 passed in 45 files | 1,977 passed |
+| `pnpm audit --audit-level high` | exit 0 | exit 0 |
+| `pnpm test:e2e` | 240 of 240 passed | 250 of 250 passed |
+| GitHub, CI and Windows app | passed, 14 of 14 steps with the installed app on Windows Server | @@GH@@ |
 
 `check:env` fails in this cloud workspace because the workspace itself sets two AWS variable names. The check is right to refuse them. It passes with both left out, and on GitHub.
 
@@ -62,11 +67,13 @@ Clean clone, Linux, Node 26.15.1, pnpm 12.30.1, PostgreSQL 16.
 | QA-G2-01, new | Medium | Another tab of the same account that was in use during the deletion created its database again. The page said "deleted". The database was empty or held only a draft typed at that moment. No older conversation was seen in it. | Fixed in PR 28, verified here |
 | QA-G2-02, new | Low | A control that has the focus in the first moment after loading can lose it, and one key press goes nowhere. Demo: the language switch moved, fixed in PR 28. Page for the server: the top bar is built twice within 0.1 seconds. | Demo fixed. The page stays as a limit. |
 
-**How the fixes were checked:** @@VERIFY@@
+**How the fixes were checked:** six new browser tests failed before the fix and pass after it, in both languages: unreadable state, a reset in another tab, and another tab in use. In repeated runs with a tab in use, 23 of 26 left a database behind before the fix without any added delay, and 0 of 23 after it, with and without one. A tab that is stopped as by a debugger leads to the message that not everything is deleted, never to "deleted", and the next visit deletes the rest.
 
 Rayyan closes a finding. No Critical, High or Medium finding is open.
 
-**Windows test of the 200% zoom.** It failed in three runs on 2026-12-24. The fourth failure printed a diagnosis: the test had released Ctrl before the 0 reached the app, so the app was right not to zoom. PR 28 corrects the test. This check read that diagnosis in the [log of the run](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/51645511141). It does not prove the cause of the three earlier failures, which printed nothing.
+**Windows test of the 200% zoom.** It failed in three runs on 2026-12-24. The fourth failure printed a diagnosis: the test had released Ctrl before the 0 reached the app, so the app was right not to zoom. PR 28 makes the test hold the keys. A trial of 40 presses on a busy machine lost none, neither held nor released at once, so it does not show that the change is what helps. This check read that diagnosis in the [log of the run](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/51645511141). It does not prove the cause of the three earlier failures, which printed nothing.
+
+**A security check has one new exception.** The first commit of this pull request, `5436c0c`, had a made-up text in a constant called "secret". The secret scan takes it for a key, and it reads the history of all branches, so it failed for every pull request. PR 28 adds one line to `.gitleaksignore`, for this line of this commit only. No credential was involved. The constant has another name now.
 
 ## Known limits and what they mean for a person
 
