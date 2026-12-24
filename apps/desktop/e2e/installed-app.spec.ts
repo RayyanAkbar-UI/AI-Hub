@@ -90,7 +90,7 @@ const recordKeys = (page: Page) =>
     Object.assign(globalThis, { recorded });
     const keep = (event: Event) => {
       const at = Math.round(performance.timeOrigin + event.timeStamp);
-      const key = event instanceof KeyboardEvent ? ` ${event.code} ctrl=${event.ctrlKey}` : '';
+      const key = event instanceof KeyboardEvent ? ` ${event.key} ctrl=${event.ctrlKey}` : '';
       recorded.push(`${at} ${event.type}${key}`);
     };
     addEventListener('keydown', keep, { capture: true });
