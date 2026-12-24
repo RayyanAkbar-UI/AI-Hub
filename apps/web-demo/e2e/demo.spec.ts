@@ -1,5 +1,13 @@
 import { readFile } from 'node:fs/promises';
-import { chooseLanguage, chooseTheme, expect, runTask, test, text } from './fixtures.ts';
+import {
+  chooseLanguage,
+  chooseTheme,
+  expect,
+  expectCost,
+  runTask,
+  test,
+  text,
+} from './fixtures.ts';
 
 test('shows one simulated answer that is labeled as simulated', async ({ page }) => {
   await page.goto('/');
@@ -42,6 +50,7 @@ test('works with the keyboard alone', async ({ page }) => {
   await page.keyboard.press('Shift+Enter');
   await page.keyboard.type('second line');
   await expect(prompt).toHaveValue('First line\nsecond line');
+  await expectCost(page);
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: text.en.stop })).toBeVisible();
   await page.keyboard.press('Escape');

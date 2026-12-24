@@ -393,7 +393,10 @@ export const useWorkspace = (
     resetting.current = true;
     try {
       // The new state arrives through the subscription, like every other change.
-      await client.resetState();
+      const saving = client.resetState();
+      // Whoever closes the page before the data is gone would find it again on the next start.
+      trackSave(saving);
+      await saving;
     } catch (error) {
       setNotice(errorNotice(error, 'storage'));
     } finally {

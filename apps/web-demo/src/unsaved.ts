@@ -1,6 +1,6 @@
 /**
- * Marks the page while something the person wrote is not stored yet. The browser then asks
- * before it leaves the page, and the Windows app waits before it closes its window.
+ * Marks the page while something the person wrote or deleted is not stored yet. The browser then
+ * asks before it leaves the page, and the Windows app waits before it closes its window.
  */
 const MARK = 'data-unsaved';
 /** Its value once the person has seen that the Windows app could not close safely. */

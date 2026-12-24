@@ -32,7 +32,7 @@ The demo must also run as a downloadable Windows app, without a second interface
 
 | Action | Data |
 | --- | --- |
-| Close the window | Waits until the last edit is stored. If that takes longer than 3 seconds, the window stays open with a warning, and a second close ends the app. |
+| Close the window | Waits until the last edit or deletion is stored. If that takes longer than 3 seconds, the window stays open with a warning, and a second close ends the app. |
 | Install over an existing version | Kept |
 | Uninstall | Kept, unless the person selects "Delete the application data" (silent: `/DELETEAPPDATA`) |
 | Install again | The kept data appears again |
