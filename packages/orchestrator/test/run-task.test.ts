@@ -170,7 +170,7 @@ describe('events that match the schema but not the task', () => {
 
   it.each(Object.entries(INVALID))('refuses %s in a single answer', async (_name, change) => {
     const { code } = await play(makeRequest(), tampered('mock-model-a', change));
-    expect(code).toBe('VALIDATION_FAILED');
+    expect(code).toBe('PROVIDER_INVALID_RESPONSE');
   });
 
   it.each(Object.entries(INVALID))(
@@ -189,7 +189,7 @@ describe('events that match the schema but not the task', () => {
         payload: { messageId: ANSWERS[0] },
       });
       expect(ends.find(({ kind }) => kind === 'answer.failed')).toMatchObject({
-        payload: { messageId: ANSWERS[1], error: { code: 'VALIDATION_FAILED' } },
+        payload: { messageId: ANSWERS[1], error: { code: 'PROVIDER_INVALID_RESPONSE' } },
       });
       expect(record.credits()).toBe(MOCK_ANSWER_CREDITS);
     },
@@ -222,7 +222,7 @@ describe('events that match the schema but not the task', () => {
       makeRequest({ taskType: 'council' }),
       tampered('draft', change),
     );
-    expect(code).toBe('VALIDATION_FAILED');
+    expect(code).toBe('PROVIDER_INVALID_RESPONSE');
     expect(events.some(({ kind }) => kind === 'answer.completed')).toBe(false);
   });
 

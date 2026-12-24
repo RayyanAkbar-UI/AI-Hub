@@ -1,10 +1,14 @@
 import dgram from 'node:dgram';
+import dns, { lookup as namedLookup } from 'node:dns';
+import { resolve4 as namedResolve4 } from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
 import net, { type AddressInfo } from 'node:net';
 import tls from 'node:tls';
+import { Worker } from 'node:worker_threads';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { assertBrowserUrlAllowed, isLoopbackHost, NetworkBlockedError } from '../src/index.ts';
+import { installNodeNetworkGuard } from '../src/node-guard.ts';
 
 /** The guard is installed for every test file by vitest.config.ts. */
 const PROVIDER_HOSTS = [
@@ -41,6 +45,86 @@ describe('outbound network guard', () => {
     const socket = dgram.createSocket('udp4');
     expect(() => socket.send('x', 53, '203.0.113.7')).toThrow(NetworkBlockedError);
     socket.close();
+  });
+
+  it('rejects a host next to an empty path, which Node ignores', () => {
+    expect(() => net.connect({ host: '203.0.113.7', port: 443, path: '' })).toThrow(
+      NetworkBlockedError,
+    );
+  });
+
+  it.each(['\\\\server\\pipe\\name', '//server/pipe/name'])(
+    'rejects the pipe %s on another computer',
+    (path) => {
+      expect(() => net.connect(path)).toThrow(NetworkBlockedError);
+      expect(() => net.connect({ path })).toThrow(NetworkBlockedError);
+    },
+  );
+
+  it.each(['\\\\.\\pipe\\ai-hub-none', '\\\\?\\pipe\\ai-hub-none', '/tmp/ai-hub-none.sock'])(
+    'lets the local pipe or socket %s pass',
+    async (path) => {
+      const failure = await new Promise((resolve) => net.connect(path).on('error', resolve));
+      expect(failure).not.toBeInstanceOf(NetworkBlockedError);
+    },
+  );
+
+  it('rejects localhost with a lookup of its own', () => {
+    const lookup = () => {
+      throw new Error('The lookup was used');
+    };
+    expect(() => net.connect({ host: 'localhost', port: 443, lookup })).toThrow(
+      NetworkBlockedError,
+    );
+  });
+
+  it('rejects DNS queries of every kind', async () => {
+    const ignore = () => undefined;
+    const host = 'api.openai.com';
+    expect(() => dns.lookup(host, ignore)).toThrow(NetworkBlockedError);
+    expect(() => namedLookup(host, ignore)).toThrow(NetworkBlockedError);
+    expect(() => dns.lookupService('203.0.113.7', 443, ignore)).toThrow(NetworkBlockedError);
+    expect(() => dns.reverse('203.0.113.7', ignore)).toThrow(NetworkBlockedError);
+    await expect(dns.promises.lookup(host)).rejects.toThrow(NetworkBlockedError);
+    await expect(namedResolve4(host)).rejects.toThrow(NetworkBlockedError);
+
+    const queries = Object.keys(dns).filter((name) => name.startsWith('resolve'));
+    expect(queries.length).toBeGreaterThan(10);
+    const call = (target: object, name: string, ...args: unknown[]): unknown =>
+      (Reflect.get(target, name) as (...args: unknown[]) => unknown).apply(target, args);
+    for (const name of queries) {
+      for (const target of [dns, new dns.Resolver()]) {
+        expect(() => call(target, name, host, ignore)).toThrow(NetworkBlockedError);
+      }
+      for (const target of [dns.promises, new dns.promises.Resolver()]) {
+        await expect(call(target, name, host)).rejects.toThrow(NetworkBlockedError);
+      }
+    }
+  });
+
+  it('still finds localhost', async () => {
+    expect(isLoopbackHost((await dns.promises.lookup('localhost')).address)).toBe(true);
+  });
+
+  it('rejects a worker thread, which would start without the guard', () => {
+    expect(() => new Worker('process.exit()', { eval: true })).toThrow(NetworkBlockedError);
+  });
+
+  it('gives everything back when it is removed', () => {
+    const parts = (): unknown[] => [
+      Reflect.get(net.Socket.prototype, 'connect'),
+      Reflect.get(dgram.Socket.prototype, 'send'),
+      dns.lookup,
+      namedLookup,
+      dns.resolve4,
+      dns.promises.resolve4,
+      Worker,
+    ];
+    const before = parts();
+    const remove = installNodeNetworkGuard();
+    parts().forEach((part, index) => expect(part).not.toBe(before[index]));
+    remove();
+    parts().forEach((part, index) => expect(part).toBe(before[index]));
   });
 
   describe('with a loopback server', () => {

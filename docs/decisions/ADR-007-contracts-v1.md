@@ -24,6 +24,18 @@ After an approved change, raise `CONTRACT_VERSION`, run `pnpm contracts:write` a
 | 1.0.1 | QA correction. Every breakdown charge must match the kind of `worstCaseCharge`, and `toolCharge` must match the kind of `totalCharge`. No field changed. The frozen file now also lists cross-field rules in words. |
 | 2.0.0 | Safe state for several tabs, frozen in `contracts.v2.json`. [ADR-009](ADR-009-tab-safe-state.md) lists the changes. `contracts.v1.json` stays as it was accepted. |
 | 2.1.0 | Additions for the demo journeys. [ADR-010](ADR-010-demo-journeys.md) lists them. |
+| 2.2.0 | Two error codes for P2-01, see below. No field changed. |
+
+### Error codes of 2.2.0
+
+| Code | Meaning | Before |
+| --- | --- | --- |
+| `PROVIDER_FAILED` | The provider reported or caused a failure that no other code describes | `CAPABILITY_UNAVAILABLE`, shown as "not available yet" |
+| `PROVIDER_INVALID_RESPONSE` | The provider sent something that breaks the contract, or a charge above the accepted estimate. The answer is not accepted, and nothing is charged. | `VALIDATION_FAILED`, shown as unreadable demo data with the advice to delete it |
+
+`CAPABILITY_UNAVAILABLE` now always means that a model or function does not exist or is switched off, and `VALIDATION_FAILED` that stored data cannot be read. `retryable` is true for both new codes. It only allows the interface to offer another try. Nothing repeats a call on its own.
+
+Events and jobs carry error codes, but they are not stored in the browser. The stored data and the database version therefore stay as they are, and an older tab can read them.
 
 ## Changes to the draft in docs/04
 

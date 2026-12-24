@@ -300,6 +300,9 @@ export const en = {
   'error.estimateExpired': 'The estimate has expired. Run the task again.',
   'error.rateLimited': 'Too many requests. Wait a moment and try again.',
   'error.providerTimeout': 'The provider did not respond in time. Try again.',
+  'error.providerFailed': 'The provider had a problem. Try again.',
+  'error.providerInvalidResponse':
+    'The provider sent a response that AI Hub cannot use. Try again.',
   'error.jobCancelled': 'The task was stopped.',
   'error.validationFailed':
     'The demo data on this device cannot be read. Delete the demo data to start again.',

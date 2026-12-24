@@ -10,6 +10,10 @@ export const ErrorCodeSchema = z.enum([
   'ESTIMATE_EXPIRED',
   'RATE_LIMITED',
   'PROVIDER_TIMEOUT',
+  /** The provider reported or caused a failure that no other code describes. */
+  'PROVIDER_FAILED',
+  /** The provider sent something that breaks the contract, so its answer was not accepted. */
+  'PROVIDER_INVALID_RESPONSE',
   'JOB_CANCELLED',
   'VALIDATION_FAILED',
   'UNKNOWN_USAGE',

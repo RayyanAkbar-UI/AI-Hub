@@ -1,5 +1,5 @@
 {
-  "contractVersion": "2.1.0",
+  "contractVersion": "2.2.0",
   "crossFieldRules": {
     "ModelDescriptor": [
       "unavailableReason is null exactly when enabled is true",
@@ -1620,6 +1620,8 @@
                 "ESTIMATE_EXPIRED",
                 "RATE_LIMITED",
                 "PROVIDER_TIMEOUT",
+                "PROVIDER_FAILED",
+                "PROVIDER_INVALID_RESPONSE",
                 "JOB_CANCELLED",
                 "VALIDATION_FAILED",
                 "UNKNOWN_USAGE",
@@ -2005,6 +2007,8 @@
                         "ESTIMATE_EXPIRED",
                         "RATE_LIMITED",
                         "PROVIDER_TIMEOUT",
+                        "PROVIDER_FAILED",
+                        "PROVIDER_INVALID_RESPONSE",
                         "JOB_CANCELLED",
                         "VALIDATION_FAILED",
                         "UNKNOWN_USAGE",
@@ -2954,6 +2958,8 @@
                         "ESTIMATE_EXPIRED",
                         "RATE_LIMITED",
                         "PROVIDER_TIMEOUT",
+                        "PROVIDER_FAILED",
+                        "PROVIDER_INVALID_RESPONSE",
                         "JOB_CANCELLED",
                         "VALIDATION_FAILED",
                         "UNKNOWN_USAGE",
@@ -3088,6 +3094,8 @@
             "ESTIMATE_EXPIRED",
             "RATE_LIMITED",
             "PROVIDER_TIMEOUT",
+            "PROVIDER_FAILED",
+            "PROVIDER_INVALID_RESPONSE",
             "JOB_CANCELLED",
             "VALIDATION_FAILED",
             "UNKNOWN_USAGE",

@@ -556,7 +556,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
           }
           // The engine has checked every amount already. This holds even if it is wrong.
           if (credits > maxCredits(run)) {
-            throw fail('VALIDATION_FAILED', 'The charge is above the accepted estimate');
+            throw fail('PROVIDER_INVALID_RESPONSE', 'The charge is above the accepted estimate');
           }
           isTried = true;
           return {
@@ -714,7 +714,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
         run,
         error instanceof AiHubError
           ? error
-          : fail('CAPABILITY_UNAVAILABLE', 'The simulation failed unexpectedly', true),
+          : fail('PROVIDER_FAILED', 'The simulation failed unexpectedly', true),
       );
       return;
     }

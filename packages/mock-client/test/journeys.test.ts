@@ -311,8 +311,8 @@ describe('failures', () => {
     ['quota_exceeded', 'QUOTA_EXCEEDED', ''],
     ['model_unavailable', 'CAPABILITY_UNAVAILABLE', ''],
     ['rate_limited', 'RATE_LIMITED', ''],
-    ['provider_error', 'CAPABILITY_UNAVAILABLE', 'Ini'],
-    ['malformed_event', 'VALIDATION_FAILED', 'Ini'],
+    ['provider_error', 'PROVIDER_FAILED', 'Ini'],
+    ['malformed_event', 'PROVIDER_INVALID_RESPONSE', 'Ini'],
   ] as const)('%s ends as failed, keeps the text and charges nothing', async (name, code, text) => {
     const { client, stored } = setup({ scenario: () => name });
     const events = await runToEnd(client);
@@ -426,7 +426,7 @@ describe('several answers', () => {
   });
 
   it.each([
-    ['draft', 'CAPABILITY_UNAVAILABLE', 0, ['failed']],
+    ['draft', 'PROVIDER_FAILED', 0, ['failed']],
     ['critique', 'run.completed', 10, [undefined, 'failed', undefined]],
     ['synthesis', 'run.completed', 10, [undefined, undefined, 'failed']],
   ] as const)('a council whose %s fails ends as %s', async (failing, end, cost, endings) => {

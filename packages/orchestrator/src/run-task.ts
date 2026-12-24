@@ -86,6 +86,9 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
   const fail = (code: ErrorCode, humanMessage: string, retryable = false): AiHubError =>
     new AiHubError({ code, humanMessage, requestId: newId(), retryable, details: {} });
 
+  const invalid = (what: string): AiHubError =>
+    fail('PROVIDER_INVALID_RESPONSE', `The model sent ${what}`, true);
+
   /** The next event of a provider. Nothing it sends is trusted before it was checked. */
   const nextEvent = async (events: AsyncIterator<RunEvent>, seq: number): Promise<RunEvent> => {
     const timer = new AbortController();
@@ -97,7 +100,7 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
       if (next === 'silence') throw fail('PROVIDER_TIMEOUT', 'The model stopped answering', true);
       const event = RunEventSchema.safeParse(next.value);
       if (!event.success || event.data.runId !== options.runId || event.data.seq !== seq) {
-        throw fail('VALIDATION_FAILED', 'The model sent something that is not the next event');
+        throw invalid('something that is not the next event');
       }
       return event.data;
     } finally {
@@ -125,8 +128,6 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
         },
       );
       const events = stream[Symbol.asyncIterator]();
-      const invalid = (what: string): AiHubError =>
-        fail('VALIDATION_FAILED', `The model sent ${what}`);
       let hasText = false;
       let charge: Charge | undefined;
       for (let seq = 1; ; seq += 1) {
@@ -165,7 +166,7 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
         error:
           error instanceof AiHubError
             ? error
-            : fail('CAPABILITY_UNAVAILABLE', 'The model failed unexpectedly', true),
+            : fail('PROVIDER_FAILED', 'The model failed unexpectedly', true),
       };
     } finally {
       stopCall.abort();
