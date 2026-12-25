@@ -1,14 +1,7 @@
-/** What one run of code may use at most (ADR-015). */
-export const SANDBOX_LIMITS = {
-  sourceChars: 20_000,
-  inputFiles: 5,
-  /** Input and output count separately. */
-  fileBytes: 1_048_576,
-  outputFiles: 5,
-  outputChars: 20_000,
-  memoryBytes: 67_108_864,
-  milliseconds: 5_000,
-} as const;
+import { PROGRAMS } from './programs.ts';
+import { runSource } from './run.ts';
+
+export { SANDBOX_LIMITS } from './limits.ts';
 
 export interface SandboxFile {
   readonly name: string;
@@ -37,5 +30,11 @@ export type SandboxResult =
       readonly output: string;
     };
 
-/** P3-01 implements it. */
+/** ADR-016 says what the isolation guarantees and what it does not. */
 export type RunInSandbox = (request: SandboxRequest, signal: AbortSignal) => Promise<SandboxResult>;
+
+export const runInSandbox: RunInSandbox = async ({ program, inputs }, signal) => {
+  const source = PROGRAMS.get(program);
+  if (source === undefined) return { status: 'failed', reason: 'error', output: '' };
+  return runSource(source, inputs, signal);
+};

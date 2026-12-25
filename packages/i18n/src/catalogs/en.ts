@@ -202,6 +202,8 @@ export const en = {
   'result.download': 'Download',
   'artifact.downloadNamed': 'Download {name}',
   'artifact.downloaded': '{name} downloaded.',
+  'document.simulated': 'Simulated result. Not made by an AI model.',
+  'document.missingCharacters': 'Some characters cannot be shown in this PDF.',
   'artifact.sample': 'Simulated sample',
   'artifact.origin': 'Origin: a sample file included with this demo.',
   'artifact.missing': 'The sample file was not found.',
