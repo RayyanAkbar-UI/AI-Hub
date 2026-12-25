@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { LocaleSchema } from './locale.ts';
 import {
-  CouncilStageSchema,
+  AnswerStageSchema,
   ModelIdSchema,
   RunModeSchema,
   Sha256Schema,
@@ -29,11 +29,11 @@ export const MAX_CONTEXT_ITEMS = 8;
 export const MAX_CONTEXT_CHARS = 12_000;
 
 /**
- * A note or file that a task was given. It holds no text and no name, because it stays in the
+ * A note, a file or instructions that a task was given. It holds no text and no name, because it stays in the
  * answer and the run after its source is deleted. The interface looks the name up while it exists.
  */
 export const UsedContextSchema = z.strictObject({
-  source: z.enum(['note', 'file']),
+  source: z.enum(['note', 'file', 'instruction']),
   sourceId: UuidSchema,
   usedChars: z.int().positive().max(MAX_CONTEXT_CHARS),
   /** Only a part of the source was used. */
@@ -68,7 +68,7 @@ export const MessageSchema = z.strictObject({
   mode: RunModeSchema,
   /** The run that wrote this answer. Tells a comparison apart from a repeated answer. */
   runId: UuidSchema.optional(),
-  stage: CouncilStageSchema.optional(),
+  stage: AnswerStageSchema.optional(),
   /** Set if the answer is not complete. Absent for every other message. */
   ending: z.enum(['stopped', 'failed']).optional(),
   /** What this answer was given from the project. Absent if the task did not ask for it. */
@@ -106,6 +106,30 @@ export const NoteSchema = z.strictObject({
   updatedAt: TimestampSchema,
 });
 export type Note = z.infer<typeof NoteSchema>;
+
+export const MAX_INSTRUCTIONS = 20;
+
+/**
+ * How AI Hub should answer, in the person's own words. Belongs to the person and not to a project.
+ * Stored and used only under the `project_memory` consent, like a note.
+ */
+export const InstructionSchema = z.strictObject({
+  id: UuidSchema,
+  title: z.string().trim().min(1).max(80),
+  text: z.string().trim().min(1).max(MAX_NOTE_CHARS),
+  /** The interface chooses these for a new conversation and shows it. At most one has it. */
+  isDefault: z.boolean(),
+  createdAt: TimestampSchema,
+  updatedAt: TimestampSchema,
+});
+export type Instruction = z.infer<typeof InstructionSchema>;
+
+export const InstructionListSchema = z
+  .array(InstructionSchema)
+  .max(MAX_INSTRUCTIONS)
+  .refine((items) => items.filter(({ isDefault }) => isDefault).length <= 1, {
+    error: 'At most one is chosen by default',
+  });
 
 export const ArtifactSchema = z.strictObject({
   id: UuidSchema,
@@ -150,7 +174,7 @@ export const ConsentRecordSchema = z.strictObject({
 });
 export type ConsentRecord = z.infer<typeof ConsentRecordSchema>;
 
-/** `project_memory` lets notes be stored and used by tasks. `feedback` lets the questionnaire open. */
+/** `project_memory` lets notes, uploads and instructions be stored and used by tasks. `feedback` lets the questionnaire open. */
 export const ConsentPurposeSchema = z.enum(['project_memory', 'feedback']);
 export type ConsentPurpose = z.infer<typeof ConsentPurposeSchema>;
 

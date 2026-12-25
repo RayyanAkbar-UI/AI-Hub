@@ -9,6 +9,8 @@ export * from './files.ts';
 export * from './documents.ts';
 export * from './jobs.ts';
 export * from './demo-codes.ts';
+export * from './workflows.ts';
+export * from './handoff.ts';
 export * from './state.ts';
 export * from './service.ts';
 export * from './server.ts';

@@ -3,6 +3,7 @@ import {
   ArtifactSchema,
   CitationSchema,
   ConversationSchema,
+  InstructionListSchema,
   MessageSchema,
   NoteSchema,
   ProjectSchema,
@@ -12,6 +13,7 @@ import { StoredFileSchema } from './files.ts';
 import { SimulatedCreditsSchema } from './money.ts';
 import { MemoryRevisionSchema, ModelIdSchema, UuidSchema } from './primitives.ts';
 import { MAX_PROMPT_CHARS, TaskTypeSchema } from './tasks.ts';
+import { WORKFLOW_LIMITS, WorkflowRunSchema, WorkflowSchema } from './workflows.ts';
 
 export const LOCAL_STATE_VERSION = 2;
 
@@ -53,6 +55,10 @@ export const LocalStateSchema = z.strictObject({
   artifacts: z.array(ArtifactSchema).default([]),
   /** Of the same moment as the lists above. Stays 0 in the demo. */
   memoryRevision: MemoryRevisionSchema.default(0),
+  /** The next three came with contract 2.7.0. */
+  instructions: InstructionListSchema.default([]),
+  workflows: z.array(WorkflowSchema).max(WORKFLOW_LIMITS.workflows).default([]),
+  workflowRuns: z.array(WorkflowRunSchema).max(WORKFLOW_LIMITS.runs).default([]),
   draft: DraftSchema,
   simulatedCreditBalance: SimulatedCreditsSchema,
 });

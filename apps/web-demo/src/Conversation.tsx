@@ -1,6 +1,6 @@
 import type {
   Citation,
-  CouncilStage,
+  AnswerStage,
   LocalState,
   Message,
   ModelDescriptor,
@@ -46,7 +46,7 @@ const AnswerMeta = ({
   children,
 }: {
   readonly modelName: string;
-  readonly stage: CouncilStage | null;
+  readonly stage: AnswerStage | null;
   readonly children?: ReactNode;
 }) => {
   const { t } = usePreferences();

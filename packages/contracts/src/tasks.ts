@@ -2,9 +2,10 @@ import { z } from 'zod';
 import { DEMO_SAMPLES } from './demo-codes.ts';
 import { LanguagePreferenceSchema } from './locale.ts';
 import { ChargeSchema, type Charge } from './money.ts';
+import { RoutePreferenceSchema } from './models.ts';
 import {
+  AnswerStageSchema,
   CapabilitySchema,
-  CouncilStageSchema,
   CountSchema,
   MemoryRevisionSchema,
   ModelIdSchema,
@@ -45,6 +46,9 @@ export const MAX_ADDITIONAL_MODELS = 2;
 const acceptsFormat = (taskType: TaskType, format: OutputFormat): boolean =>
   (taskType === 'create' || taskType === 'studio') &&
   (OUTPUT_FORMATS[taskType] as readonly OutputFormat[]).includes(format);
+
+/** The task types of a temporary chat. */
+export const TEMPORARY_TASKS: readonly TaskType[] = ['ask', 'compare', 'council'];
 
 export const MemoryScopeSchema = z.enum(['none', 'conversation', 'project']);
 export type MemoryScope = z.infer<typeof MemoryScopeSchema>;
@@ -88,6 +92,24 @@ export const TaskRequestSchema = z
      * council: the models of the critique and the synthesis. A missing one is `modelId`.
      */
     additionalModelIds: z.array(ModelIdSchema).min(1).max(MAX_ADDITIONAL_MODELS).optional(),
+    /**
+     * Another model checks the finished answer, only for `ask`. The review is an answer of its own
+     * with the stage `review`, and never changes or hides the first one.
+     */
+    reviewModelId: ModelIdSchema.optional(),
+    /**
+     * AI Hub suggested `modelId` for this preference and the person saw it. The service makes the
+     * suggestion again, for the estimate and for the start. If it differs, the service refuses with
+     * INVALID_INPUT and `details.reason = "suggestion_changed"`, and never takes the other model.
+     */
+    routePreference: RoutePreferenceSchema.optional(),
+    /** Instructions that the person has written and chosen. Needs `memoryRevision`. */
+    instructionId: UuidSchema.optional(),
+    /**
+     * A temporary chat. Nothing of it is stored in the browser, and the server deletes the content
+     * once the page has it. It uses nothing that the person has stored.
+     */
+    isTemporary: z.literal(true).optional(),
     mode: RunModeSchema,
     taskType: TaskTypeSchema,
     prompt: z.string().trim().min(1).max(MAX_PROMPT_CHARS),
@@ -97,8 +119,8 @@ export const TaskRequestSchema = z
     outputFormat: OutputFormatSchema.optional(),
     memoryScope: MemoryScopeSchema,
     /**
-     * `LocalState.memoryRevision` when the person asked. A task that uses notes or uploaded files
-     * needs it on the server, for the estimate and for the start.
+     * `LocalState.memoryRevision` when the person asked. A task that uses notes, uploaded files or
+     * instructions needs it on the server, for the estimate and for the start.
      */
     memoryRevision: MemoryRevisionSchema.optional(),
     /** A ceiling the user accepts. The server's own limits still apply. */
@@ -137,6 +159,21 @@ export const TaskRequestSchema = z
       path: ['additionalModelIds'],
     },
   )
+  .refine(
+    ({ taskType, modelId, reviewModelId }) =>
+      reviewModelId === undefined || (taskType === 'ask' && reviewModelId !== modelId),
+    { error: 'Only a question can be reviewed, by another model', path: ['reviewModelId'] },
+  )
+  .refine(
+    ({ isTemporary, taskType, memoryScope, attachmentIds, projectId, instructionId }) =>
+      !isTemporary ||
+      (TEMPORARY_TASKS.includes(taskType) &&
+        memoryScope !== 'project' &&
+        attachmentIds.length === 0 &&
+        projectId === undefined &&
+        instructionId === undefined),
+    { error: 'A temporary chat uses nothing that is stored', path: ['isTemporary'] },
+  )
   .refine(({ taskType, outputFormat }) => !outputFormat || acceptsFormat(taskType, outputFormat), {
     error: 'The task type cannot produce this format',
     path: ['outputFormat'],
@@ -152,7 +189,7 @@ export const idempotencyPayload = (request: TaskRequest): string => {
   return canonicalJson({ ...rest, responseLanguage: language.responseLanguage });
 };
 
-const canonicalJson = (value: unknown): string =>
+export const canonicalJson = (value: unknown): string =>
   JSON.stringify(value, (_key, item: unknown) =>
     item !== null && typeof item === 'object' && !Array.isArray(item)
       ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
@@ -182,7 +219,7 @@ export const EstimateSchema = z
         charge: ChargeSchema,
         /** Set if the task uses several models. */
         modelId: ModelIdSchema.optional(),
-        stage: CouncilStageSchema.optional(),
+        stage: AnswerStageSchema.optional(),
       }),
     ),
     warnings: z.array(EstimateWarningSchema),

@@ -4,6 +4,7 @@ import {
   CitationSchema,
   ConsentRecordSchema,
   ConversationSchema,
+  InstructionListSchema,
   MessageSchema,
   NoteSchema,
   ProjectSchema,
@@ -15,7 +16,8 @@ import { ErrorSchema } from './errors.ts';
 import { StoredFileSchema } from './files.ts';
 import { JobSchema, RunEventSchema } from './jobs.ts';
 import { LanguagePreferenceSchema } from './locale.ts';
-import { ModelDescriptorSchema } from './models.ts';
+import { SelectionHandoffSchema, SelectionReceivedSchema } from './handoff.ts';
+import { ModelDescriptorSchema, ModelSuggestionSchema } from './models.ts';
 import { ChargeSchema } from './money.ts';
 import { CONTRACT_VERSION, RunModeSchema } from './primitives.ts';
 import {
@@ -34,13 +36,16 @@ import {
   ModelListSchema,
   PauseRequestSchema,
   RedeemInviteRequestSchema,
+  SaveInstructionRequestSchema,
   SaveNoteRequestSchema,
   SetMemoryConsentRequestSchema,
   SignInRequestSchema,
+  SuggestModelRequestSchema,
   UploadFileRequestSchema,
 } from './server.ts';
 import { LocalStateSchema } from './state.ts';
 import { EstimateSchema, TaskRequestSchema, UsageSchema } from './tasks.ts';
+import { WorkflowRunSchema, WorkflowSchema } from './workflows.ts';
 
 const schemas = {
   RunMode: RunModeSchema,
@@ -86,6 +91,14 @@ const schemas = {
   UploadFileRequest: UploadFileRequestSchema,
   DeleteItemRequest: DeleteItemRequestSchema,
   SetMemoryConsentRequest: SetMemoryConsentRequestSchema,
+  SuggestModelRequest: SuggestModelRequestSchema,
+  ModelSuggestion: ModelSuggestionSchema,
+  InstructionList: InstructionListSchema,
+  SaveInstructionRequest: SaveInstructionRequestSchema,
+  Workflow: WorkflowSchema,
+  WorkflowRun: WorkflowRunSchema,
+  SelectionHandoff: SelectionHandoffSchema,
+  SelectionReceived: SelectionReceivedSchema,
 };
 
 /**
@@ -96,6 +109,7 @@ const crossFieldRules = {
   ModelDescriptor: [
     'unavailableReason is null exactly when enabled is true',
     'an enabled live model has a priceVersion',
+    'answerCharge is simulated exactly when mode is mock',
   ],
   TaskRequest: [
     'maxCharge is simulated exactly when mode is mock',
@@ -104,6 +118,8 @@ const crossFieldRules = {
     'questionId needs a conversationId',
     'additionalModelIds is only for compare, with different models, and for council',
     'outputFormat is only for create (docx, xlsx, pptx, pdf) and studio (image, video)',
+    'reviewModelId is only for ask and differs from modelId',
+    'isTemporary is only for ask, compare and council, without project, notes, files and instructions',
   ],
   Estimate: [
     'worstCaseCharge is simulated exactly when mode is mock',
@@ -133,6 +149,31 @@ const crossFieldRules = {
   UsedContextList: ['usedChars together are at most 12000', 'every sourceId is listed once'],
   Message: ['usedContext follows the rules of UsedContextList'],
   RunEvent: ['items of context.used follow the rules of UsedContextList'],
+  ModelSuggestion: ['modelId and answerCharge are null exactly when reason starts with none'],
+  InstructionList: ['at most one has isDefault'],
+  Workflow: [
+    'step IDs differ, dependsOn names other steps of the workflow once each, and no steps wait for each other',
+    'a step_result names a task in dependsOn that is not a comparison',
+    'models, review and format of a step follow the rules of TaskRequest, and a comparison has at least two models',
+    'a prompt has at least one text part, at most 8000 characters of text, and uses the input and each result once at most',
+  ],
+  WorkflowRun: [
+    'workflow follows the rules of Workflow, and request those of TaskRequest',
+    'steps are those of the workflow, stored in the order of the workflow',
+    'in the order of orderSteps, the completed steps come first. Then comes one current step, and after it only pending ones, or only skipped ones if the run failed or was cancelled',
+    'request has the task type, models, review, format and prompt of its step (composePrompt), and no project, notes, files, instructions, temporary chat, suggestion or sample',
+    'an approval step has no request, runId, messageId and charge, and neither has a task step that is pending or skipped',
+    'a running step has a request, a completed one also runId, charge and, except for a comparison, messageId. Exactly a failed one has errorCode',
+    'the current step is running or pending in a running run, waiting_approval in a waiting one, failed in a failed one, and cancelled or skipped in a cancelled one. A completed run has only completed steps',
+    'finishedAt is null exactly while status is running or waiting_approval',
+    'the first request begins the conversation, and all others name conversationId',
+    'every clientRequestId, runId and messageId is used once',
+    'every charge has the kind of maxCharge and is within its request, and all together, with the request limit of every step whose charge is null, are within maxCharge',
+    'input is not blank if a step uses it',
+  ],
+  SelectionHandoff: [
+    'source.url is http or https, without name, password, query and fragment, in the form that sourceUrlOf returns, with at most 2000 characters',
+  ],
   CreditStatement: ['balance.available is granted minus reserved minus settled'],
 } satisfies Partial<Record<keyof typeof schemas, readonly string[]>>;
 

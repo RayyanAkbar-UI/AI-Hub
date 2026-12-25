@@ -3,8 +3,8 @@ import { ArtifactSchema, CitationSchema, UsedContextListSchema } from './content
 import { ErrorSchema } from './errors.ts';
 import { ChargeSchema } from './money.ts';
 import {
+  AnswerStageSchema,
   CapabilitySchema,
-  CouncilStageSchema,
   CountSchema,
   ModelIdSchema,
   RunModeSchema,
@@ -91,8 +91,8 @@ export const RunEventSchema = z.discriminatedUnion('kind', [
     payload: z.strictObject({ modelId: ModelIdSchema, mode: RunModeSchema }),
   }),
   /**
-   * Sent once, before the first answer, by a task with `memoryScope: 'project'` or with uploaded
-   * files attached. An empty list means that nothing in the project fits.
+   * Sent once, before the first answer, by a task with `memoryScope: 'project'`, uploaded
+   * files or instructions. An empty list means that nothing in the project fits.
    */
   z.strictObject({
     ...envelope,
@@ -104,14 +104,14 @@ export const RunEventSchema = z.discriminatedUnion('kind', [
     kind: z.literal('text.delta'),
     payload: z.strictObject({ messageId: UuidSchema, text: z.string().min(1) }),
   }),
-  /** The next three are sent only by runs with several answers: compare and council. */
+  /** The next three are sent only by runs with several answers: compare, council and a review. */
   z.strictObject({
     ...envelope,
     kind: z.literal('answer.started'),
     payload: z.strictObject({
       messageId: UuidSchema,
       modelId: ModelIdSchema,
-      stage: CouncilStageSchema.nullable(),
+      stage: AnswerStageSchema.nullable(),
     }),
   }),
   z.strictObject({
@@ -183,7 +183,7 @@ export const RunEventSchema = z.discriminatedUnion('kind', [
   z.strictObject({
     ...envelope,
     kind: z.literal('run.completed'),
-    /** The answer, or the synthesis of a council. Null for a comparison. */
+    /** The answer, also if it was reviewed, or the synthesis of a council. Null for a comparison. */
     payload: z.strictObject({ messageId: UuidSchema.nullable() }),
   }),
   z.strictObject({

@@ -1,7 +1,7 @@
 import type {
   Artifact,
   Citation,
-  CouncilStage,
+  AnswerStage,
   LocalState,
   Message,
   RunEvent,
@@ -14,7 +14,7 @@ import type { Branch } from './branches.ts';
 export interface LiveAnswer {
   readonly messageId: Uuid;
   readonly modelId: string;
-  readonly stage: CouncilStage | null;
+  readonly stage: AnswerStage | null;
   readonly text: string;
   readonly status: 'running' | 'completed' | 'failed';
 }

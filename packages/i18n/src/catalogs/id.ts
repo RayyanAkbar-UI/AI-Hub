@@ -164,6 +164,7 @@ export const id = {
   'council.draft': 'Draf',
   'council.critique': 'Kritik',
   'council.synthesis': 'Sintesis',
+  'council.review': 'Pemeriksaan oleh model lain',
 
   'history.title': 'Percakapan',
   'empty.history': 'Belum ada percakapan.',
