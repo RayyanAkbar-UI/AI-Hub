@@ -31,7 +31,7 @@ A call that itself sent something invalid is different from a complete call with
 
 The steps of the task are what really happens: `writing` asks the model for the description, `building_file` checks and renders it, and `checking_file` checks the room. Then the answer is written, and only after it the file is stored, together with `artifact.ready`. In the demo, the prepared sample still comes before the answer. A page must accept both orders.
 
-If the connection to the database breaks while the file is being stored, the server looks whether it is there before it decides. If it cannot find out, the usage is unknown.
+If the connection to the database breaks while the file is being stored, the server looks for the stored `artifact.ready` event before it decides. The event counts and not the file: if the person has deleted the file in that moment, the task still delivered it, so it is charged and the file stays deleted. If the server cannot find out, the usage is unknown.
 
 ### Space
 

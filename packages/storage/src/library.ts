@@ -3,6 +3,7 @@ import {
   MAX_STORED_BYTES,
   type ArtifactPreview,
   type Locale,
+  type RunEvent,
   type UploadKind,
   type Uuid,
 } from '@ai-hub/contracts';
@@ -486,6 +487,8 @@ export const setMemoryConsent = (
     ]);
   });
 
+export type ArtifactEvent = Extract<RunEvent, { kind: 'artifact.ready' }>;
+
 export interface NewArtifact {
   readonly id: Uuid;
   readonly displayName: string;
@@ -493,11 +496,6 @@ export interface NewArtifact {
   readonly extension: string;
   readonly content: Buffer;
   readonly preview: ArtifactPreview;
-}
-
-export interface StoredWithEvent {
-  readonly artifact: StoredArtifact;
-  readonly seq: number;
 }
 
 /**
@@ -519,28 +517,23 @@ export const requireRoomFor = (
 
 /**
  * What became of `storeArtifact` when its answer was lost. It waits for one that is still being
- * stored. Undefined if there is no such file.
+ * stored. The event decides and not the file, because the person can have deleted the file since
+ * then, which does not undo that the run delivered it. Undefined if nothing was stored.
  */
-export const findStoredArtifact = (
+export const findArtifactEvent = (
   app: Pool,
   ownerId: Uuid,
   runId: Uuid,
   id: Uuid,
-): Promise<StoredWithEvent | undefined> =>
+): Promise<ArtifactEvent | undefined> =>
   asAccount(app, ownerId, async (client) => {
     await client.query('SELECT FROM accounts WHERE id = $1 FOR NO KEY UPDATE', [ownerId]);
-    const { rows } = await client.query<StoredArtifact>(
-      `SELECT ${ARTIFACT} FROM artifacts WHERE owner_id = $1 AND run_id = $2 AND id = $3`,
+    const { rows } = await client.query<{ event: ArtifactEvent }>(
+      `SELECT event FROM run_events WHERE owner_id = $1 AND run_id = $2
+         AND event->>'kind' = 'artifact.ready' AND event->'payload'->'artifact'->>'id' = $3`,
       [ownerId, runId, id],
     );
-    const [artifact] = rows;
-    if (!artifact) return undefined;
-    const { rows: events } = await client.query<{ seq: number }>(
-      `SELECT seq FROM run_events WHERE run_id = $1 AND event->>'kind' = 'artifact.ready'
-         AND event->'payload'->'artifact'->>'id' = $2`,
-      [runId, id],
-    );
-    return { artifact, seq: single(events).seq };
+    return rows[0]?.event;
   });
 
 /**
@@ -554,7 +547,7 @@ export const storeArtifact = (
   runId: Uuid,
   file: NewArtifact,
   describe: (stored: StoredArtifact) => Parameters<typeof insertNextEvent<'artifact.ready'>>[3],
-): Promise<StoredWithEvent | undefined> =>
+): Promise<{ readonly artifact: StoredArtifact; readonly seq: number } | undefined> =>
   asAccount(app, ownerId, async (client) => {
     // The same order as a deletion, and one file after the other because of the limit.
     await client.query('SELECT FROM accounts WHERE id = $1 FOR NO KEY UPDATE', [ownerId]);

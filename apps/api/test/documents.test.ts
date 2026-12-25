@@ -20,7 +20,7 @@ import { canRunPostgres } from '@ai-hub/storage/test-cluster';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { fileNameOf } from '../src/documents.ts';
+import { createDocumentWork, fileNameOf } from '../src/documents.ts';
 import { createEngine } from '../src/engine.ts';
 import type { RunExecutor } from '../src/executor.ts';
 import { createTestServer, start, taskRequest, type Person, type TestServer } from './support.ts';
@@ -48,6 +48,21 @@ describe('the name of a created file', () => {
     [`${'a'.repeat(79)} b`, `${'a'.repeat(79)}.pdf`],
   ])('of %j is safe', (title, expected) => {
     expect(fileNameOf(title, 'pdf')).toBe(expected);
+  });
+});
+
+it('makes no file in any other mode than mock', async () => {
+  const work = createDocumentWork({
+    runId: randomUUID(),
+    format: 'pdf',
+    locale: 'id',
+    mode: 'live',
+    signal: new AbortController().signal,
+    checkRoom: async () => undefined,
+    storeFile: () => Promise.reject(new Error('Not expected')),
+  });
+  await expect(work.build(JSON.stringify(samplePlanFor('pdf', 'id')))).rejects.toMatchObject({
+    data: { code: 'MODE_DISABLED' },
   });
 });
 
@@ -104,7 +119,7 @@ const createWatched = () => {
   const mock = createMockProvider({ pause: async () => undefined });
   const calls: { readonly prompt: string; readonly call: ModelCall | undefined }[] = [];
   const gates = new Map<string, { reach: () => void; readonly opened: Promise<undefined> }>();
-  /** Where a run with this word in its prompt waits: `describe`, `answer` or `store`. */
+  /** Where a run with this word in its prompt waits: `describe`, `answer`, `store` or `stored`. */
   const holdAt = (place: string, word: string): Gate => {
     const reached = Promise.withResolvers<undefined>();
     const opened = Promise.withResolvers<undefined>();
@@ -163,7 +178,9 @@ const createWatched = () => {
         ...input,
         storeFile: async (file) => {
           await pass('store', input.request);
-          return input.storeFile(file);
+          const artifact = await input.storeFile(file);
+          await pass('stored', input.request);
+          return artifact;
         },
       }),
   });
@@ -414,6 +431,54 @@ describe.skipIf(!canRunPostgres)('a task that creates a file', { timeout: 30_000
       await person.json('DELETE', `/projects/${projectId}/notes/${noteId}`, { epoch });
       gate.open();
       expect((await outcomeOf(person, id)).result).toEqual(CANCELLED);
+    });
+  });
+
+  describe('whose file was stored', () => {
+    it('is charged if a source is deleted after that, and keeps the file', async () => {
+      const gate = holdAt('stored', 'teh');
+      const person = await server.addPerson(100);
+      const { projectId, noteId, memoryRevision } = await addProject(person, 'teh tarik', 'kopi');
+      const { id } = await start(
+        person,
+        create('teh', { projectId, memoryScope: 'project', memoryRevision }),
+      );
+      await gate.reached;
+      const { epoch } = person.account;
+      await person.json('DELETE', `/projects/${projectId}/notes/${noteId}`, { epoch });
+      gate.open();
+      expect((await outcomeOf(person, id)).result).toEqual({ ...COMPLETED, status: 'cancelled' });
+    });
+
+    it('is charged if the answer of the database was lost', async () => {
+      server.breakNextCommit('artifact.ready', 'after');
+      expect((await play(create('Laporan'))).result).toEqual(COMPLETED);
+    });
+
+    it('is charged even if the person deleted the file before that loss was noticed', async () => {
+      const person = await server.addPerson(100);
+      let deleted: Uuid | undefined;
+      server.breakNextCommit('artifact.ready', 'after', async () => {
+        const [artifact] = (await libraryOf(person)).artifacts;
+        const { epoch } = person.account;
+        await person.json('DELETE', `/artifacts/${artifact?.id}`, { epoch });
+        deleted = artifact?.id;
+      });
+      const { id } = await start(person, create('Laporan'));
+      const { result, events } = await outcomeOf(person, id);
+      expect(deleted).toBeDefined();
+      // The file does not come back.
+      expect(result).toEqual({ ...COMPLETED, files: 0 });
+      const ready = events.filter((event) => event.kind === 'artifact.ready');
+      expect(ready.map(({ payload }) => payload.artifact.id)).toEqual([deleted]);
+      expect((await libraryOf(person)).storedBytes).toBe(0);
+    });
+
+    it('is not charged if the database never stored it', async () => {
+      server.breakNextCommit('artifact.ready', 'before');
+      const { result, events } = await play(create('Laporan'));
+      expect(result).toEqual({ status: 'failed', code: 'SERVER_FAILED', ...NOTHING });
+      expect(events.some(({ kind }) => kind === 'artifact.ready')).toBe(false);
     });
   });
 

@@ -336,7 +336,12 @@ export interface TestServer {
    * promise resolves when the normal server is back on the same database.
    */
   /** Breaks the next transaction of the app role that sends `marker`, at its commit. */
-  readonly breakNextCommit: (marker: string, moment: CommitFault) => void;
+  readonly breakNextCommit: (
+    marker: string,
+    moment: CommitFault,
+    /** Runs between the commit and the loss of its answer. Only for `after`. */
+    meanwhile?: () => Promise<unknown>,
+  ) => void;
   /** Locks the row of a run, so that everything that wants to change it has to wait in turn. */
   readonly holdRun: (runId: Uuid) => Promise<HeldRun>;
   readonly crashDuring: (work: () => Promise<void>, executor?: 'stuck-engine') => Promise<void>;
@@ -353,16 +358,23 @@ const freePort = async (): Promise<number> => {
 
 export type CommitFault = 'before' | 'after';
 
+interface Fault {
+  readonly marker: string;
+  readonly moment: CommitFault;
+  /** Runs after the database has stored the transaction and before the server loses its answer. */
+  readonly meanwhile?: (() => Promise<unknown>) | undefined;
+}
+
 /**
  * Passes everything on to the database until it is told to break a connection: before the COMMIT
  * reaches the database, or after the database has answered it and before the server hears that.
  */
 const startFaultyRoute = async (databasePort: number) => {
-  let armed: { readonly marker: string; readonly moment: CommitFault } | undefined;
+  let armed: Fault | undefined;
   const sockets = new Set<Socket>();
   const route = createServer((server) => {
     const database = connect(databasePort, '127.0.0.1');
-    let found: CommitFault | undefined;
+    let found: Fault | undefined;
     let isLastAnswer = false;
     const cut = (): void => {
       server.destroy();
@@ -377,11 +389,11 @@ const startFaultyRoute = async (databasePort: number) => {
     }
     server.on('data', (data) => {
       if (armed && data.includes(armed.marker)) {
-        found = armed.moment;
+        found = armed;
         armed = undefined;
       }
       if (found && data.includes('COMMIT')) {
-        if (found === 'before') {
+        if (found.moment === 'before') {
           cut();
           return;
         }
@@ -390,15 +402,15 @@ const startFaultyRoute = async (databasePort: number) => {
       database.write(data);
     });
     database.on('data', (data) => {
-      if (isLastAnswer) cut();
+      if (isLastAnswer) void Promise.resolve(found?.meanwhile?.()).then(cut, cut);
       else server.write(data);
     });
   });
   await new Promise<void>((resolve) => route.listen(0, '127.0.0.1', resolve));
   return {
     port: (route.address() as AddressInfo).port,
-    arm: (marker: string, moment: CommitFault): void => {
-      armed = { marker, moment };
+    arm: (marker: string, moment: CommitFault, meanwhile?: Fault['meanwhile']): void => {
+      armed = { marker, moment, meanwhile };
     },
     stop: (): void => {
       route.close();

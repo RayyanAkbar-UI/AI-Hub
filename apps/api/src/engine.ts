@@ -191,6 +191,7 @@ export const createEngine = (options: EngineOptions = {}): RunExecutor => {
           runId,
           format,
           locale,
+          mode: request.mode,
           signal,
           checkRoom: input.checkRoom,
           storeFile: async (created) => {

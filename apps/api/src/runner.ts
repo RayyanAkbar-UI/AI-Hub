@@ -19,8 +19,8 @@ import {
   appendEvent,
   decideAction,
   finishRun,
+  findArtifactEvent,
   findRun,
-  findStoredArtifact,
   listEvents,
   listUnfinishedRuns,
   markDispatched,
@@ -36,7 +36,6 @@ import {
   type RunResult,
   type StoredArtifact,
   type StoredRun,
-  type StoredWithEvent,
 } from '@ai-hub/storage';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { contextNeedOf } from './context.ts';
@@ -325,11 +324,13 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
     };
 
     /** After a fault of the connection, the file may have been stored all the same. */
-    const recoverStored = async (id: Uuid): Promise<StoredWithEvent> => {
+    const recoverStored = async (
+      id: Uuid,
+    ): Promise<{ readonly artifact: Artifact; readonly seq: number }> => {
       for (let attempt = 1; ; attempt += 1) {
         try {
-          const found = await findStoredArtifact(app, ownerId, runId, id);
-          if (found) return found;
+          const found = await findArtifactEvent(app, ownerId, runId, id);
+          if (found) return { artifact: found.payload.artifact, seq: found.seq };
           break;
         } catch (error) {
           if (attempt === STORE_ATTEMPTS) {
@@ -360,11 +361,14 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
       const stored = await storeArtifact(app, ownerId, runId, { ...file, content }, (artifact) => ({
         kind: 'artifact.ready',
         payload: { artifact: toArtifact(ownerId, artifact) },
-      })).catch((error: unknown) => {
-        if (error instanceof StorageError) throw refuseFor(error);
-        log('run.file_failed', { runId, ...describeError(error) });
-        return recoverStored(id);
-      });
+      })).then(
+        (result) => result && { ...result, artifact: toArtifact(ownerId, result.artifact) },
+        (error: unknown) => {
+          if (error instanceof StorageError) throw refuseFor(error);
+          log('run.file_failed', { runId, ...describeError(error) });
+          return recoverStored(id);
+        },
+      );
       if (!stored) {
         // The stop is stored, and may not have reached this run yet.
         stop('user');
@@ -374,7 +378,7 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
       storedFiles.add(id);
       results.set(id, { type: 'artifact', artifactId: id });
       wake(runId);
-      return toArtifact(ownerId, stored.artifact);
+      return stored.artifact;
     };
 
     /**

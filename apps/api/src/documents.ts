@@ -6,6 +6,7 @@ import {
   type ErrorCode,
   type Locale,
   type RenderRequest,
+  type RunMode,
   type Uuid,
 } from '@ai-hub/contracts';
 import type { DocumentWork } from '@ai-hub/orchestrator';
@@ -30,6 +31,7 @@ export interface DocumentOptions {
   readonly runId: Uuid;
   readonly format: DocumentPlan['format'];
   readonly locale: Locale;
+  readonly mode: RunMode;
   readonly signal: AbortSignal;
   readonly checkRoom: (file?: CreatedFile) => Promise<void>;
   readonly storeFile: (file: CreatedFile) => Promise<Artifact>;
@@ -69,7 +71,7 @@ const readPlan = (description: string, format: DocumentPlan['format']) => {
 
 /** Makes the file of one task from the description of a model, which is not trusted. */
 export const createDocumentWork = (options: DocumentOptions): DocumentWork => {
-  const { runId, format, locale, signal, log } = options;
+  const { runId, format, locale, mode, signal, log } = options;
   let file: CreatedFile | undefined;
   const finished = (): CreatedFile => {
     if (!file) throw new TypeError('The file was not made yet');
@@ -79,11 +81,13 @@ export const createDocumentWork = (options: DocumentOptions): DocumentWork => {
   return {
     format,
     build: async (description) => {
+      // Only simulated files are allowed. Any other one would need its own label and approval.
+      if (mode !== 'mock') throw new DocumentError('MODE_DISABLED');
       const { plan, title } = readPlan(description, format);
       const request: RenderRequest = {
         plan,
         locale,
-        sourceMode: 'mock',
+        sourceMode: mode,
         createdAt: new Date().toISOString(),
       };
       try {
