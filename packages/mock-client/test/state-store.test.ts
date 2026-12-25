@@ -83,6 +83,8 @@ describe('upgrade from version 1', () => {
       notes: [],
       citations: [],
       consents: [],
+      files: [],
+      artifacts: [],
       draft: { ...versionOne.draft, editId: state.draft.editId },
     });
   });

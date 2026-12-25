@@ -4,6 +4,8 @@ Date: 2026-12-24
 Status: accepted by Rayyan on 2026-12-24, with the merge of P2-03, step C (PR 26). The changed deletion and its limit for older browser profiles: accepted on 2026-12-24 (UTC), with the merge of PR 28.
 Owner: UX (P2-03, step C), reviewed by the Coordinator and QA
 
+[ADR-015](ADR-015-files-projects-memory.md), proposed, moves projects, notes and the memory consent of this page from the browser to the local server. Until P3-02 and P3-03 are merged, this record describes the behavior.
+
 ## Problem
 
 The local server (ADR-013) had no page of its own. A person needs one to redeem an invite, sign in, run a simulated task and see their credits. The web demo and the Windows app must stay as they are: offline, without an account and without any connection. Two people may use the page in the same browser, one after the other, and neither may see what the other wrote.

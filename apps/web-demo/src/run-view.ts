@@ -126,7 +126,9 @@ export const applyRunEvent = (run: ActiveRun, event: RunEvent): ActiveRun => {
     case 'run.failed':
     case 'run.cancelled':
       return { ...next, approval: null };
+    // The interface shows `context.used` in P3-03. Until then, no client sends it.
     case 'run.started':
+    case 'context.used':
     case 'tool.requested':
     case 'usage.reported':
       return next;

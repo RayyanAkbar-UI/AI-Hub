@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  ArtifactSchema,
   CitationSchema,
   ConversationSchema,
   MessageSchema,
@@ -7,6 +8,7 @@ import {
   ProjectSchema,
   StoredConsentSchema,
 } from './content.ts';
+import { StoredFileSchema } from './files.ts';
 import { SimulatedCreditsSchema } from './money.ts';
 import { ModelIdSchema, UuidSchema } from './primitives.ts';
 import { MAX_PROMPT_CHARS, TaskTypeSchema } from './tasks.ts';
@@ -43,6 +45,12 @@ export const LocalStateSchema = z.strictObject({
   citations: z.array(CitationSchema).default([]),
   /** Every decision is kept. At most one record of a purpose is not revoked. */
   consents: z.array(StoredConsentSchema).default([]),
+  /**
+   * Both lists came with contract 2.5.0 and hold no bytes. Always empty in the demo, which stores
+   * no files: `AiHubClient.files` is absent there.
+   */
+  files: z.array(StoredFileSchema).default([]),
+  artifacts: z.array(ArtifactSchema).default([]),
   draft: DraftSchema,
   simulatedCreditBalance: SimulatedCreditsSchema,
 });

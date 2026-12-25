@@ -27,6 +27,7 @@ After an approved change, raise `CONTRACT_VERSION`, run `pnpm contracts:write` a
 | 2.2.0 | Two error codes for P2-01, see below. No field changed. |
 | 2.3.0 | Bodies of the local server's `/api/v1` and three error codes for P2-02, see below. No existing field changed. |
 | 2.4.0 | The place of a new question and the decision about an action, for P2-03, see below. One optional field, no stored field changed. |
+| 2.5.0 | Plans of documents, stored files, the library of projects and notes on the local server, and the event `context.used`, for Phase 3. [ADR-015](ADR-015-files-projects-memory.md) lists them. |
 
 ### Error codes of 2.2.0
 

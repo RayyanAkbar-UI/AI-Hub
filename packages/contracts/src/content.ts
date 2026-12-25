@@ -24,6 +24,22 @@ export const ContentPartSchema = z.discriminatedUnion('type', [
 ]);
 export type ContentPart = z.infer<typeof ContentPartSchema>;
 
+/** Most pieces of notes and files that one task may use, and their characters together. */
+export const MAX_CONTEXT_ITEMS = 8;
+export const MAX_CONTEXT_CHARS = 12_000;
+
+/** A piece of a note or file that a task was given. It names the source and holds no text of it. */
+export const UsedContextSchema = z.strictObject({
+  source: z.enum(['note', 'file']),
+  sourceId: UuidSchema,
+  /** The name of the file, or the first words of the note, at the time of the task. */
+  label: z.string().min(1).max(150),
+  usedChars: z.int().positive().max(MAX_CONTEXT_CHARS),
+  /** Only a part of the source was used. */
+  isPartial: z.boolean(),
+});
+export type UsedContext = z.infer<typeof UsedContextSchema>;
+
 export const MessageRoleSchema = z.enum(['user', 'assistant', 'tool', 'system']);
 
 export const MessageSchema = z.strictObject({
@@ -44,6 +60,8 @@ export const MessageSchema = z.strictObject({
   stage: CouncilStageSchema.optional(),
   /** Set if the answer is not complete. Absent for every other message. */
   ending: z.enum(['stopped', 'failed']).optional(),
+  /** What this answer was given from the project. Absent if the task did not ask for it. */
+  usedContext: z.array(UsedContextSchema).max(MAX_CONTEXT_ITEMS).optional(),
 });
 export type Message = z.infer<typeof MessageSchema>;
 

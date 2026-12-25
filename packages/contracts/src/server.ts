@@ -1,10 +1,17 @@
 import { z } from 'zod';
-import { ConsentRecordSchema } from './content.ts';
+import {
+  ArtifactSchema,
+  ConsentRecordSchema,
+  NoteSchema,
+  ProjectSchema,
+  StoredConsentSchema,
+} from './content.ts';
+import { FileNameSchema, MAX_UPLOAD_BYTES, StoredFileSchema } from './files.ts';
 import { JobSchema, RunEventSchema } from './jobs.ts';
 import { LocaleSchema } from './locale.ts';
 import { ModelDescriptorSchema, UnavailableReasonSchema } from './models.ts';
 import { SimulatedCreditsSchema } from './money.ts';
-import { RunModeSchema, TimestampSchema, UuidSchema } from './primitives.ts';
+import { CountSchema, RunModeSchema, TimestampSchema, UuidSchema } from './primitives.ts';
 import { TaskRequestSchema } from './tasks.ts';
 
 /* Bodies of the local server's /api/v1. Estimates, jobs and run events keep their own schemas. */
@@ -121,6 +128,65 @@ export const DecideActionRequestSchema = z.strictObject({
 });
 export type DecideActionRequest = z.infer<typeof DecideActionRequestSchema>;
 
+/* Projects, notes and files (ADR-015). The page chooses new IDs, so a repeated call changes nothing. */
+
+/**
+ * GET /library: everything a person keeps on the server, without the bytes of the files. Every
+ * change below answers with the new library.
+ */
+export const LibrarySchema = z.strictObject({
+  projects: z.array(ProjectSchema),
+  notes: z.array(NoteSchema),
+  files: z.array(StoredFileSchema),
+  artifacts: z.array(ArtifactSchema),
+  /** Every decision about `project_memory`. At most one is not revoked. */
+  memoryConsents: z.array(StoredConsentSchema),
+  storedBytes: CountSchema,
+  maxStoredBytes: CountSchema,
+});
+export type Library = z.infer<typeof LibrarySchema>;
+
+/** POST /projects */
+export const CreateProjectRequestSchema = z.strictObject({
+  id: UuidSchema,
+  title: z.string().trim().min(1).max(200),
+  epoch: UuidSchema,
+});
+export type CreateProjectRequest = z.infer<typeof CreateProjectRequestSchema>;
+
+/** PUT /projects/:projectId/notes/:noteId. Adds the note or replaces its text. */
+export const SaveNoteRequestSchema = z.strictObject({
+  text: NoteSchema.shape.text,
+  epoch: UuidSchema,
+});
+export type SaveNoteRequest = z.infer<typeof SaveNoteRequestSchema>;
+
+/** POST /projects/:projectId/files. The server decides the kind, the size and the hash. */
+export const UploadFileRequestSchema = z.strictObject({
+  id: UuidSchema,
+  name: FileNameSchema,
+  contentBase64: z
+    .base64()
+    .min(1)
+    .max(4 * Math.ceil(MAX_UPLOAD_BYTES / 3)),
+  epoch: UuidSchema,
+});
+export type UploadFileRequest = z.infer<typeof UploadFileRequestSchema>;
+
+/** The body of every DELETE below /projects, /files and /artifacts. */
+export const DeleteItemRequestSchema = z.strictObject({ epoch: UuidSchema });
+export type DeleteItemRequest = z.infer<typeof DeleteItemRequestSchema>;
+
+/** PUT /consents/project-memory */
+export const SetMemoryConsentRequestSchema = z.strictObject({
+  granted: z.boolean(),
+  consentVersion: ConsentRecordSchema.shape.consentVersion,
+  /** Language on the screen when the person decided. */
+  displayedLocale: LocaleSchema,
+  epoch: UuidSchema,
+});
+export type SetMemoryConsentRequest = z.infer<typeof SetMemoryConsentRequestSchema>;
+
 /** GET /me/data: all content the server stores about the person. ADR-007 names what is left out. */
 export const AccountExportSchema = z.strictObject({
   account: AccountSchema,
@@ -129,6 +195,15 @@ export const AccountExportSchema = z.strictObject({
   /** The events hold the answers. The server does not store the prompts. */
   runs: z.array(z.strictObject({ job: JobSchema, events: z.array(RunEventSchema) })),
   ledger: z.array(LedgerEntrySchema),
+  /** The lists below came with contract 2.5.0. */
+  projects: z.array(ProjectSchema).default([]),
+  notes: z.array(NoteSchema).default([]),
+  memoryConsents: z.array(StoredConsentSchema).default([]),
+  /** With their content, so that the export is complete on its own. */
+  files: z.array(z.strictObject({ file: StoredFileSchema, contentBase64: z.base64() })).default([]),
+  artifacts: z
+    .array(z.strictObject({ artifact: ArtifactSchema, contentBase64: z.base64() }))
+    .default([]),
 });
 export type AccountExport = z.infer<typeof AccountExportSchema>;
 

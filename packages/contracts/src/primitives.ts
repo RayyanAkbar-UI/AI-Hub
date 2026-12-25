@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /** Raise this for every contract change. ADR-007 says which part to raise. */
-export const CONTRACT_VERSION = '2.4.0';
+export const CONTRACT_VERSION = '2.5.0';
 
 export const UuidSchema = z.uuid();
 export type Uuid = z.infer<typeof UuidSchema>;

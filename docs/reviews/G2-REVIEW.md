@@ -78,7 +78,7 @@ At `5d8c9ab`, GitHub ran everything: 1,994 of 1,994 unit tests, 264 of 264 brows
 
 **How the fixes were checked:** six new browser tests failed before the fix and pass after it, in both languages: unreadable state, a reset in another tab, and another tab in use. In repeated runs with a tab in use, 23 of 26 left a database behind before the fix without any added delay, and 0 of 23 after it, with and without one. A tab that is stopped as by a debugger leads to the message that not everything is deleted, never to "deleted", and the next visit deletes the rest.
 
-Rayyan closed the first six findings on 2026-12-25, QA-G2-02 as an accepted limit. No finding of this check is open. QA-G2-06 came later and is open until Rayyan closes it.
+Rayyan closed the first six findings on 2026-12-25, QA-G2-02 as an accepted limit. QA-G2-06 came later, and Rayyan closed it on the same day with the merge of PR 31. No finding of this check is open.
 
 **Windows test of the 200% zoom.** It failed in three runs on 2026-12-24. The fourth failure printed a diagnosis: the test had released Ctrl before the 0 reached the app, so the app was right not to zoom. PR 28 makes the test hold the keys. A trial of 40 presses on a busy machine lost none, neither held nor released at once, so it does not show that the change is what helps. This check read that diagnosis in the [log of the run](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/51645511141). It does not prove the cause of the three earlier failures, which printed nothing.
 

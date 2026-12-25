@@ -5,6 +5,8 @@ export * from './locale.ts';
 export * from './models.ts';
 export * from './tasks.ts';
 export * from './content.ts';
+export * from './files.ts';
+export * from './documents.ts';
 export * from './jobs.ts';
 export * from './demo-codes.ts';
 export * from './state.ts';

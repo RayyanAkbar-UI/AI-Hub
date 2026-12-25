@@ -328,6 +328,12 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
         events: [...events],
       })),
       ledger: entries.map(toEntry),
+      // The server stores none of these yet (P3-02).
+      projects: [],
+      notes: [],
+      memoryConsents: [],
+      files: [],
+      artifacts: [],
     };
     return c.json(data);
   });
