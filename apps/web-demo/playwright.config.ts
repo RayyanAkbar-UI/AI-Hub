@@ -10,6 +10,8 @@ export default defineConfig({
     { name: 'qa', testDir: '../../tests/e2e', use: desktopChrome },
     // The page for the local server, delivered by a real server on a temporary database.
     { name: 'server', testDir: './e2e-server', use: desktopChrome },
+    // The built browser extension in a profile of its own, with the page of the real server.
+    { name: 'extension', testDir: '../extension/e2e' },
     // Without a device: its fixed window size and pixel ratio would replace the browser's zoom.
     { name: 'zoom', testDir: './e2e', testMatch: 'zoom.spec.ts' },
   ],
@@ -25,7 +27,8 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   webServer: {
-    command: 'pnpm build && pnpm build:server && pnpm preview',
+    command:
+      'pnpm build && pnpm build:server && pnpm --filter @ai-hub/extension build && pnpm preview',
     url: 'http://127.0.0.1:4173',
     reuseExistingServer: false,
   },
