@@ -1,7 +1,7 @@
 # Phase review: G3
 
 - **Phase:** P3, created files, projects, notes, uploads, memory and the proof of isolated code. Checked on 2026-12-25 by P3-04, a thread that wrote none of the Phase 3 product code.
-- **Checked commits:** first `8a6d9ca95ae32186f31ccba37309086aadc9b7d0`, then `PENDING`, which adds only the fixes of QA-G3-02 and QA-G3-03 (PR 38). The pull request of this document adds tests, records and this review, and corrects two existing tests. It changes no product code.
+- **Checked commits:** first `8a6d9ca95ae32186f31ccba37309086aadc9b7d0`, then `c2cba0d547762a18643c6d8dc6e870ecdf412c40`, which adds only the fixes of QA-G3-02 and QA-G3-03 (PR 38). The pull request of this document adds tests, records and this review, and corrects two existing tests. It changes no product code.
 - **Approved baseline:** `c4bd93a07f9df374ff6fb328387aa246e0de0664` (Phase 2)
 - **Founder approval for this phase:** given on 2026-12-25 in the project chat, for simulated mode on one computer only
 - **Gate recommendation:** **CONDITIONAL**. What was built passes every criterion that could be tested here. Several parts that the plan marks for G3 were not built, see the next section, so R06, R07, R08 and R17 are not complete in the sense of `docs/02-FEATURE-CAPABILITY-MATRIX.md`. Excluded are also the environments in the last row of the criteria and any use beyond simulated mode on one computer.
@@ -14,7 +14,7 @@
 | P3-00 contract 2.5.0 and design record | Accepted | 32 | `74d531c` |
 | P3-01 file renderers and the proof of isolated code | Accepted | 34 | `4ddb0ec` |
 | P3-02 projects, notes, uploads and memory on the server | Accepted | 33 | `40a1c00` |
-| P3-03 page for all of it, simulated tasks that create files | Accepted | 35, 36, 37, 38 | `70bf9e7`, `95ab72c`, `8a6d9ca`, `PENDING` |
+| P3-03 page for all of it, simulated tasks that create files | Accepted | 35, 36, 37, 38 | `70bf9e7`, `95ab72c`, `8a6d9ca`, `c2cba0d` |
 | P3-04 this check | In review | this one | |
 
 From the baseline to `8a6d9ca`, 168 files changed. The pull requests describe the implementation.
@@ -67,14 +67,16 @@ Screenshots of the page: [a created file in its answer, Bahasa Indonesia](g3/g3-
 
 Clean clone, Linux, Node 26.15.1, pnpm 12.30.1, PostgreSQL 16.
 
-| Command | `8a6d9ca` | `PENDING` with the tests of this pull request |
+| Command | `8a6d9ca` | `c2cba0d` with the tests of this pull request |
 | --- | --- | --- |
-| `pnpm lint`, `typecheck`, `check:config`, `build`, `build:server`, `check:licenses`, `scan:secrets` | exit 0 | PENDING |
-| `pnpm check:env` without the two AWS names of this workspace | exit 0 | PENDING |
-| `pnpm test` | 2,571 of 2,571 passed in 61 files | PENDING |
-| `pnpm audit --audit-level high` | exit 0 | PENDING |
-| `pnpm test:e2e` | 306 of 306 passed | PENDING |
+| `pnpm lint`, `typecheck`, `check:config`, `build`, `build:server`, `check:licenses`, `scan:secrets` | exit 0 | exit 0 |
+| `pnpm check:env` without the two AWS names of this workspace | exit 0 | exit 0 |
+| `pnpm test` | 2,571 of 2,571 passed in 61 files | 2,583 of 2,583 passed in 62 files |
+| `pnpm audit --audit-level high` | exit 0 | exit 0 |
+| `pnpm test:e2e` | 306 of 306 passed | 307 of 307 passed |
 | GitHub, CI and Windows app | passed ([CI](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/51775032910), [Windows app](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/51775032892)) | in the pull request |
+
+The second run was made at `0570cc0`, this pull request on top of `c2cba0d`. After it, only this review and its two pictures changed.
 
 **On a slowed computer**, everything on one processor core, at `8a6d9ca`: `pnpm test` passed completely in 5 minutes. `pnpm test:e2e` with two workers: 305 of 306 passed in 17 minutes. The other one is QA-G3-04, a fault of the test. After the correction, the tests with several tabs passed 18 of 18 times on one core.
 
@@ -85,8 +87,8 @@ Clean clone, Linux, Node 26.15.1, pnpm 12.30.1, PostgreSQL 16.
 | ID | Severity | Finding | Status |
 | --- | --- | --- | --- |
 | QA-G3-01 | Low, test only | "a tab that the browser froze" in `tests/e2e/verification.spec.ts` failed once on 2026-12-25. It pressed start before the cost was on the screen. The page then shows the cost and asks for a second press, as designed. With a slowed browser, the task did not start in 18 of 18 attempts without waiting for the cost, and started in 24 of 24 with waiting. | Fixed in this pull request: the test waits for the cost. No retry was added. |
-| QA-G3-02 | Low | The question before the deletion of a created file did not say that its name, size and fingerprint stay in the record of the task until the account is deleted. | Fixed in PR 38, PENDING |
-| QA-G3-03 | Low | One page used two words for the same unit: "byte" and "bita" in Indonesian. In English it said "47 byte". | Fixed in PR 38, PENDING |
+| QA-G3-02 | Low | The question before the deletion of a created file did not say that its name, size and fingerprint stay in the record of the task until the account is deleted. | Fixed in PR 38, checked here on the page in both languages |
+| QA-G3-03 | Low | One page used two words for the same unit: "byte" and "bita" in Indonesian. In English it said "47 byte". | Fixed in PR 38, checked here on the page in both languages |
 | QA-G3-04 | Low, test only | The random test of three tabs expected all questions of a conversation below each other. If two tabs ask at the same moment, the page keeps both as versions, see the known limits. Every message and charge was right. | Fixed in this pull request: the check visits every version and still demands each stored message in order. A new test produces the case on purpose. |
 
 No fault of medium or higher severity was found in the product.
