@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { About } from './About.tsx';
 import { ApprovalDialog } from './ApprovalDialog.tsx';
 import type { ExtraPage, Extension } from './extension.ts';
-import { FilesContext } from './files.ts';
+import { FilesContext, type CreatedFiles } from './files.ts';
 import { Header } from './Header.tsx';
 import { isErrorNotice, noticeText } from './notice-text.ts';
 import { usePreferences } from './preferences.tsx';
@@ -122,14 +122,27 @@ export const App = ({
   }, [running, stop]);
 
   const stored = client.files ? state?.files : undefined;
+  const { downloadCreated, deleteCreated } = workspace;
+  const createdItems = state?.artifacts;
+  const created = useMemo((): CreatedFiles | undefined => {
+    const { files: store } = client;
+    if (!store || !createdItems) return undefined;
+    return {
+      items: createdItems,
+      download: downloadCreated,
+      remove: deleteCreated,
+      preview: (id) => store.previewArtifact(id),
+    };
+  }, [client, createdItems, downloadCreated, deleteCreated]);
   const files = useMemo(
     () => ({
       samples,
       stored,
+      created,
       download,
       read: (id: Uuid) => client.downloadSampleArtifact(id),
     }),
-    [samples, stored, download, client],
+    [samples, stored, created, download, client],
   );
 
   const onDelete = (id: Uuid): void => void workspace.deleteConversation(id);

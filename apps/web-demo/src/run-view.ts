@@ -154,7 +154,19 @@ export const visibleRun = (
   if (!state.conversations.some(({ id }) => id === conversationId)) return null;
   if (run.questionId !== null && !turns.has(run.questionId)) return null;
   const stored = new Set(state.messages.map(({ id }) => id));
-  return { ...run, answers: run.answers.filter(({ messageId }) => !stored.has(messageId)) };
+  /** Files that the stored answers of this run already show. */
+  const shown = new Set(
+    state.messages
+      .filter(({ runId }) => runId !== undefined && runId === run.runId)
+      .flatMap(({ contentParts }) =>
+        contentParts.map((part) => (part.type === 'artifact_ref' ? part.artifactId : undefined)),
+      ),
+  );
+  return {
+    ...run,
+    answers: run.answers.filter(({ messageId }) => !stored.has(messageId)),
+    artifacts: run.artifacts.filter(({ id }) => !shown.has(id)),
+  };
 };
 
 export const textOf = ({ contentParts }: Message): string =>

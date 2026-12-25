@@ -121,6 +121,7 @@ const Workspace = ({
   const service = useMemo(
     (): RunService => ({
       statement: client.statement,
+      space: client.space,
       creditsOf: client.creditsOf,
       restore: client.restore,
       runBehind: (error) => (error instanceof QuestionNotStoredError ? error.runId : null),

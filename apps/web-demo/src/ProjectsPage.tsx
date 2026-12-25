@@ -1,7 +1,7 @@
 import type { LocalState, Note, Project, Uuid } from '@ai-hub/contracts';
 import { MAX_NOTE_CHARS } from '@ai-hub/contracts';
 import { formatTimestamp } from '@ai-hub/i18n';
-import { ArrowLeft, Folder, SquarePen, Trash2 } from 'lucide-react';
+import { FileText, ArrowLeft, Folder, SquarePen, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
 import { memoryConsentOf } from './memory.ts';
 import { ConsentDialog, MemoryConsent } from './MemoryConsent.tsx';
@@ -230,6 +230,15 @@ export const ProjectsPage = ({
           <SquarePen size={16} aria-hidden="true" />
           {t('project.newTask')}
         </a>
+        {canStoreFiles && (
+          <a
+            className="button button-secondary"
+            href={routeHref({ view: 'documents', conversation: 'new', project: project.id })}
+          >
+            <FileText size={16} aria-hidden="true" />
+            {t('nav.create')}
+          </a>
+        )}
         <button
           type="button"
           className="button button-secondary"

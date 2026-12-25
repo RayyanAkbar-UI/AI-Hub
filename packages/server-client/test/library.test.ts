@@ -3,9 +3,10 @@ import {
   MAX_UPLOAD_BYTES,
   type Library,
   type LocalState,
+  type TaskRequest,
   type Uuid,
 } from '@ai-hub/contracts';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createTestServer, type TestServer } from '../../../apps/api/test/support.ts';
 import { canRunPostgres } from '../../storage/test/cluster.ts';
@@ -87,6 +88,11 @@ describe('requests for the library', () => {
 });
 
 const VERSION = 'server-project-memory-1';
+const CREATE: Partial<TaskRequest> = {
+  taskType: 'create',
+  outputFormat: 'docx',
+  toolPolicy: { allowedCapabilities: ['tools'], requireApproval: true },
+};
 const bytesOf = (text: string): Uint8Array<ArrayBuffer> => new TextEncoder().encode(text);
 
 describe.skipIf(!canRunPostgres)('projects, notes and files on the server', () => {
@@ -204,6 +210,54 @@ describe.skipIf(!canRunPostgres)('projects, notes and files on the server', () =
     await expect(client.files.download(randomUUID())).rejects.toMatchObject({
       data: { code: 'INVALID_INPUT' },
     });
+  });
+
+  it('are complete before the answer that names a created file is stored', async () => {
+    const { profile, client } = await enter();
+    const other = (await profile.openTab()).client();
+    const unnamed: Uuid[] = [];
+    client.subscribeState({
+      onState: ({ messages, artifacts }) => {
+        for (const { contentParts } of messages) {
+          for (const part of contentParts) {
+            if (part.type !== 'artifact_ref') continue;
+            if (artifacts.every(({ id }) => id !== part.artifactId)) unnamed.push(part.artifactId);
+          }
+        }
+      },
+      onError: () => undefined,
+    });
+    // The first answer with the new file is lost.
+    const { id: runId } = await begin(client, task('Laporan', CREATE));
+    profile.fail(/^GET \/library$/, 'unanswered', 1);
+    const events = await collect(client, runId);
+    expect(events.at(-1)?.kind).toBe('run.completed');
+
+    const { artifacts, messages, epoch } = await client.loadState();
+    expect(artifacts).toHaveLength(1);
+    const id = artifacts[0]?.id ?? '';
+    expect(messages.at(-1)?.contentParts).toContainEqual({ type: 'artifact_ref', artifactId: id });
+    expect(unnamed).toEqual([]);
+    await expect.poll(async () => (await other.loadState()).artifacts).toEqual(artifacts);
+
+    // The previews count as well.
+    const { storedBytes, maxStoredBytes } = await onServer(profile);
+    expect(storedBytes).toBeGreaterThan(artifacts[0]?.sizeBytes ?? Infinity);
+    expect(client.space.get()).toEqual({ usedBytes: storedBytes, limitBytes: maxStoredBytes });
+
+    const { bytes, artifact } = await client.files.downloadArtifact(id);
+    expect(artifact).toEqual(artifacts[0]);
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe(artifact.sha256);
+    profile.fail(/^GET \/artifacts\/.*\/preview$/, 'lost', 1);
+    const preview = await client.files.previewArtifact(id);
+    expect(preview.sections.length).toBeGreaterThan(0);
+
+    await client.files.deleteArtifact({ id, epoch });
+    expect((await client.loadState()).artifacts).toEqual([]);
+    expect(client.space.get()?.usedBytes).toBe(0);
+    const gone = { data: { code: 'INVALID_INPUT' } };
+    await expect(client.files.previewArtifact(id)).rejects.toMatchObject(gone);
+    await expect(client.files.downloadArtifact(id)).rejects.toMatchObject(gone);
   });
 
   it('give no file to a page whose session ended while it was on its way', async () => {

@@ -10,6 +10,12 @@ export interface RunCredits {
   readonly held: number;
 }
 
+/** What uploads, created files and their previews use on the service together. */
+export interface StoredSpace {
+  readonly usedBytes: number;
+  readonly limitBytes: number;
+}
+
 /** A value outside React, with the shape that `useSyncExternalStore` needs. */
 export interface Readable<T> {
   readonly get: () => T;
@@ -19,6 +25,8 @@ export interface Readable<T> {
 /** What a service can do whose runs go on without this page. The demo has none of it. */
 export interface RunService {
   readonly statement: Readable<CreditStatement | null>;
+  /** Null until the service has told it. */
+  readonly space: Readable<StoredSpace | null>;
   /** Null if the final credits cannot be read now. */
   readonly creditsOf: (runId: Uuid) => Promise<RunCredits | null>;
   /** The run that has begun although its start failed in this browser. */

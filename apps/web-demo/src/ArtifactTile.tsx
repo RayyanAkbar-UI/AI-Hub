@@ -1,6 +1,7 @@
 import type { Artifact, Uuid } from '@ai-hub/contracts';
 import { Download, Eye, EyeOff } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { CreatedReference } from './CreatedFile.tsx';
 import { toDataUrl, useFiles } from './files.ts';
 import { usePreferences } from './preferences.tsx';
 
@@ -111,14 +112,19 @@ export const ArtifactTile = ({ artifact }: { readonly artifact: Artifact }) => {
   );
 };
 
-/** A reference that is stored in a message. */
-export const ArtifactReference = ({ id }: { readonly id: string }) => {
+/** A reference that is stored in a message, or the file that a running task has just delivered. */
+export const ArtifactReference = ({
+  id,
+  arrived,
+}: {
+  readonly id: Uuid;
+  readonly arrived?: Artifact;
+}) => {
   const { t } = usePreferences();
-  const { samples } = useFiles();
-  const artifact = samples.find((sample) => sample.id === id);
-  return artifact ? (
-    <ArtifactTile artifact={artifact} />
-  ) : (
-    <p className="helper">{t('artifact.missing')}</p>
-  );
+  const { samples, created } = useFiles();
+  const sample = samples.find((one) => one.id === id);
+  if (sample) return <ArtifactTile artifact={sample} />;
+  if (!created) return <p className="helper">{t('artifact.missing')}</p>;
+  // Until the samples are here, nobody knows whether it is one of them.
+  return samples.length === 0 ? null : <CreatedReference id={id} arrived={arrived} />;
 };

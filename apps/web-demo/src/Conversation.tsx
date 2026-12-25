@@ -9,7 +9,7 @@ import type {
 import { formatTimestamp } from '@ai-hub/i18n';
 import { CircleAlert, CircleCheck, LoaderCircle, RotateCcw } from 'lucide-react';
 import type { ReactNode, Ref } from 'react';
-import { ArtifactReference, ArtifactTile } from './ArtifactTile.tsx';
+import { ArtifactReference } from './ArtifactTile.tsx';
 import type { Branch } from './branches.ts';
 import { stageText } from './demo-text.ts';
 import { useFiles } from './files.ts';
@@ -334,7 +334,7 @@ export const Conversation = ({
       )}
       <Progress run={run} />
       {run.artifacts.map((artifact) => (
-        <ArtifactTile key={artifact.id} artifact={artifact} />
+        <ArtifactReference key={artifact.id} id={artifact.id} arrived={artifact} />
       ))}
       <Sources citations={run.citations} />
       {run.usedContext && <UsedContext items={run.usedContext} state={state} />}

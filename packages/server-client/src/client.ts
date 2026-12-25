@@ -13,6 +13,7 @@ import {
   type AiHubClient,
   type Artifact,
   type CreditStatement,
+  ArtifactPreviewSchema,
   type FileStore,
   type Job,
   type Library,
@@ -98,12 +99,20 @@ export interface ProjectDeletionNote {
   readonly status: 'waiting' | 'refused';
 }
 
+/** Uploads, created files and their previews together, as the server counts them. */
+export interface StoredSpace {
+  readonly usedBytes: number;
+  readonly limitBytes: number;
+}
+
 export interface ServerClient extends AiHubClient {
   readonly account: Account;
   readonly files: FileStore;
   readonly deletions: Observable<readonly ProjectDeletionNote[]>;
   /** Asks the server for projects, notes and files, until it answers. */
   readonly refreshLibrary: () => Promise<void>;
+  /** Null until the first library. */
+  readonly space: Observable<StoredSpace | null>;
   /** The newest answer of the server. Null until the first one. */
   readonly statement: Observable<CreditStatement | null>;
   readonly refreshCredits: () => Promise<void>;
@@ -184,7 +193,7 @@ const usesLibrary = ({ memoryScope, attachmentIds, projectId }: TaskRequest): bo
   projectId !== undefined || memoryScope !== 'none' || attachmentIds.length > 0;
 
 /** The same task, whatever its request ID and the limit that the person has accepted. */
-const contentOf = (request: TaskRequest): string =>
+const taskOf = (request: TaskRequest): string =>
   idempotencyPayload({ ...request, clientRequestId: '', maxCharge: { ...request.maxCharge } })
     // The limit is the last cost on the screen, which can differ between two tries.
     .replace(/"maxCharge":\{[^}]*\}/, '');
@@ -298,12 +307,17 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
   };
 
   const listeners = new Set<StateListener>();
+  const space = createObservable<StoredSpace | null>(null);
   const library = createLibrary({
     // The answer names no owner, so somebody else may not have signed in meanwhile.
     fetch: () =>
       options.withAccount(() => ask(() => http.send('GET', '/library', { schema: LibrarySchema }))),
     publish: async () => {
       if (isClosed()) return;
+      const current = library.get();
+      if (current) {
+        space.set({ usedBytes: current.storedBytes, limitBytes: current.maxStoredBytes });
+      }
       local.refresh();
       await enqueue(async () => undefined);
     },
@@ -553,6 +567,15 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
   /** Stores the answers and forgets the open run, in one write, before anybody sees the end. */
   const complete = async (run: Run, last: RunEvent): Promise<void> => {
     const { request } = run.open;
+    if (run.events.some(({ kind }) => kind === 'artifact.ready')) {
+      // A stored answer names its file only by its ID, and a file that is not in the library counts
+      // as deleted. So the library comes first, here and in the other tabs.
+      options.tellTabs();
+      await library.refresh();
+    } else if (last.kind === 'run.failed' && last.payload.error.code === 'QUOTA_EXCEEDED') {
+      // Another browser may have filled the space.
+      void library.refresh();
+    }
     const record = recordRun(
       request,
       [...run.events, last],
@@ -759,7 +782,7 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     // the person has only pressed the button again.
     for (const open of latest?.runs.filter(({ runId }) => runId === null) ?? []) {
       const run = await recover(open, epoch, START_ATTEMPTS);
-      if (run && contentOf(open.request) === contentOf(request)) {
+      if (run && taskOf(open.request) === taskOf(request)) {
         return toJob(await repeat(() => getJob(run.open.runId), START_ATTEMPTS), run);
       }
     }
@@ -856,25 +879,22 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
   void library.refresh();
 
   /**
-   * The file as the library describes it. Other bytes count as a lost answer. As with the library,
-   * nobody else can sign in before the last byte is here, and a closed workspace gets nothing.
+   * What the server holds of a file in the library. As with the library, nobody else can sign in
+   * before the last byte is here, and a closed workspace gets nothing.
    */
-  const download = async <T extends StoredFile | Artifact>(
-    kind: 'files' | 'artifacts',
+  const contentOf = async <T extends StoredFile | Artifact, C>(
     find: (current: Library) => T | undefined,
-  ): Promise<readonly [T, Uint8Array<ArrayBuffer>]> => {
+    load: (file: T) => Promise<C>,
+  ): Promise<readonly [T, C]> => {
     await library.ready;
     const current = library.get();
     const file = current && find(current);
     if (!file) throw fail('INVALID_INPUT', 'Unknown file');
-    const load = async (): Promise<Uint8Array<ArrayBuffer>> => {
-      const bytes = await http.bytes(`/${kind}/${file.id}/download`, closing.signal);
-      if ((await sha256(bytes)) !== file.sha256) throw new NoAnswerError('These are other bytes');
-      return bytes;
-    };
     try {
-      const bytes = await told(repeat(() => options.withAccount(load), START_ATTEMPTS));
-      if (!isClosed()) return [file, bytes];
+      const content = await told(
+        repeat(() => options.withAccount(() => load(file)), START_ATTEMPTS),
+      );
+      if (!isClosed()) return [file, content];
     } catch (error) {
       // Deleted in another browser.
       if (hasCode(error, 'INVALID_INPUT')) void library.refresh();
@@ -882,6 +902,15 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     }
     throw fail('NOT_SIGNED_IN', 'The session has ended');
   };
+
+  /** Other bytes than the library describes count as a lost answer. */
+  const bytesOf =
+    (kind: 'files' | 'artifacts') =>
+    async ({ id, sha256: expected }: StoredFile | Artifact): Promise<Uint8Array<ArrayBuffer>> => {
+      const bytes = await http.bytes(`/${kind}/${id}/download`, closing.signal);
+      if ((await sha256(bytes)) !== expected) throw new NoAnswerError('These are other bytes');
+      return bytes;
+    };
 
   const files: FileStore = {
     upload: async ({ id, projectId, name, bytes, memoryRevision, epoch }) => {
@@ -900,8 +929,9 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
       await changeLibrary(epoch, 'DELETE', `/files/${id}`);
     },
     download: async (id) => {
-      const [file, bytes] = await download('files', (all) =>
-        all.files.find((one) => one.id === id),
+      const [file, bytes] = await contentOf(
+        (all) => all.files.find((one) => one.id === id),
+        bytesOf('files'),
       );
       return { file, bytes };
     },
@@ -909,10 +939,18 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
       await changeLibrary(epoch, 'DELETE', `/artifacts/${id}`);
     },
     downloadArtifact: async (id) => {
-      const [artifact, bytes] = await download('artifacts', (all) =>
-        all.artifacts.find((one) => one.id === id),
+      const [artifact, bytes] = await contentOf(
+        (all) => all.artifacts.find((one) => one.id === id),
+        bytesOf('artifacts'),
       );
       return { artifact, bytes };
+    },
+    previewArtifact: async (id) => {
+      const [, preview] = await contentOf(
+        (all) => all.artifacts.find((one) => one.id === id),
+        () => http.send('GET', `/artifacts/${id}/preview`, { schema: ArtifactPreviewSchema }),
+      );
+      return preview;
     },
   };
 
@@ -922,6 +960,7 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     files,
     deletions,
     refreshLibrary: library.refresh,
+    space,
     statement,
     refreshCredits,
 

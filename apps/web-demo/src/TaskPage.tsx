@@ -12,6 +12,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArtifactTile } from './ArtifactTile.tsx';
 import { branchOf } from './branches.ts';
 import { Composer, EstimateLine, type Choices } from './Composer.tsx';
+import { CreatedFiles, CreationRules } from './CreatedFile.tsx';
 import { Conversation } from './Conversation.tsx';
 import { isMedia, listedFiles, useFiles } from './files.ts';
 import { Introduction } from './Introduction.tsx';
@@ -385,6 +386,8 @@ export const TaskPage = ({
         </div>
       )}
 
+      {view === 'documents' && <CreationRules space={workspace.space} />}
+
       {draft && (
         <Composer
           draft={draft}
@@ -432,6 +435,7 @@ export const TaskPage = ({
         </section>
       )}
 
+      {view === 'documents' && <CreatedFiles space={workspace.space} />}
       {(view === 'documents' || view === 'studio') && files.length > 0 && (
         <section className="panel" aria-labelledby="files-title">
           <h2 id="files-title">{t('artifact.title')}</h2>
