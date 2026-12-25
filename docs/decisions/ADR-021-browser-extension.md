@@ -1,7 +1,7 @@
 # ADR-021 — How the browser extension gets access, hands text over, and what a hostile page can do
 
 Date: 2026-12-25
-Status: proposed. Rayyan decides with the merge of P4-02.
+Status: accepted. Rayyan, 2026-12-25, with the merge of P4-02 (PR 42).
 Owner: EXT (P4-02), reviewed by QA
 
 ## Problem

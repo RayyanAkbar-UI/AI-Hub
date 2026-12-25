@@ -1,6 +1,6 @@
 import {
   type AiHubError,
-  type CouncilStage,
+  type AnswerStage,
   type ErrorCode,
   type RunEvent,
   type TaskRequest,
@@ -14,7 +14,7 @@ import {
   type Script,
 } from '@ai-hub/fixtures';
 import { chunkText, DEFAULT_SEED } from './chunks.ts';
-import { MOCK_ANSWER_PRICE } from './prices.ts';
+import { mockPriceOf } from './prices.ts';
 import { createEvents, createFail, type ModelCall, type ModelProvider } from './provider.ts';
 
 /** What one simulated model does when it is called. Everything but `normal` is a test case. */
@@ -41,7 +41,7 @@ export interface MockProviderOptions {
   /** Decides where the text is cut. The same seed gives the same events. */
   readonly seed?: number | undefined;
   readonly scenario?:
-    ((request: TaskRequest, stage: CouncilStage | null) => MockScenario) | undefined;
+    ((request: TaskRequest, stage: AnswerStage | null) => MockScenario) | undefined;
 }
 
 export type MockProvider = ModelProvider;
@@ -96,6 +96,12 @@ export const createMockProvider = (options: MockProviderOptions): MockProvider =
       return;
     }
 
+    const price = mockPriceOf(request.modelId);
+    if (!price) {
+      yield failed(fail('CAPABILITY_UNAVAILABLE', 'There is no such simulated model'));
+      return;
+    }
+
     const script = findScript({
       ...call,
       taskType: request.taskType,
@@ -144,8 +150,8 @@ export const createMockProvider = (options: MockProviderOptions): MockProvider =
         reasoningTokens: null,
         cachedInputTokens: null,
         toolCharge: null,
-        totalCharge: MOCK_ANSWER_PRICE.charge,
-        priceVersion: MOCK_ANSWER_PRICE.priceVersion,
+        totalCharge: price.charge,
+        priceVersion: price.priceVersion,
         status: 'confirmed',
       },
     });

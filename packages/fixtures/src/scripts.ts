@@ -1,7 +1,8 @@
-import type { CouncilStage, Locale, TaskType } from '@ai-hub/contracts';
+import type { AnswerStage, Locale, TaskType } from '@ai-hub/contracts';
 import { DEMO_RESULTS } from './results.ts';
 import {
   SCRIPT_LABEL,
+  variantFor,
   type ApprovalOutcome,
   type Localized,
   type Script,
@@ -61,7 +62,7 @@ const CREATED: Localized<string> = {
   en: 'The file of this task holds a sample report with invented names and numbers.',
 };
 
-const compared: readonly [a: Localized<string>, b: Localized<string>] = [
+const compared: readonly [Localized<string>, ...Localized<string>[]] = [
   {
     id: 'Contoh jawaban pertama: singkat dan langsung ke inti. Cocok jika Anda sudah mengenal topiknya.',
     en: 'First sample answer: short and to the point. It suits you if you already know the topic.',
@@ -70,9 +71,17 @@ const compared: readonly [a: Localized<string>, b: Localized<string>] = [
     id: 'Contoh jawaban kedua: lebih panjang, dengan alasan di balik setiap langkah. Cocok jika topiknya masih baru bagi Anda.',
     en: 'Second sample answer: longer, with the reason behind each step. It suits you if the topic is new to you.',
   },
+  {
+    id: 'Contoh jawaban ketiga: hanya satu kalimat ringkas. Cocok jika Anda hanya perlu arah awal.',
+    en: 'Third sample answer: just one short sentence. It suits you if you only need a first direction.',
+  },
+  {
+    id: 'Contoh jawaban keempat: paling lengkap, dengan pilihan lain dan risikonya. Cocok jika keputusannya penting.',
+    en: 'Fourth sample answer: the most complete, with other options and their risks. It suits you if the decision matters.',
+  },
 ];
 
-const stages: Readonly<Record<CouncilStage, Localized<string>>> = {
+const stages: Readonly<Record<AnswerStage, Localized<string>>> = {
   draft: {
     id: 'Draf: tahap ini menulis jawaban pertama secara utuh.',
     en: 'Draft: this stage writes a complete first answer.',
@@ -84,6 +93,10 @@ const stages: Readonly<Record<CouncilStage, Localized<string>>> = {
   synthesis: {
     id: 'Sintesis: tahap ini menggabungkan draf dan kritik menjadi satu jawaban akhir.',
     en: 'Synthesis: this stage combines the draft and the critique into one final answer.',
+  },
+  review: {
+    id: 'Pemeriksaan ini hanya simulasi. Model simulasi menerima jawaban pertama, tetapi tidak membaca atau memeriksanya. Jadi, jangan anggap jawaban itu sudah benar.\n\nPemeriksaan sungguhan akan mencari kesalahan, hal yang belum dibahas, dan pernyataan tanpa dasar. Model yang memeriksa juga bisa salah.',
+    en: 'This review is only simulated. The simulated model was given the first answer, but did not read or check it. So do not take that answer as correct.\n\nA real review would look for mistakes, for what was left out and for statements without a basis. A model that reviews can be wrong as well.',
   },
 };
 
@@ -99,7 +112,7 @@ const NOT_APPROVED: Localized<string> = {
 
 const generalText = (query: ScriptQuery): string => {
   const { taskType, locale, modelId, stage, outcome, critiqueFailed } = query;
-  if (taskType === 'compare') return compared[modelId === 'mock-model-b' ? 1 : 0][locale];
+  if (taskType === 'compare') return variantFor(compared, modelId)[locale];
   if (stage) {
     return (stage === 'synthesis' && critiqueFailed ? CRITIQUE_FAILED : stages[stage])[locale];
   }
@@ -111,6 +124,8 @@ const generalText = (query: ScriptQuery): string => {
 export const findScript = (query: ScriptQuery): Script => {
   const { locale, taskType, sample } = query;
   const label = SCRIPT_LABEL[locale];
+  // Prepared tasks have no review of their own, and this text is true for every answer.
+  if (query.stage === 'review') return [label + stages.review[locale]];
   if (sample && sample !== 'insufficient_credits' && DEMO_RESULTS[sample].taskType === taskType) {
     const [first, ...rest] = DEMO_RESULTS[sample].find(query);
     return [label + (typeof first === 'string' ? first : ''), ...rest];

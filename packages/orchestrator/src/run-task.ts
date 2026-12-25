@@ -14,7 +14,7 @@ import {
   type Uuid,
 } from '@ai-hub/contracts';
 import type { ApprovalOutcome } from '@ai-hub/fixtures';
-import type { GivenText, ModelCall, ModelSelection } from '@ai-hub/providers';
+import type { EarlierAnswer, GivenText, ModelCall, ModelSelection } from '@ai-hub/providers';
 import { isSameCharge } from './charge.ts';
 import {
   planTask,
@@ -49,7 +49,7 @@ export interface RunTaskOptions {
   readonly locale: Locale;
   /** Any adapter, or the selection of `selectModels`. */
   readonly provider: ModelSelection['provider'];
-  /** Without it, every answer has the price of the mock. */
+  /** Without it, every answer has the price of its simulated model. */
   readonly priceOf?: PriceOf;
   /** The sample file of a task that produces one. */
   readonly file: Artifact | null;
@@ -92,7 +92,9 @@ interface Answer extends PlannedAnswer {
   readonly id: Uuid;
 }
 
-type Settled = { readonly charge: Charge } | { readonly error: AiHubError };
+type Settled = { readonly charge: Charge; readonly text: string } | { readonly error: AiHubError };
+
+const asData = ({ stage }: Answer, text: string): EarlierAnswer => ({ role: 'data', stage, text });
 
 /**
  * Yields what happens between the start and the end of a run. The caller adds both, because
@@ -202,9 +204,15 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
   /** One model call. Returns nothing if the run was aborted. */
   async function* callModel(
     answer: Answer,
-    context: Pick<ModelCall, 'outcome' | 'critiqueFailed'>,
+    context: Pick<ModelCall, 'outcome' | 'critiqueFailed' | 'earlier'>,
   ): AsyncGenerator<EventBody, Settled | undefined> {
-    const { additionalModelIds: _others, ...shared } = request;
+    // The other models are not its business, and neither is why the person chose this one.
+    const {
+      additionalModelIds: _others,
+      reviewModelId: _reviewer,
+      routePreference: _preference,
+      ...shared
+    } = request;
     const stopCall = new AbortController();
     let events: AsyncIterator<RunEvent> | undefined;
     try {
@@ -218,6 +226,7 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
       let runId: Uuid | undefined;
       let messageId: Uuid | undefined;
       let charge: Charge | undefined;
+      let text = '';
       for (let seq = 1; ; seq += 1) {
         const event = await nextEvent(events, seq);
         if (signal.aborted) return undefined;
@@ -235,6 +244,7 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
         } else if (kind === 'text.delta') {
           messageId ??= payload.messageId;
           if (payload.messageId !== messageId) throw invalid('text for another answer');
+          text += payload.text;
           yield { kind, payload: { ...payload, messageId: answer.id } };
         } else if (kind === 'citation.added') {
           if (request.taskType !== 'research' || payload.citation.sourceMode !== request.mode) {
@@ -249,7 +259,7 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
           if (messageId === undefined) throw invalid('an answer without text');
           if (payload.messageId !== messageId) throw invalid('the end of another answer');
           if (!charge) throw fail('UNKNOWN_USAGE', 'The model did not report its usage');
-          return { charge };
+          return { charge, text };
         } else throw invalid('an event it may not send');
       }
     } catch (error) {
@@ -269,7 +279,7 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
   /** One answer among several. Its failure is an event, so the others go on. */
   async function* callOneOfSeveral(
     answer: Answer,
-    context: { readonly critiqueFailed?: boolean } = {},
+    context: Pick<ModelCall, 'critiqueFailed' | 'earlier'> = {},
   ): AsyncGenerator<EventBody, Settled | undefined> {
     const { id: messageId, modelId, stage } = answer;
     yield { kind: 'answer.started', payload: { messageId, modelId, stage } };
@@ -316,9 +326,24 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
     const drafted = yield* callOneOfSeveral(draft);
     if (!drafted) return;
     if ('error' in drafted) throw drafted.error;
-    const criticized = yield* callOneOfSeveral(critique);
+    const first = asData(draft, drafted.text);
+    const criticized = yield* callOneOfSeveral(critique, { earlier: [first] });
     if (!criticized) return;
-    yield* callOneOfSeveral(synthesis, { critiqueFailed: 'error' in criticized });
+    yield* callOneOfSeveral(
+      synthesis,
+      'error' in criticized
+        ? { critiqueFailed: true, earlier: [first] }
+        : { critiqueFailed: false, earlier: [first, asData(critique, criticized.text)] },
+    );
+  }
+
+  /** The review can be missing. Whatever it says, the first answer stays as it is. */
+  async function* reviewed([answer, review]: readonly Answer[]): AsyncGenerator<EventBody> {
+    if (!answer || !review) throw new RangeError('A review needs an answer');
+    const answered = yield* callOneOfSeveral(answer);
+    if (!answered) return;
+    if ('error' in answered) throw answered.error;
+    yield* callOneOfSeveral(review, { earlier: [asData(answer, answered.text)] });
   }
 
   /** Returns the decision, if one was needed. */
@@ -376,6 +401,10 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
   }
   if (request.taskType === 'council') {
     yield* council(answers);
+    return;
+  }
+  if (request.reviewModelId !== undefined) {
+    yield* reviewed(answers);
     return;
   }
   const outcome = plan.flow ? yield* useTool(plan.flow) : undefined;

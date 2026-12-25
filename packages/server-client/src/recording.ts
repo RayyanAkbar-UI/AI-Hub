@@ -1,7 +1,19 @@
-import type { ContentPart, Locale, RunEvent, TaskRequest, Uuid } from '@ai-hub/contracts';
+import {
+  simulatedCredits,
+  type ContentPart,
+  type Locale,
+  type RunEvent,
+  type TaskRequest,
+  type Uuid,
+} from '@ai-hub/contracts';
 import { toolSummary } from '@ai-hub/fixtures';
 import { createTranslator } from '@ai-hub/i18n';
 import { createTaskRecord, planTask, type TaskRecord } from '@ai-hub/orchestrator';
+
+const ANY_PRICE = {
+  priceVersion: 'none',
+  charge: { kind: 'simulated', simulatedCredits: simulatedCredits(0) },
+} as const;
 
 /** An action that the person approved, but that never happened because the run ended first. */
 const missedAction = (events: readonly RunEvent[], locale: Locale): ContentPart | undefined => {
@@ -33,7 +45,8 @@ export const recordRun = (
   locale: Locale,
   newId: () => Uuid,
 ): Pick<TaskRecord, 'answers' | 'citations'> => {
-  const plan = planTask(request);
+  // Only for the answers. The price does not matter here, and this page may not know every model.
+  const plan = planTask(request, () => ANY_PRICE);
   const known = new Set<Uuid>();
   const answerIds = plan.answers.map(({ modelId, stage }) => {
     const id = events.flatMap(({ kind, payload }) => {

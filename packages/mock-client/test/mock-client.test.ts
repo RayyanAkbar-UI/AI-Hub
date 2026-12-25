@@ -149,7 +149,7 @@ describe('a normal run', () => {
 
   it('uses synthetic model names only', async () => {
     const names = (await setup().client.listModels()).map(({ displayName }) => displayName);
-    expect(names).toEqual(['Mock Model A', 'Mock Model B']);
+    expect(names).toEqual(['Mock Model A', 'Mock Model B', 'Mock Model C', 'Mock Model D']);
   });
 
   it('answers in the language of the task, not of the interface', async () => {
@@ -282,8 +282,6 @@ describe('refusals', () => {
   });
 
   it.each([
-    { reviewModelId: 'mock-model-b' },
-    { routePreference: 'economy' },
     { instructionId: '00000000-0000-4000-8000-000000000077' },
     { isTemporary: true },
   ] as const)('refuses %o, which is not built yet, instead of ignoring it', async (changes) => {
