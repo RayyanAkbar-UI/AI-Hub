@@ -1,6 +1,6 @@
 import type { CreditStatement, Job, Uuid } from '@ai-hub/contracts';
 import type { LucideIcon } from 'lucide-react';
-import type { ReactNode } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import type { ExtraView } from './route.ts';
 
 /** What the ledger of the service says about one run. */
@@ -51,6 +51,15 @@ export interface ExtraPage {
   readonly content: ReactNode;
 }
 
+/** What a panel for text from outside may do with the question. It can't start anything. */
+export interface SelectionProps {
+  /** The unsent text on the screen. */
+  readonly question: string;
+  /** Puts this text in its place. */
+  readonly onUse: (question: string) => void;
+  readonly onDismiss: () => void;
+}
+
 /** The parts of the interface that only the page for the local server has. See ADR-014. */
 export interface Extension {
   readonly service: RunService;
@@ -61,4 +70,6 @@ export interface Extension {
   readonly estimateKey: string;
   /** The person has just signed in, and what had the focus is gone. */
   readonly takesFocus: boolean;
+  /** Takes text from the browser extension. */
+  readonly selection?: ComponentType<SelectionProps>;
 }

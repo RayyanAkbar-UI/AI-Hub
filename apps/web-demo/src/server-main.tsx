@@ -31,6 +31,7 @@ import { AccountPage } from './AccountPage.tsx';
 import { CreditsPage } from './CreditsPage.tsx';
 import { Gate, GateFrame } from './Gate.tsx';
 import './server.css';
+import { closeWhileSignedOut, SelectionPanel } from './selection.tsx';
 import { createGateStores, SETTINGS } from './server-stores.ts';
 import { SERVER_TEXTS } from './server-texts.ts';
 
@@ -166,6 +167,7 @@ const Workspace = ({
       banner: <Banner isLost={isLost} isPaused={isPaused} deletions={deletions} />,
       estimateKey: JSON.stringify([isLost, available]),
       takesFocus,
+      selection: SelectionPanel,
     }),
     [service, pages, isLost, isPaused, deletions, available, takesFocus],
   );
@@ -294,6 +296,7 @@ try {
   // The policy of the page allows only the server that delivered it. This is a second layer.
   installBrowserNetworkGuard(globalThis);
   const session = createSession();
+  closeWhileSignedOut(session.view);
   session.start();
   createRoot(container).render(
     <StrictMode>
