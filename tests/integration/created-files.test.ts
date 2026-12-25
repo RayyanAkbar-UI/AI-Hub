@@ -633,19 +633,25 @@ describe.skipIf(!canRunPostgres)('created files, projects and memory', { timeout
         looks += 1;
       }
     })();
-    const uploads = Promise.all([
-      ...Array.from({ length: 12 }, () => upload(person, big, Buffer.alloc(150_000, 'b'))),
-      ...Array.from({ length: 12 }, () => upload(person, small, 'kopi')),
-    ]);
-    const tasks = Promise.all(
-      Array.from({ length: 24 }, (_, index) =>
-        start(person, createTask('Laporan', { outputFormat: FORMATS[index % 4] ?? 'pdf' })),
-      ),
-    );
-    const [answers] = await Promise.all([uploads, tasks]);
-    await finish(owner);
-    done.abort();
-    await watching;
+    const fillTheSpace = async () => {
+      const uploads = Promise.all([
+        ...Array.from({ length: 12 }, () => upload(person, big, Buffer.alloc(150_000, 'b'))),
+        ...Array.from({ length: 12 }, () => upload(person, small, 'kopi')),
+      ]);
+      const tasks = Promise.all(
+        Array.from({ length: 24 }, (_, index) =>
+          start(person, createTask('Laporan', { outputFormat: FORMATS[index % 4] ?? 'pdf' })),
+        ),
+      );
+      const [answers] = await Promise.all([uploads, tasks]);
+      await finish(owner);
+      return answers;
+    };
+    // Also after a failure, so that nothing asks the database while the test cleans up.
+    const answers = await fillTheSpace().finally(async () => {
+      done.abort();
+      await watching;
+    });
 
     expect(looks).toBeGreaterThan(5);
     expect(most).toBeLessThanOrEqual(MAX_STORED_BYTES);

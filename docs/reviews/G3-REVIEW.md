@@ -43,13 +43,13 @@ From the baseline to `8a6d9ca`, 168 files changed. The pull requests describe th
 | --- | --- | --- |
 | G3-1 Everything at one commit | Commands below | PASS |
 | G3-2 R06: four formats, preview, download, deletion | By hand on the page, both languages. The eight files were read strictly, their sums calculated again, and every page looked at with LibreOffice 24.2 and a PDF reader. Every line of each preview is in its file. | PASS. Microsoft Office: NOT RUN |
-| G3-3 Hostile content | HTML, formulas, links and control characters go from the plan to the download and stay text. No macro, script, outside link or attached file. New in `tests/integration/created-files.test.ts`. | PASS |
+| G3-3 Hostile content | HTML, formulas, links and control characters go from the plan to the download and stay text. No macro, script, outside link or attached file. New in `tests/integration/created-files.test.ts`, which reads the outer document. The workbooks inside the charts of a presentation are covered by `workers/artifacts/test/render.test.ts`. | PASS |
 | G3-4 R07: only what was chosen, with consent | Marked notes and files in and outside the project. The simulated model received only the chosen ones, and the answer names exactly those. Nine wrong requests are refused, also with an estimate from a harmless one. New in the same file. | PASS |
-| G3-5 Withdrawal and deletion at every moment | 160 tasks. After each step of a task, a person stops it, withdraws consent, or deletes the note, file or project. Nothing arrives afterwards, no credits stay held, and no note or file stays. New in the same file. | PASS |
+| G3-5 Withdrawal and deletion at every moment | 160 tasks. A person stops the task, withdraws consent, or deletes the note, file or project at many different moments, chosen by the number of events so far or after the end. Nothing arrives afterwards, no credits stay held, and no note or file stays. This is a load test, not a proof for every action at every possible moment. New in the same file. | PASS |
 | G3-6 Two people | Every new route called by the second person, with the check of the server and without it, so that only row security is left. Without row security the test fails, as it should. | PASS |
-| G3-7 Credits | No file costs nothing, a stored file costs once. Page, ledger and stored bytes agree after each step, also when the server is killed at ten moments. New in the same file. | PASS |
+| G3-7 Credits | No file costs nothing, a file that was delivered costs once. Page, ledger and stored bytes agree after each step, also when the server is killed at ten moments, which is a sample and not every moment. One case is different on purpose: if the server crashes after the file was stored and before the task ended, the file stays, nothing is charged, and the credits stay held. A test of its own checks this. New in the same file. | PASS |
 | G3-8 Limits under load | Uploads and tasks at once never pass 50 files or 20 MiB, previews included, and exactly as many are stored as fit. New in the same file. | PASS |
-| G3-9 R08: isolated code | More than 40 attempts to reach files, network, processes, the environment or more time and memory. Each was refused or ended one run only. **This proves isolation in tests. It is not a feature that a person can use.** | PASS on Linux, as a proof only |
+| G3-9 R08: isolated code | More than 40 attempts to reach files, network, processes, the environment or more time and memory. Each was refused or ended one run only. Only prepared programs were run. **This proves isolation in tests. It is not a feature that a person can use.** | PASS on Linux, as a proof only |
 | G3-10 Export and account deletion | The export holds every byte of every file. After the deletion, no table holds a file, note, project or answer. New in the same file. | PASS |
 | G3-11 No outbound request, nothing in the log | System calls of the server while it creates all four formats: connections to 127.0.0.1 and one local socket only. The page talks to its own address only. Planted question, note, file, name, password and invite: none in the log. | PASS on Linux |
 | G3-12 Upgrade of a Phase 2 database | 127 rows in 17 tables from a real Phase 2 server. Every old row is unchanged, credits are equal, a second run changes nothing, and the old server refuses the newer database. | PASS |
@@ -58,6 +58,11 @@ From the baseline to `8a6d9ca`, 168 files changed. The pull requests describe th
 | G3-15 Phase 1 and Phase 2 | All their tests pass. The Windows app passes on GitHub's Windows Server. | PASS |
 | G3-16 This packet | Follows `templates/PHASE-REVIEW.md` and the handoff list for the end of a phase | PASS |
 | Environments that were not available or not approved: Microsoft Office, Windows 11 with a Phase 3 build, server and sandbox on Windows, Firefox, Safari, phones, real screen reader, real Ollama, independent Indonesian proofread | None available or approved | NOT RUN |
+
+**Who saw which evidence?**
+
+- *Runs on GitHub:* lint, types, builds, licenses, secrets, audit, all unit, integration and browser tests, and the installed Windows app. Anyone can open them, and ChatGPT read their logs.
+- *Only by this check, not repeated by anyone else:* files opened and recalculated by hand (G3-2), the upgrade (G3-12), system calls and planted words (G3-11), the attempts on the sandbox beyond its own tests (G3-9), the layouts, zoom and keyboard walk beyond the browser tests (G3-14), planted faults, and the slowed computer. Output, screenshots, files and scripts are in the project's private folder, where Rayyan can open them.
 
 **Do the new tests notice faults?** Twelve faults were planted in the product code, one at a time, for example no check before a file is stored, or notes of all projects searched. The tests noticed eleven. The twelfth changes nothing, because the database deletes created files together with their tasks.
 
@@ -74,9 +79,9 @@ Clean clone, Linux, Node 26.15.1, pnpm 12.30.1, PostgreSQL 16.
 | `pnpm test` | 2,571 of 2,571 passed in 61 files | 2,583 of 2,583 passed in 62 files |
 | `pnpm audit --audit-level high` | exit 0 | exit 0 |
 | `pnpm test:e2e` | 306 of 306 passed | 307 of 307 passed |
-| GitHub, CI and Windows app | passed ([CI](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/51775032910), [Windows app](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/51775032892)) | in the pull request |
+| GitHub, CI and Windows app | passed ([CI](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/51775032910), [Windows app](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/51775032892)) | passed at `78fa8e4`: 2,583 unit tests, 307 browser tests, 1 Rust test, 15 steps with the installed app on Windows Server ([CI](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/51785061747), [Windows app](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/51785061647)) |
 
-The second run was made at `0570cc0`, this pull request on top of `c2cba0d`. After it, only this review and its two pictures changed.
+The second run was made at `0570cc0`, this pull request on top of `c2cba0d`. After it, only this review, its two pictures and the clean-up of one test in `created-files.test.ts` changed. That test file ran again here, 8 of 8 passed.
 
 **On a slowed computer**, everything on one processor core, at `8a6d9ca`: `pnpm test` passed completely in 5 minutes. `pnpm test:e2e` with two workers: 305 of 306 passed in 17 minutes. The other one is QA-G3-04, a fault of the test. After the correction, the tests with several tabs passed 18 of 18 times on one core.
 
@@ -121,7 +126,7 @@ No fault of medium or higher severity was found in the product.
 - **Decision records:** ADR-014 to ADR-018 are accepted. Five free packages came in with ADR-016.
 - **Contract:** 2.5.0 with P3-00, 2.6.0 with P3-03.
 - **Sample artifacts and private evidence:** the created files, complete output, screenshots and scripts are in the project's private folder.
-- **Independent review:** ChatGPT reviewed the Phase 3 pull requests. Its review of this packet is in the pull request.
+- **Independent review:** ChatGPT reviewed the Phase 3 pull requests. Its [first review of this packet](https://github.com/RayyanAkbar-UI/AI-Hub/pull/39#issuecomment-8066636996), at `78fa8e4`, is a conditional pass without a blocking fault. It asked for more exact words about G3-3, G3-5, G3-7 and the kinds of evidence, and for a safer end of one test. All of that is done here.
 - **Sources for the engine:** [Debian security tracker](https://security-tracker.debian.org/tracker/CVE-2025-69654), [NVD](https://nvd.nist.gov/vuln/detail/CVE-2025-69654). Read on 2026-12-25. Details of CVE-2025-69653 could not be read, so it counts as open as well.
 
 ## Recommended next steps
