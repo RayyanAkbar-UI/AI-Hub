@@ -1,6 +1,6 @@
 # Architecture decisions
 
-Rayyan accepted ADR-001 to ADR-008 at gate G0 on 2026-12-23, including their documented limits. See the [G0 acceptance record](../reviews/G0-ACCEPTANCE.md). Rayyan accepted ADR-009, ADR-010 and ADR-011 on 2026-12-23, before the P1-R2, P1-00 and P1-04 merges, and ADR-012, ADR-013 and ADR-014 on 2026-12-24, before the merges of P2-01, P2-02 and step C of P2-03. The change of ADR-014 in PR 28 was accepted with that merge. Rayyan accepted ADR-015 on 2026-12-25, with the merge of P3-00. Rayyan accepted ADR-016 and ADR-017 on the same day, with the merges of P3-01 and P3-02. The change of ADR-014 for P3-03 was accepted on the same day, with the merge of its step A (PR 35). ADR-018 is proposed, and Rayyan decides it with the merge of step B.
+Rayyan accepted ADR-001 to ADR-008 at gate G0 on 2026-12-23, including their documented limits. See the [G0 acceptance record](../reviews/G0-ACCEPTANCE.md). Rayyan accepted ADR-009, ADR-010 and ADR-011 on 2026-12-23, before the P1-R2, P1-00 and P1-04 merges, and ADR-012, ADR-013 and ADR-014 on 2026-12-24, before the merges of P2-01, P2-02 and step C of P2-03. The change of ADR-014 in PR 28 was accepted with that merge. Rayyan accepted ADR-015 on 2026-12-25, with the merge of P3-00. Rayyan accepted ADR-016 and ADR-017 on the same day, with the merges of P3-01 and P3-02. The change of ADR-014 for P3-03 was accepted on the same day, with the merge of its step A (PR 35). The part of ADR-014 about created files is proposed, and Rayyan decides it with the merge of step C. ADR-018 is proposed, and Rayyan decides it with the merge of step B.
 
 | Record | Decision | Status |
 | --- | --- | --- |
@@ -17,7 +17,7 @@ Rayyan accepted ADR-001 to ADR-008 at gate G0 on 2026-12-23, including their doc
 | [ADR-011](ADR-011-desktop-shell.md) | Windows app, installer, encrypted builds and two license additions | accepted |
 | [ADR-012](ADR-012-local-models.md) | Local models through Ollama, switched off | accepted |
 | [ADR-013](ADR-013-local-server.md) | Local server, sign-in, database and simulated ledger | accepted |
-| [ADR-014](ADR-014-server-page.md) | Page for the local server | accepted |
+| [ADR-014](ADR-014-server-page.md) | Page for the local server | accepted, part for created files proposed |
 | [ADR-015](ADR-015-files-projects-memory.md) | Created files, projects, memory and uploads, contract 2.5.0 | accepted |
 | [ADR-016](ADR-016-renderers-and-sandbox.md) | File renderers and isolated code | accepted |
 | [ADR-017](ADR-017-library-storage.md) | Storage of projects, notes, files and memory | accepted |
