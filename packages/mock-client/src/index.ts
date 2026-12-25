@@ -4,6 +4,7 @@ import { chunkText, MOCK_ANSWER_CREDITS } from '@ai-hub/providers';
 export {
   createMockClient,
   INITIAL_SIMULATED_CREDITS,
+  type MockClient,
   type MockClientOptions,
 } from './mock-client.ts';
 export {
