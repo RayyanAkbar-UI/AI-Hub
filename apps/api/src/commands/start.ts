@@ -14,7 +14,7 @@ const log = createLog((line) => process.stdout.write(`${line}\n`));
 const server = await startServer({
   config: loadServerConfig(process.env),
   log,
-  executor: createEngine(),
+  executor: createEngine({ log }),
   pageDirectory: existsSync(PAGE_DIRECTORY) ? PAGE_DIRECTORY : undefined,
   onLost: () => process.exit(1),
 });

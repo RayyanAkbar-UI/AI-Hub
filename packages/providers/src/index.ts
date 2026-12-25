@@ -13,7 +13,13 @@ export {
   MOCK_ANSWER_PRICE,
   type AnswerPrice,
 } from './prices.ts';
-export { createFail, type Fail, type ModelCall, type ModelProvider } from './provider.ts';
+export {
+  createFail,
+  type Fail,
+  type GivenText,
+  type ModelCall,
+  type ModelProvider,
+} from './provider.ts';
 export {
   createModelRegistry,
   requireModel,

@@ -1,5 +1,6 @@
 import {
   AiHubError,
+  ArtifactPreviewSchema,
   ArtifactSchema,
   FileNameSchema,
   isTerminalJobStatus,
@@ -19,19 +20,23 @@ import {
   decideAction,
   finishRun,
   findRun,
+  findStoredArtifact,
   listEvents,
   listUnfinishedRuns,
   markDispatched,
   requestCancel,
+  requireRoomFor,
   selectContext,
   setRunStatus,
   storeArtifact,
+  StorageError,
   type ContextPiece,
   type DecidedEvent,
   type Pool,
   type RunResult,
   type StoredArtifact,
   type StoredRun,
+  type StoredWithEvent,
 } from '@ai-hub/storage';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { contextNeedOf } from './context.ts';
@@ -41,6 +46,7 @@ import type {
   EventBody,
   ExecutionResult,
   ExecutionUsage,
+  FailureReason,
   RunExecutor,
 } from './executor.ts';
 import { describeError, type Log } from './log.ts';
@@ -180,24 +186,29 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
     const usage = readUsage(result.usage);
     /** The database gives the last events their number, after whatever was stored before. */
     const last = (body: NewEvent): RunEvent => numbered(runId, 1, body);
-    const failed = (cause: ErrorCode, booked: UsageOutcome): RunResult => {
+    const failed = (
+      cause: ErrorCode,
+      booked: UsageOutcome,
+      causeReason?: FailureReason,
+    ): RunResult => {
       // The person has to learn why credits stay reserved, whatever else went wrong.
       const code = booked.kind === 'unknown' ? 'UNKNOWN_USAGE' : cause;
+      const reason = code === cause ? causeReason : undefined;
       return {
         status: 'failed',
         usage: booked,
         errorCode: code,
-        events: [last({ kind: 'run.failed', payload: { error: errorData(code, runId) } })],
+        events: [last({ kind: 'run.failed', payload: { error: errorData(code, runId, reason) } })],
       };
     };
-    const failedBy = (cause: ErrorCode): RunResult => {
+    const failedBy = (cause: ErrorCode, reason?: FailureReason): RunResult => {
       if (usage.kind === 'unknown' && cause !== 'UNKNOWN_USAGE') {
         log('run.usage_unknown', { runId, code: cause });
       }
-      return failed(cause, usage);
+      return failed(cause, usage, reason);
     };
     const decide = (): RunResult => {
-      if (result.status === 'failed') return failedBy(result.code);
+      if (result.status === 'failed') return failedBy(result.code, result.reason);
       if (result.status === 'cancelled') {
         if (options.cause === 'timeout') return failedBy('PROVIDER_TIMEOUT');
         if (options.cause !== 'user') return failedBy('SERVER_FAILED');
@@ -297,8 +308,41 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
       return isContextRevoked;
     };
 
+    const refuse = (code: ErrorCode, reason?: FailureReason): AiHubError =>
+      new AiHubError(errorData(code, runId, reason));
+    /** Known to the storage, so nothing was stored. */
+    const refuseFor = (error: unknown): AiHubError =>
+      refuse(
+        toRefusal(error).code,
+        error instanceof StorageError && error.refusal === 'store_full' ? 'store_full' : undefined,
+      );
+
+    const checkRoom = async (file?: CreatedFile): Promise<void> => {
+      const sized = file && { content: Buffer.from(file.content), preview: file.preview };
+      await requireRoomFor(app, ownerId, sized).catch((error: unknown) => {
+        throw refuseFor(error);
+      });
+    };
+
+    /** After a fault of the connection, the file may have been stored all the same. */
+    const recoverStored = async (id: Uuid): Promise<StoredWithEvent> => {
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          const found = await findStoredArtifact(app, ownerId, runId, id);
+          if (found) return found;
+          break;
+        } catch (error) {
+          if (attempt === STORE_ATTEMPTS) {
+            log('run.not_stored', { runId, ...describeError(error) });
+            throw refuse('UNKNOWN_USAGE');
+          }
+          await sleep(200 * attempt);
+        }
+      }
+      throw refuse('SERVER_FAILED');
+    };
+
     const storeFile = async (file: CreatedFile): Promise<Artifact> => {
-      const refuse = (code: ErrorCode): AiHubError => new AiHubError(errorData(code, runId));
       const content = Buffer.from(file.content);
       const isValid = (artifact: Artifact): boolean =>
         ArtifactSchema.safeParse(artifact).success &&
@@ -308,16 +352,22 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
       const { id, displayName, mime, extension } = file;
       const draft = { id, displayName, mime, extension, runId, createdAt: new Date() };
       const described = { ...draft, sha256: '0'.repeat(64), sizeBytes: content.length };
-      if (state.wasGivenUp) throw refuse('JOB_CANCELLED');
-      if (!isValid(toArtifact(ownerId, described))) throw refuse('VALIDATION_FAILED');
+      if (signal.aborted) throw refuse('JOB_CANCELLED');
+      const isFit =
+        isValid(toArtifact(ownerId, described)) &&
+        ArtifactPreviewSchema.safeParse(file.preview).success;
+      if (!isFit) throw refuse('VALIDATION_FAILED');
       const stored = await storeArtifact(app, ownerId, runId, { ...file, content }, (artifact) => ({
         kind: 'artifact.ready',
         payload: { artifact: toArtifact(ownerId, artifact) },
       })).catch((error: unknown) => {
-        throw refuse(toRefusal(error).code);
+        if (error instanceof StorageError) throw refuseFor(error);
+        log('run.file_failed', { runId, ...describeError(error) });
+        return recoverStored(id);
       });
       if (!stored) {
-        await isRevoked();
+        // The stop is stored, and may not have reached this run yet.
+        stop('user');
         throw refuse('JOB_CANCELLED');
       }
       ({ seq } = stored);
@@ -370,6 +420,7 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
         signal,
         context,
         storeFile,
+        checkRoom,
         // Settles only after the decision was stored, so nothing happens without a record of it.
         decision: async (toolCallId) =>
           (await approvals.get(toolCallId)?.promise)?.payload.outcome ?? 'expired',

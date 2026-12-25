@@ -4,11 +4,14 @@ import { APPROVAL_LIMIT_MS, CLEANUP_LIMIT_MS, PAUSES_PER_STAGE } from './run-tas
 
 /** An answer that is never silent for too long may still take this many silences in total. */
 const SILENCES_PER_ANSWER = 4;
+/** For making a file. ADR-016 allows 20 seconds for the largest one. */
+const FILE_LIMIT_MS = 30_000;
 
 /**
  * The time after which a whole task is stopped. It covers every answer with its cleanup, the
- * pauses between the steps of a tool, and the time a person has to approve. The engine itself
- * only limits the silence of one answer, so an answer that never ends is stopped by this.
+ * pauses between the steps of a tool, the time to describe and make a file, and the time a person
+ * has to approve. The engine itself only limits the silence of one answer, so an answer that never
+ * ends is stopped by this.
  */
 export const totalSeconds = (
   { answers, flow }: TaskPlan,
@@ -18,5 +21,7 @@ export const totalSeconds = (
   const answerMs = SILENCES_PER_ANSWER * SILENCE_LIMIT_SECONDS[mode] * 1_000 + CLEANUP_LIMIT_MS;
   const pausesMs = (flow?.stages.length ?? 0) * PAUSES_PER_STAGE * pauseMs;
   const approvalMs = flow?.approval ? APPROVAL_LIMIT_MS : 0;
-  return Math.ceil((answers.length * answerMs + pausesMs + approvalMs) / 1_000);
+  const makesFile = flow?.stages.includes('building_file') ?? false;
+  const fileMs = makesFile ? SILENCE_LIMIT_SECONDS[mode] * 1_000 + FILE_LIMIT_MS : 0;
+  return Math.ceil((answers.length * answerMs + pausesMs + approvalMs + fileMs) / 1_000);
 };

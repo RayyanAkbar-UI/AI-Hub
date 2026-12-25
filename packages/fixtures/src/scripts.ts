@@ -55,6 +55,12 @@ const general: Readonly<Record<GeneralTask, Localized<string>>> = {
   },
 };
 
+/** For a file that the task really creates. */
+const CREATED: Localized<string> = {
+  id: 'Berkas untuk tugas ini berisi laporan contoh dengan nama dan angka fiktif.',
+  en: 'The file of this task holds a sample report with invented names and numbers.',
+};
+
 const compared: readonly [a: Localized<string>, b: Localized<string>] = [
   {
     id: 'Contoh jawaban pertama: singkat dan langsung ke inti. Cocok jika Anda sudah mengenal topiknya.',
@@ -97,6 +103,7 @@ const generalText = (query: ScriptQuery): string => {
   if (stage) {
     return (stage === 'synthesis' && critiqueFailed ? CRITIQUE_FAILED : stages[stage])[locale];
   }
+  if (taskType === 'create' && query.makesFile) return CREATED[locale];
   const prefix = outcome && outcome !== 'approved' ? NOT_APPROVED[locale] : '';
   return prefix + general[taskType as GeneralTask][locale];
 };
@@ -130,3 +137,29 @@ const summaries: Readonly<Record<ApprovalOutcome, Localized<string>>> = {
 /** What happened to the action, for the stored answer. */
 export const toolSummary = (outcome: ApprovalOutcome, locale: Locale): string =>
   summaries[outcome][locale];
+
+const plural = (count: number, one: string, many: string): string =>
+  `${count} ${count === 1 ? one : many}`;
+
+/** What the simulated model says about the notes and files that it was given. Never their text. */
+export const contextSummary = (
+  { notes, files }: { readonly notes: number; readonly files: number },
+  locale: Locale,
+): string => {
+  if (notes + files === 0) {
+    return {
+      id: 'Tidak ada catatan atau berkas dari proyek ini yang cocok dengan permintaan Anda, jadi tidak ada yang dipakai.',
+      en: 'Nothing in the notes and files of this project fits your request, so nothing was used.',
+    }[locale];
+  }
+  const given = {
+    id: [notes > 0 && `${notes} catatan`, files > 0 && `${files} berkas`],
+    en: [notes > 0 && plural(notes, 'note', 'notes'), files > 0 && plural(files, 'file', 'files')],
+  }[locale]
+    .filter((part) => part !== false)
+    .join({ id: ' dan ', en: ' and ' }[locale]);
+  return {
+    id: `Dari proyek ini, model simulasi menerima ${given}. Isinya tidak dibaca dan tidak memengaruhi jawaban ini.`,
+    en: `From this project, the simulated model was given ${given}. It does not read them, and they do not change this answer.`,
+  }[locale];
+};

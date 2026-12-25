@@ -18,6 +18,7 @@ import {
   UploadFileRequestSchema,
   type Account,
   type AccountExport,
+  type ArtifactPreview,
   type BetaSpend,
   type ConsentRecord,
   type CreatedInvite,
@@ -43,6 +44,7 @@ import {
   readDownload,
   readLibrary,
   readLibraryContents,
+  readPreview,
   readSpend,
   redeemInvite,
   reserveRun,
@@ -498,6 +500,12 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
   };
   routes.get('/files/:id/download', (c) => download(c, 'file'));
   routes.get('/artifacts/:id/download', (c) => download(c, 'artifact'));
+
+  routes.get('/artifacts/:id/preview', async (c) => {
+    const { id } = await requireAccount(c);
+    const preview: ArtifactPreview = await readPreview(pool, id, readId(c));
+    return c.json(preview);
+  });
 
   routes.get('/models', async (c) => {
     await requireAccount(c);

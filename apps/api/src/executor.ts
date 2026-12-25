@@ -1,5 +1,6 @@
 import type {
   Artifact,
+  ArtifactPreview,
   ErrorCode,
   Estimate,
   ModelList,
@@ -22,13 +23,21 @@ export type ExecutionUsage =
   | { readonly kind: 'none' }
   | { readonly kind: 'unknown' };
 
+/** Tells two causes of the same code apart. The page may rely on these values (ADR-018). */
+export type FailureReason = 'store_full';
+
 export type ExecutionResult =
   | {
       readonly status: 'completed';
       readonly messageId: Uuid | null;
       readonly usage: ExecutionUsage;
     }
-  | { readonly status: 'failed'; readonly code: ErrorCode; readonly usage: ExecutionUsage }
+  | {
+      readonly status: 'failed';
+      readonly code: ErrorCode;
+      readonly reason?: FailureReason;
+      readonly usage: ExecutionUsage;
+    }
   /** Only after the signal was aborted. */
   | { readonly status: 'cancelled'; readonly usage: ExecutionUsage };
 
@@ -51,6 +60,7 @@ export interface CreatedFile {
   readonly mime: string;
   readonly extension: string;
   readonly content: Uint8Array;
+  readonly preview: ArtifactPreview;
 }
 
 /**
@@ -83,8 +93,14 @@ export interface RunExecutor {
     /**
      * Stores a file together with its `artifact.ready` event. The executor may repeat that event
      * for its own use, and the server does not store it twice. Throws AiHubError if there is no
-     * room left or if the run may not store anything more. One call after the other.
+     * room left, if the run was stopped or if it may not store anything more. After any of these
+     * there is no file. After UNKNOWN_USAGE, nobody knows. One call after the other.
      */
     readonly storeFile: (file: CreatedFile) => Promise<Artifact>;
+    /**
+     * Throws AiHubError if there is no room for this file, or for any file at all without one.
+     * `storeFile` checks it again, because another run can take the room in between.
+     */
+    readonly checkRoom: (file?: CreatedFile) => Promise<void>;
   }) => AsyncGenerator<EventBody, ExecutionResult>;
 }

@@ -3,6 +3,8 @@ import {
   RunEventSchema,
   type Artifact,
   type Charge,
+  type DemoStage,
+  type DocumentPlan,
   type ErrorCode,
   type Locale,
   type RunEvent,
@@ -12,7 +14,7 @@ import {
   type Uuid,
 } from '@ai-hub/contracts';
 import type { ApprovalOutcome } from '@ai-hub/fixtures';
-import type { ModelSelection } from '@ai-hub/providers';
+import type { GivenText, ModelCall, ModelSelection } from '@ai-hub/providers';
 import { isSameCharge } from './charge.ts';
 import {
   planTask,
@@ -28,6 +30,17 @@ export type EventBody = {
   [K in RunEvent['kind']]: Pick<Extract<RunEvent, { kind: K }>, 'kind' | 'payload'>;
 }[RunEvent['kind']];
 
+/** Creates the real file of a "create" task. Each step can throw AiHubError, which ends the task. */
+export interface DocumentWork {
+  readonly format: DocumentPlan['format'];
+  /** Checks what the model described and makes the file from it, without storing it. */
+  readonly build: (description: string) => Promise<void>;
+  /** Whether the finished file can be stored, before a person reads an answer about it. */
+  readonly check: () => Promise<void>;
+  /** The last step of the task, after its answer is complete. */
+  readonly store: () => Promise<Artifact>;
+}
+
 export interface RunTaskOptions {
   readonly request: TaskRequest;
   readonly runId: Uuid;
@@ -40,6 +53,10 @@ export interface RunTaskOptions {
   readonly priceOf?: PriceOf;
   /** The sample file of a task that produces one. */
   readonly file: Artifact | null;
+  /** Creates a file instead of delivering a sample. */
+  readonly document?: DocumentWork | undefined;
+  /** What the person's project gives to the task, apart from the question. */
+  readonly given?: readonly GivenText[] | undefined;
   readonly signal: AbortSignal;
   readonly now: () => Date;
   readonly newId: () => Uuid;
@@ -83,7 +100,7 @@ type Settled = { readonly charge: Charge } | { readonly error: AiHubError };
  * Ends without an error if the signal is aborted.
  */
 export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBody> {
-  const { request, signal, newId, pause } = options;
+  const { request, signal, newId, pause, document } = options;
   const plan: TaskPlan = planTask(request, options.priceOf);
   const answers = plan.answers.map((answer, index): Answer => {
     const id = options.answerIds[index];
@@ -91,11 +108,61 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
     return { ...answer, id };
   });
 
+  /** A function, because this can change while its caller waits for something else. */
+  const isStopped = (): boolean => signal.aborted;
+
   const fail = (code: ErrorCode, humanMessage: string, retryable = false): AiHubError =>
     new AiHubError({ code, humanMessage, requestId: newId(), retryable, details: {} });
 
   const invalid = (what: string): AiHubError =>
     fail('PROVIDER_INVALID_RESPONSE', `The model sent ${what}`, true);
+
+  const hints = {
+    locale: options.locale,
+    ...(options.given && { given: options.given }),
+    ...(document && { makesFile: true }),
+  };
+
+  /** The description of the file by the model. Nothing about it is checked here. */
+  const describe = async (format: DocumentPlan['format']): Promise<string> => {
+    if (!options.provider.describeDocument) {
+      throw fail('CAPABILITY_UNAVAILABLE', 'The model cannot describe a file');
+    }
+    const stopCall = new AbortController();
+    const ends = AbortSignal.any([signal, stopCall.signal]);
+    try {
+      const described = options.provider.describeDocument(request, format, ends, {
+        ...hints,
+        stage: null,
+      });
+      const silence = options
+        .wait(SILENCE_LIMIT_SECONDS[request.mode] * 1_000, ends)
+        .then(() => undefined);
+      const description = await Promise.race([described, silence]);
+      if (description === undefined) {
+        throw fail('PROVIDER_TIMEOUT', 'The model stopped answering', true);
+      }
+      return description;
+    } catch (error) {
+      throw error instanceof AiHubError
+        ? error
+        : fail('PROVIDER_FAILED', 'The model failed unexpectedly', true);
+    } finally {
+      stopCall.abort();
+    }
+  };
+
+  /** What really happens in the steps of a task that creates a file. */
+  const stepsOf = (work: DocumentWork): Partial<Record<DemoStage, () => Promise<void>>> => {
+    let description = '';
+    return {
+      writing: async () => {
+        description = await describe(work.format);
+      },
+      building_file: () => work.build(description),
+      checking_file: work.check,
+    };
+  };
 
   /** The next event of a provider. Nothing it sends is trusted before it was checked. */
   const nextEvent = async (events: AsyncIterator<RunEvent>, seq: number): Promise<RunEvent> => {
@@ -135,7 +202,7 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
   /** One model call. Returns nothing if the run was aborted. */
   async function* callModel(
     answer: Answer,
-    context: { readonly outcome?: ApprovalOutcome | undefined; readonly critiqueFailed?: boolean },
+    context: Pick<ModelCall, 'outcome' | 'critiqueFailed'>,
   ): AsyncGenerator<EventBody, Settled | undefined> {
     const { additionalModelIds: _others, ...shared } = request;
     const stopCall = new AbortController();
@@ -144,11 +211,7 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
       const stream = options.provider.stream(
         { ...shared, modelId: answer.modelId },
         AbortSignal.any([signal, stopCall.signal]),
-        {
-          locale: options.locale,
-          stage: answer.stage,
-          ...context,
-        },
+        { ...hints, stage: answer.stage, ...context },
       );
       events = stream[Symbol.asyncIterator]();
       // An adapter chooses its own IDs. They must stay the same, and never leave this function.
@@ -263,6 +326,7 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
     const { stages, capability, approval } = flow;
     const toolCallId = newId();
     const totalSteps = stages.length;
+    const work = document ? stepsOf(document) : {};
     let outcome: ApprovalOutcome | undefined;
     yield { kind: 'tool.requested', payload: { toolCallId, capability } };
     for (const [completedSteps, stage] of stages.entries()) {
@@ -286,6 +350,13 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
         if (outcome !== 'approved') return outcome;
       }
       yield { kind: 'tool.progress', payload: { toolCallId, stage, completedSteps, totalSteps } };
+      try {
+        await work[stage]?.();
+      } catch (error) {
+        // A stop ends the work with an error of its own.
+        if (signal.aborted) return undefined;
+        throw error;
+      }
       for (let count = 0; count < PAUSES_PER_STAGE; count += 1) {
         await pause(signal);
         if (signal.aborted) return undefined;
@@ -313,5 +384,9 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
   for (const answer of answers) {
     const settled = yield* callModel(answer, { outcome });
     if (settled && 'error' in settled) throw settled.error;
+  }
+  // Last, so that a stop or a failure of the answer leaves no file behind.
+  if (document && !isStopped()) {
+    yield { kind: 'artifact.ready', payload: { artifact: await document.store() } };
   }
 }

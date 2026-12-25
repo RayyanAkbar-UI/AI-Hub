@@ -1,6 +1,8 @@
 import {
   AiHubError,
+  type DocumentPlan,
   type ErrorCode,
+  type Locale,
   type SimulatedCredits,
   type TaskRequest,
   type Usage,
@@ -20,20 +22,25 @@ import {
 import {
   createMockProvider,
   createModelRegistry,
+  type GivenText,
   type ModelProvider,
   type ModelSelection,
 } from '@ai-hub/providers';
+import type { ContextPiece } from '@ai-hub/storage';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { uploadsOf } from './context.ts';
+import { contextNeedOf, uploadsOf } from './context.ts';
+import { createDocumentWork, DocumentError } from './documents.ts';
 import { errorData } from './errors.ts';
-import type { ExecutionUsage, RunExecutor } from './executor.ts';
+import type { ExecutionUsage, FailureReason, RunExecutor } from './executor.ts';
+import type { Log } from './log.ts';
 
 export interface EngineOptions {
   /** Another simulated provider, for tests. */
   readonly provider?: ModelProvider;
   /** One short step of simulated work. */
   readonly pauseMs?: number;
+  readonly log?: Log;
 }
 
 /** Resolves early if the signal is aborted. */
@@ -65,11 +72,27 @@ const requireRunnable = (request: TaskRequest, { flow }: TaskPlan): void => {
   }
 };
 
-const fileFor = ({ taskType, outputFormat, prompt, language }: TaskRequest) => {
-  const normal = taskType === 'create' ? 'docx' : taskType === 'studio' ? 'image' : undefined;
-  const format = outputFormat ?? normal;
-  return format ? sampleFileFor(format, resolveResponseLanguage(prompt, language)) : null;
-};
+/** The kind of file that the task creates. The contract allows only these for "create". */
+const documentFormatOf = ({
+  taskType,
+  outputFormat = 'docx',
+}: TaskRequest): DocumentPlan['format'] | undefined =>
+  taskType === 'create' && outputFormat !== 'image' && outputFormat !== 'video'
+    ? outputFormat
+    : undefined;
+
+/** Media is not created yet, so these tasks deliver a prepared sample. */
+const sampleOf = ({ taskType, outputFormat = 'image' }: TaskRequest, locale: Locale) =>
+  taskType === 'studio' ? sampleFileFor(outputFormat, locale) : null;
+
+const toGivenText = ({ source, text, isPartial }: ContextPiece): GivenText => ({
+  source,
+  text,
+  isPartial,
+});
+
+const reasonOf = ({ data }: AiHubError): FailureReason | undefined =>
+  data.details.reason === 'store_full' ? 'store_full' : undefined;
 
 const usageOf = (plan: TaskPlan, credits: SimulatedCredits): ExecutionUsage => {
   if (credits === 0) return { kind: 'none' };
@@ -137,8 +160,8 @@ export const createEngine = (options: EngineOptions = {}): RunExecutor => {
       };
     },
 
-    // P3-03 hands `context` to the model and connects `storeFile` to the renderer.
-    run: async function* ({ runId, request, signal, decision }) {
+    run: async function* (input) {
+      const { runId, request, signal, decision } = input;
       let prepared: Awaited<ReturnType<typeof prepare>>;
       try {
         prepared = await prepare(request);
@@ -150,19 +173,47 @@ export const createEngine = (options: EngineOptions = {}): RunExecutor => {
       const { plan, selection } = prepared;
       const answerIds = plan.answers.map(() => randomUUID());
       const record = createTaskRecord(plan, answerIds, () => '');
+      const locale = resolveResponseLanguage(request.prompt, request.language);
+      const format = documentFormatOf(request);
       let isUnknown = false;
+      const file = { isStored: false };
       /** The answers that were delivered. Each one has its agreed price. */
-      const usage = (): ExecutionUsage =>
-        isUnknown ? { kind: 'unknown' } : usageOf(plan, record.credits());
+      const usage = (): ExecutionUsage => {
+        if (isUnknown) return { kind: 'unknown' };
+        // A task that creates a file costs nothing without it (ADR-018). That is only certain for
+        // a simulated call. A real provider wants its money for the answer all the same.
+        if (format && !file.isStored) return { kind: request.mode === 'mock' ? 'none' : 'unknown' };
+        return usageOf(plan, record.credits());
+      };
+      const document =
+        format &&
+        createDocumentWork({
+          runId,
+          format,
+          locale,
+          signal,
+          checkRoom: input.checkRoom,
+          storeFile: async (created) => {
+            const artifact = await input.storeFile(created);
+            file.isStored = true;
+            return artifact;
+          },
+          log: options.log,
+        });
 
       try {
+        // Before the model is called, which would be in vain.
+        if (document) await input.checkRoom();
         const events = runTask({
           ...selection,
           request,
           runId,
           answerIds,
-          locale: resolveResponseLanguage(request.prompt, request.language),
-          file: fileFor(request),
+          locale,
+          file: sampleOf(request, locale),
+          document,
+          // Without the IDs, which a model does not need.
+          given: contextNeedOf(request) && input.context.map(toGivenText),
           signal,
           now: () => new Date(),
           newId: randomUUID,
@@ -190,10 +241,14 @@ export const createEngine = (options: EngineOptions = {}): RunExecutor => {
       } catch (error) {
         if (!(error instanceof AiHubError)) throw error;
         const { code } = error.data;
-        isUnknown ||= HAS_UNKNOWN_USAGE.has(code);
-        if (!signal.aborted) return { status: 'failed', code, usage: usage() };
+        isUnknown ||= HAS_UNKNOWN_USAGE.has(code) && !(error instanceof DocumentError);
+        const reason = reasonOf(error);
+        if (!signal.aborted) {
+          return { status: 'failed', code, ...(reason && { reason }), usage: usage() };
+        }
       }
-      if (signal.aborted) return { status: 'cancelled', usage: usage() };
+      // A file that is stored belongs to the person, so a stop comes too late for the task.
+      if (signal.aborted && !file.isStored) return { status: 'cancelled', usage: usage() };
       record.finish('completed');
       const answers = record.answers();
       // A comparison has no main answer, and neither has a council without a synthesis.

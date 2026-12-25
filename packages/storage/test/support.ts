@@ -174,6 +174,7 @@ export const fillLibrary = async (
     mime: 'application/pdf',
     extension: 'pdf',
     content: Buffer.from('Test artifact'),
+    preview: { sections: [], isPartial: false },
   };
   await storeArtifact(app, ownerId, runId, created, ({ createdAt, runId: jobId, ...file }) => ({
     kind: 'artifact.ready',

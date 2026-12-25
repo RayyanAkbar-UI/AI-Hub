@@ -2,6 +2,7 @@ import {
   AiHubError,
   simulatedCredits,
   type Account,
+  type ArtifactPreview,
   type CreatedInvite,
   type Job,
   type RunEvent,
@@ -35,6 +36,12 @@ export const usage = (credits: number): Usage => ({
 });
 
 export const WORST_CASE = 10;
+
+/** What the stand-in stores next to a file with this text. */
+export const previewOf = (text: string): ArtifactPreview => ({
+  sections: [{ title: null, blocks: [{ type: 'paragraph', text }] }],
+  isPartial: false,
+});
 
 /** What a prompt makes the stand-in do. `wait` works until it is stopped. */
 export type Script =
@@ -164,12 +171,14 @@ export const createTestExecutor = (): TestExecutor => {
           case 'late-file':
           case 'file': {
             if (script === 'late-file') await release;
+            const content = request.prompt.slice(script.length + 1);
             const artifact = await storeFile({
               id: randomUUID(),
               displayName: 'laporan (uji).pdf',
               mime: 'application/pdf',
               extension: 'pdf',
-              content: new TextEncoder().encode(request.prompt.slice(script.length + 1)),
+              content: new TextEncoder().encode(content),
+              preview: previewOf(content),
             });
             yield { kind: 'artifact.ready', payload: { artifact } };
             yield text;
