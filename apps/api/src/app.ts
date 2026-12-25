@@ -1,4 +1,5 @@
 import {
+  AiHubError,
   CreateEstimateRequestSchema,
   CreateInviteRequestSchema,
   CreateProjectRequestSchema,
@@ -15,6 +16,7 @@ import {
   SaveNoteRequestSchema,
   SetMemoryConsentRequestSchema,
   SignInRequestSchema,
+  SuggestModelRequestSchema,
   UploadFileRequestSchema,
   type Account,
   type AccountExport,
@@ -301,12 +303,12 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
   };
 
   const fail = (c: Request, error: unknown): Response => {
-    const { code, status } = toRefusal(error);
+    const { code, status, reason } = toRefusal(error);
     if (code === 'SERVER_FAILED') {
       log('request', { requestId: c.get('requestId'), ...describeError(error), code });
     }
     c.set('error', code);
-    return c.json(errorData(code, c.get('requestId')), status);
+    return c.json(errorData(code, c.get('requestId'), reason), status);
   };
   api.onError((error, c) => fail(c, error));
   api.notFound((c) => fail(c, new Refusal('INVALID_INPUT', 404)));
@@ -518,6 +520,13 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
     return c.json(await executor.listModels());
   });
 
+  routes.post('/models/suggestion', async (c) => {
+    await requireAccount(c);
+    const wanted = await readBody(c, SuggestModelRequestSchema);
+    if (wanted.mode !== 'mock') throw new Refusal('MODE_DISABLED');
+    return c.json(await executor.suggestModel(wanted));
+  });
+
   routes.get('/credits', async (c) => {
     const account = await requireAccount(c);
     const overview = await readCredits(pool, account.id, 100);
@@ -574,6 +583,15 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
     const account = await requireAccount(c);
     await limitAttempts(LIMITS.run, account.id);
     const { request, estimateId, epoch } = await readTask(c, CreateRunRequestSchema);
+    // Asked before the reservation, whose locks may not wait for a list of models. A run that this
+    // request has created before is returned all the same.
+    const refusal = await executor.requireSuggested(request).then(
+      () => undefined,
+      (error: unknown) => {
+        if (error instanceof AiHubError) return error;
+        throw error;
+      },
+    );
     const { run, isNew } = await reserveRun(pool, {
       id: randomUUID(),
       reservationId: randomUUID(),
@@ -584,6 +602,7 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
       estimateId,
       taskType: request.taskType,
       context: contextNeedOf(request),
+      refusal,
     });
     // The reservation is stored. Only now may the work begin. A repeated request also starts a run
     // that was stored although the first answer was a fault. The runner starts each run once.

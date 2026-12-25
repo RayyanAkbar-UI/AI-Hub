@@ -34,6 +34,21 @@ export interface TaskRecord {
   credits(): SimulatedCredits;
 }
 
+/**
+ * The answer that the run names as its result: the only one, the one that was reviewed, or the
+ * synthesis of a council. A comparison has none, and neither has a council without a synthesis.
+ */
+export const mainAnswer = (
+  { answers: planned }: TaskPlan,
+  answers: readonly RecordedAnswer[],
+): RecordedAnswer | undefined => {
+  if (planned.length === 1) return answers[0];
+  const isReviewed = planned.some(({ stage }) => stage === 'review');
+  return answers.find(
+    ({ stage, ending }) => stage === (isReviewed ? null : 'synthesis') && !ending,
+  );
+};
+
 export const createTaskRecord = (
   plan: TaskPlan,
   answerIds: readonly Uuid[],

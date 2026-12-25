@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, phase/p1, phase/p2, phase/p3]
+    branches: [main, phase/p1, phase/p2, phase/p3, phase/p4]
 
 # No secrets are used, and the token can only read the repository.
 permissions:

@@ -4,7 +4,7 @@ import {
   DocumentPlanSchema,
   MAX_PROMPT_CHARS,
   TaskTypeSchema,
-  type CouncilStage,
+  type AnswerStage,
   type Locale,
 } from '@ai-hub/contracts';
 import { createHash } from 'node:crypto';
@@ -13,6 +13,7 @@ import {
   contextSummary,
   DEMO_RESULTS,
   findScript,
+  mockModels,
   samplePlanFor,
   type ScriptQuery,
 } from '../src/index.ts';
@@ -21,29 +22,31 @@ const LABELS: Readonly<Record<Locale, string>> = {
   id: 'bukan keluaran model AI',
   en: 'not the output of an AI model',
 };
-const STAGES = ['draft', 'critique', 'synthesis'] as const satisfies readonly CouncilStage[];
+const STAGES = ['draft', 'critique', 'synthesis'] as const satisfies readonly AnswerStage[];
 
 /** Every variant that a task type can ask for. */
 const variants = (query: Pick<ScriptQuery, 'taskType' | 'sample'>): ScriptQuery[] =>
   (['id', 'en'] as const).flatMap((locale) =>
-    ['mock-model-a', 'mock-model-b'].flatMap((modelId): ScriptQuery[] => {
-      const base = { ...query, locale, modelId, stage: null };
-      if (query.taskType === 'council') {
-        return [false, true].flatMap((critiqueFailed) =>
-          STAGES.map((stage) => ({ ...base, stage, critiqueFailed })),
-        );
-      }
-      if (query.taskType === 'agent') {
-        return (['approved', 'denied', 'expired'] as const).map((outcome) => ({
-          ...base,
-          outcome,
-        }));
-      }
-      if (query.taskType === 'studio') {
-        return (['image', 'video'] as const).map((outputFormat) => ({ ...base, outputFormat }));
-      }
-      return [base];
-    }),
+    mockModels
+      .map(({ id }) => id)
+      .flatMap((modelId): ScriptQuery[] => {
+        const base = { ...query, locale, modelId, stage: null };
+        if (query.taskType === 'council') {
+          return [false, true].flatMap((critiqueFailed) =>
+            STAGES.map((stage) => ({ ...base, stage, critiqueFailed })),
+          );
+        }
+        if (query.taskType === 'agent') {
+          return (['approved', 'denied', 'expired'] as const).map((outcome) => ({
+            ...base,
+            outcome,
+          }));
+        }
+        if (query.taskType === 'studio') {
+          return (['image', 'video'] as const).map((outputFormat) => ({ ...base, outputFormat }));
+        }
+        return query.taskType === 'ask' ? [base, { ...base, stage: 'review' }] : [base];
+      }),
   );
 
 const textOf = (query: ScriptQuery): string =>
@@ -101,14 +104,13 @@ describe('scripted results', () => {
     }
   });
 
-  it('differ between the two models of a comparison and between the decisions', () => {
+  it('differ between all models of a comparison and between the decisions', () => {
     for (const locale of ['id', 'en'] as const) {
       const base = { locale, stage: null } as const;
       const compare = { ...base, taskType: 'compare' } as const;
       for (const sample of ['cost_comparison', undefined] as const) {
-        expect(textOf({ ...compare, sample, modelId: 'mock-model-a' })).not.toBe(
-          textOf({ ...compare, sample, modelId: 'mock-model-b' }),
-        );
+        const texts = mockModels.map(({ id }) => textOf({ ...compare, sample, modelId: id }));
+        expect(new Set(texts).size).toBe(mockModels.length);
       }
       const agent = { ...base, taskType: 'agent', modelId: 'mock-model-a' } as const;
       for (const sample of ['event_form', undefined] as const) {
@@ -117,6 +119,18 @@ describe('scripted results', () => {
         );
         expect(approved).not.toBe(denied);
       }
+    }
+  });
+
+  it('say that a review is only simulated and can be wrong, whatever it reviews', () => {
+    const base = { taskType: 'ask', modelId: 'mock-model-b', stage: 'review' } as const;
+    for (const [locale, said] of [
+      ['id', ['hanya simulasi', 'bisa salah']],
+      ['en', ['only simulated', 'can be wrong']],
+    ] as const) {
+      const text = textOf({ ...base, locale });
+      for (const part of said) expect(text).toContain(part);
+      expect(textOf({ ...base, locale, sample: 'study_plan' })).toBe(text);
     }
   });
 

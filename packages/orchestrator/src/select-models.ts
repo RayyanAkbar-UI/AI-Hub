@@ -1,6 +1,6 @@
 import type { TaskRequest } from '@ai-hub/contracts';
 import type { ModelRegistry, ModelSelection } from '@ai-hub/providers';
-import { capabilitiesOf } from './plan.ts';
+import { capabilitiesOf, modelIdsOf } from './plan.ts';
 
 /**
  * Finds every model of a task in the registry. Give `priceOf` to `planTask` and `estimateTask`,
@@ -12,7 +12,7 @@ export const selectModels = (
 ): Promise<ModelSelection> =>
   registry.select({
     mode: request.mode,
-    modelIds: [request.modelId, ...(request.additionalModelIds ?? [])],
+    modelIds: modelIdsOf(request),
     capabilities: capabilitiesOf(request),
     maxOutputTokens: request.maxOutputTokens,
   });

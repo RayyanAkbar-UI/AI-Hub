@@ -1,13 +1,13 @@
 import type { Citation, CouncilStage, DemoSample, Locale, TaskType } from '@ai-hub/contracts';
-import type { Localized, Script, ScriptQuery } from './script.ts';
+import { variantFor, type Localized, type Script, type ScriptQuery } from './script.ts';
 
 /*
  * The results of the prepared tasks. The interface holds their prompts. All names, places,
  * numbers and sources are invented. Plain text only, because nothing renders Markdown yet.
  */
 
-/** One text for both models, or one for each. */
-type ByModel = Localized<string> | readonly [a: Localized<string>, b: Localized<string>];
+/** One text for every model, or several that the models take in turn. */
+type ByModel = Localized<string> | readonly [Localized<string>, ...Localized<string>[]];
 
 export interface DemoResult {
   /** Another task type gets the general answer of that type. */
@@ -16,7 +16,7 @@ export interface DemoResult {
 }
 
 const text = (by: ByModel, { locale, modelId }: ScriptQuery): Script => {
-  const localized = 'id' in by ? by : modelId === 'mock-model-b' ? by[1] : by[0];
+  const localized = 'id' in by ? by : variantFor(by, modelId);
   return [localized[locale]];
 };
 
@@ -118,6 +118,30 @@ Gone means variable: beans, milk, cups and straws.
 Some costs are mixed. Electricity, for example, has a fixed connection fee and a part that changes with the use of the espresso machine.
 
 Why does it matter? In a quiet month, variable costs fall by themselves, but fixed costs still have to be paid. So check your fixed costs first, before you add a branch or staff.`,
+  },
+  {
+    id: `Biaya tetap: sama setiap bulan, misalnya sewa.
+Biaya variabel: berubah sesuai penjualan, misalnya biji kopi.`,
+    en: `Fixed costs: the same every month, such as rent.
+Variable costs: they change with sales, such as beans.`,
+  },
+  {
+    id: `Biaya tetap tidak bergantung pada penjualan. Biaya variabel muncul bersama setiap penjualan. Perbedaan ini menentukan keputusan yang berbeda.
+
+Contoh kedai kopi:
+• Menerima pesanan besar dengan diskon: bandingkan harganya dengan biaya variabel. Dengan biaya Rp8.000 per cangkir, harga Rp12.000 masih menyisakan Rp4.000.
+• Membuka cabang: hitung tambahan biaya tetap dahulu, karena biaya itu harus dibayar sejak hari pertama.
+• Menaikkan harga: setiap tambahan harga langsung menutup biaya tetap, tetapi jumlah pembeli bisa turun.
+
+Batasnya: hampir semua biaya berubah dalam jangka panjang. Sewa pun naik jika kedai pindah ke tempat yang lebih besar. Jadi, tentukan dahulu jangka waktunya, misalnya satu bulan atau satu tahun.`,
+    en: `Fixed costs do not depend on sales. Variable costs come with every sale. The difference matters for different decisions.
+
+A coffee shop as an example:
+• Taking a large order at a discount: compare the price with the variable cost. At a cost of Rp8,000 a cup, a price of Rp12,000 still leaves Rp4,000.
+• Opening a branch: work out the extra fixed costs first, because they have to be paid from the first day.
+• Raising the price: every increase goes straight towards the fixed costs, but fewer people may buy.
+
+The limit: in the long run, nearly every cost changes. Even rent goes up if the shop moves to a larger place. So choose the period first, such as one month or one year.`,
   },
 ];
 
@@ -397,7 +421,8 @@ export const DEMO_RESULTS: Readonly<
     find: (query) => {
       const { stage, critiqueFailed } = query;
       const part = stage === 'synthesis' && critiqueFailed ? 'withoutCritique' : stage;
-      return text(earlierOpening[part ?? 'synthesis'], query);
+      // A council has no review.
+      return text(earlierOpening[part === null || part === 'review' ? 'synthesis' : part], query);
     },
   },
   coffee_habits: { taskType: 'research', find: coffeeHabits },

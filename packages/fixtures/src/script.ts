@@ -1,6 +1,6 @@
 import type {
+  AnswerStage,
   Citation,
-  CouncilStage,
   DemoSample,
   Locale,
   OutputFormat,
@@ -20,7 +20,7 @@ export interface ScriptQuery {
   readonly outputFormat?: OutputFormat | undefined;
   readonly locale: Locale;
   readonly modelId: string;
-  readonly stage: CouncilStage | null;
+  readonly stage: AnswerStage | null;
   /** Set if the task asked for an approval. */
   readonly outcome?: ApprovalOutcome | undefined;
   /** The critique of a council failed, so the synthesis has only the draft. */
@@ -34,3 +34,9 @@ export const SCRIPT_LABEL: Localized<string> = {
   id: 'Contoh jawaban yang telah disiapkan, bukan keluaran model AI.\n\n',
   en: 'A prepared sample answer, not the output of an AI model.\n\n',
 };
+
+const VARIANTS = ['mock-model-a', 'mock-model-b', 'mock-model-c', 'mock-model-d'];
+
+/** The text of one simulated model. If there are fewer texts than models, some models share one. */
+export const variantFor = <T>(texts: readonly [T, ...T[]], modelId: string): T =>
+  texts[Math.max(0, VARIANTS.indexOf(modelId)) % texts.length] ?? texts[0];

@@ -4,8 +4,10 @@ import type {
   ErrorCode,
   Estimate,
   ModelList,
+  ModelSuggestion,
   RunEvent,
   SimulatedCredits,
+  SuggestModelRequest,
   TaskRequest,
   Usage,
   Uuid,
@@ -23,8 +25,8 @@ export type ExecutionUsage =
   | { readonly kind: 'none' }
   | { readonly kind: 'unknown' };
 
-/** Tells two causes of the same code apart. The page may rely on these values (ADR-018). */
-export type FailureReason = 'store_full';
+/** Tells two causes of the same code apart. The page may rely on these values (ADR-018, ADR-019). */
+export type FailureReason = 'store_full' | 'suggestion_changed';
 
 export type ExecutionResult =
   | {
@@ -69,6 +71,13 @@ export interface CreatedFile {
  */
 export interface RunExecutor {
   readonly listModels: () => Promise<ModelList>;
+  /** Chooses nothing and stores nothing. */
+  readonly suggestModel: (input: SuggestModelRequest) => Promise<ModelSuggestion>;
+  /**
+   * Throws AiHubError with the reason `suggestion_changed` if the task names a suggested model and
+   * the suggestion is another one by now. `quote` checks it as well.
+   */
+  readonly requireSuggested: (request: TaskRequest) => Promise<void>;
   /** Throws AiHubError if the task cannot be carried out or its cost has no upper limit. */
   readonly quote: (request: TaskRequest) => Promise<Quote>;
   /**

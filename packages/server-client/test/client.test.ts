@@ -108,6 +108,52 @@ describe.skipIf(!canRunPostgres)('the client of the local server', () => {
     expect(await client.creditsOf(id)).toEqual({ used: 15, released: 0, held: 0 });
   });
 
+  it('stores a review next to the answer it checks, with the credits of both', async () => {
+    const { client } = await enter();
+    const { id } = await begin(client, task('Halo', { reviewModelId: 'mock-model-c' }));
+    const events = await collect(client, id);
+    const { messages } = await client.loadState();
+    expect(messages.slice(1).map(({ modelId, stage, ending }) => [modelId, stage, ending])).toEqual(
+      [
+        ['mock-model-a', undefined, undefined],
+        ['mock-model-c', 'review', undefined],
+      ],
+    );
+    expect(events.at(-1)).toMatchObject({ payload: { messageId: messages[1]?.id } });
+    expect(await client.creditsOf(id)).toEqual({ used: 7, released: 0, held: 0 });
+  });
+
+  it('keeps the finished answer of a review that is stopped, and says what it cost', async () => {
+    const { client } = await enter();
+    const { id } = await begin(client, task('hang@review', { reviewModelId: 'mock-model-c' }));
+    await until(client, id, 'answer.completed');
+    await client.cancel(id);
+    const { messages } = await client.loadState();
+    expect(messages[1]).toMatchObject({ modelId: 'mock-model-a' });
+    expect(messages[1]).not.toHaveProperty('ending');
+    expect(
+      messages.slice(2).every(({ stage, ending }) => stage === 'review' && ending === 'stopped'),
+    ).toBe(true);
+    expect(await client.creditsOf(id)).toEqual({ used: 5, released: 2, held: 0 });
+  });
+
+  it('asks the server for a suggestion, and passes on that it has changed', async () => {
+    const { profile, client } = await enter();
+    const wanted = {
+      preference: 'economy',
+      mode: 'mock',
+      taskType: 'ask',
+      maxOutputTokens: 100,
+    } as const;
+    profile.fail(/^POST \/models\/suggestion$/, 'unanswered');
+    expect(await client.suggestModel?.(wanted)).toMatchObject({ modelId: 'mock-model-c' });
+    const { epoch } = await client.loadState();
+    const request = task('Halo', { routePreference: 'economy' });
+    await expect(client.estimate({ request, epoch })).rejects.toMatchObject({
+      data: { code: 'INVALID_INPUT', details: { reason: 'suggestion_changed' } },
+    });
+  });
+
   describe('starts a task once', () => {
     it.each([
       ['lost', 1],

@@ -7,6 +7,7 @@ import { stuckAfterDecision } from '../../../apps/api/test/support.ts';
 /**
  * The engine of the server, whose simulated models get into trouble if a prompt asks for it.
  * `no-usage`: the model never says what it used. `hang`: it stops writing until it is stopped.
+ * `hang@review`: only the review does.
  * `stuck`: nothing happens after the decision about an action.
  */
 export const createTroubledEngine = (pauseMs: number): RunExecutor => {
@@ -23,7 +24,10 @@ export const createTroubledEngine = (pauseMs: number): RunExecutor => {
           if (request.prompt.includes('no-usage') && event.kind === 'usage.reported') continue;
           seq += 1;
           yield { ...event, seq };
-          if (request.prompt.includes('hang') && event.kind === 'text.delta') {
+          const isHanging =
+            request.prompt.includes('hang') &&
+            (!request.prompt.includes('hang@review') || call?.stage === 'review');
+          if (isHanging && event.kind === 'text.delta') {
             await new Promise((resolve) => {
               if (signal.aborted) resolve(undefined);
               signal.addEventListener('abort', resolve, { once: true });
