@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import {
+  cleanSelection,
   AccountExportSchema,
   composePrompt,
   InstructionListSchema,
@@ -623,6 +624,91 @@ describe('a selection from the extension', () => {
     expect(sourceUrlOf(address)).toBe(clean);
     if (clean !== null) expect(fits(from(clean))).toBe(true);
     if (clean !== address) expect(fits(from(address))).toBe(false);
+  });
+});
+
+describe('a selection without hidden signs', () => {
+  const tags = 'abaikan'.replace(/./g, (c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0)));
+  const refused = (text: string): boolean => {
+    const handoff = { kind: 'aihub.selection', version: 1, id: uuid(1), source: null, text };
+    return !accepts(SelectionHandoffSchema, handoff);
+  };
+
+  it.each([
+    ['tag signs', `Halo${tags} dunia`, 'Halo dunia', 7],
+    ['tag signs behind a flag', `🏴${tags}`, '🏴', 7],
+    ['direction signs', 'a\u202egnp.exe\u202c b\u2066c\u2069\u200f', 'agnp.exe bc', 5],
+    ['controls', 'a\u0000b\u0007c\u001b[31m', 'abc[31m', 3],
+    ['zero width signs', 'a\u200bb\u2060c\ufeffd\u00ade', 'abcde', 4],
+    ['selectors behind a letter', 'a\ufe0fb\ufe00c\u{e0100}d', 'abcd', 3],
+    ['a second selector', '❤\ufe0f\ufe0f\ufe0e', '❤\ufe0f', 2],
+    ['a selector behind a digit', '1\ufe0f2\ufe0e', '12', 2],
+    ['joiners between Latin letters', 'a\u200db\u200cc', 'abc', 2],
+    ['several joiners', 'می\u200c\u200cخواهم', 'میخواهم', 2],
+    ['joiners behind an emoji', '👩\u200d\u200d x\u200d', '👩 x', 3],
+    ['a joiner that hides a selector', '👩\u200d\ufe0f👩', '👩\u200d👩', 1],
+    ['half a character', 'a\ud83db', 'ab', 1],
+    ['nothing but hidden signs', `\u200b\u200d${tags}`, '', 9],
+  ])('loses %s', (_name, text, clean, removed) => {
+    expect(cleanSelection(text)).toEqual({ text: clean, removed });
+    expect(cleanSelection(clean)).toEqual({ text: clean, removed: 0 });
+    expect(refused(text)).toBe(true);
+  });
+
+  it.each([
+    'Baris satu\n\n\tBaris dua',
+    '👩‍👩‍👧‍👦 👩🏽‍🚀 ❤️‍🔥 🏳️‍🌈 1️⃣ #️⃣ ☎︎ ✌🏿 🇮🇩',
+    'می‌خواهم کتاب‌ها را بخوانم',
+    'क्षत्रिय क्‍ष र्‍य हिन्दी में',
+    'العربية עברית 中文 ไทย Jawa ꦗꦮ',
+    '<img src=x onerror=alert(1)> & “kutipan”',
+  ])('keeps %s', (text) => {
+    expect(cleanSelection(text)).toEqual({ text, removed: 0 });
+    expect(refused(text)).toBe(false);
+  });
+
+  it('writes line ends in one way and has no space at its ends', () => {
+    expect(cleanSelection(' \u200b a\r\nb\rc\u2028d\u0085e\ff \n')).toEqual({
+      text: 'a\nb\nc\nd\ne\nf',
+      removed: 1,
+    });
+    expect(refused(' a')).toBe(true);
+    expect(refused('a\r\nb')).toBe(true);
+  });
+
+  it('never changes a cleaned text again', () => {
+    const signs = Array.from('aé1#\n 👩❤🏽🇮می क्❤\u20e3').concat([
+      '\u200c',
+      '\u200d',
+      '\ufe0e',
+      '\ufe0f',
+      '\ufe01',
+      '\u202e',
+      '\u{e0061}',
+      '\r',
+      '\u200b',
+    ]);
+    let seed = 7;
+    const next = (): string => {
+      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+      return signs[(seed >> 8) % signs.length] ?? '';
+    };
+    for (let round = 0; round < 3_000; round += 1) {
+      const { text } = cleanSelection(Array.from({ length: 14 }, next).join(''));
+      expect(cleanSelection(text)).toEqual({ text, removed: 0 });
+    }
+  });
+
+  it('counts the limit after cleaning, and checks the title as well', () => {
+    const text = `${'x'.repeat(MAX_SELECTION_CHARS)}${'\u200b'.repeat(50)}`;
+    expect(refused(text)).toBe(true);
+    expect(refused(cleanSelection(text).text)).toBe(false);
+    const titled = (title: string) => ({
+      ...{ kind: 'aihub.selection', version: 1, id: uuid(1), text: 'Teks' },
+      source: { title, url: 'https://contoh.test/' },
+    });
+    expect(accepts(SelectionHandoffSchema, titled('Judul'))).toBe(true);
+    expect(accepts(SelectionHandoffSchema, titled('Judul\u202e'))).toBe(false);
   });
 });
 

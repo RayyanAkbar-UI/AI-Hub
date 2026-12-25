@@ -172,6 +172,7 @@ const crossFieldRules = {
     'input is not blank if a step uses it',
   ],
   SelectionHandoff: [
+    'text and source.title are in the form that cleanSelection returns, without hidden or direction characters and without space at both ends',
     'source.url is http or https, without name, password, query and fragment, in the form that sourceUrlOf returns, with at most 2000 characters',
   ],
   CreditStatement: ['balance.available is granted minus reserved minus settled'],
