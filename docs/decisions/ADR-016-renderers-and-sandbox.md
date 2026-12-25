@@ -114,4 +114,5 @@ None has an install script or a known advisory in the npm service. All are free.
 - A chart has six colors. A pie with more slices repeats them.
 - "The same bytes" holds for the same version of AI Hub and Node. Another version of zlib can pack differently.
 - `DOCUMENT_LIMITS.totalChars` also counts the names of the kinds of cells, so a workbook holds about 8,000 to 10,000 formulas and not 20,000.
+- Excel keeps the sheet name "History" for itself, in any case. A sheet with that name gets an underscore behind it, or more until the name is free. The reaction of Excel itself is NOT RUN.
 - The sandbox was tested on Linux. On Windows it is NOT RUN.

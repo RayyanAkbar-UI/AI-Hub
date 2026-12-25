@@ -228,8 +228,20 @@ const sheetParts = async (
 const drawing = (columns: number, row: number): string =>
   `${XML}<xdr:wsDr xmlns:xdr="${DRAWING}/spreadsheetDrawing" xmlns:a="${DRAWING}/main"><xdr:oneCellAnchor><xdr:from><xdr:col>${columns + 1}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${row}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="6480000" cy="3780000"/><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="2" name="Chart 1"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>${chartFrame('rId1')}</xdr:graphicFrame><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>`;
 
+/** Excel keeps the name "History" for itself, whatever the case. Such a sheet gets underscores. */
+const withFreeNames = (sheets: readonly Sheet[]): Sheet[] => {
+  const taken = new Set(sheets.map(({ name }) => name.toLowerCase()));
+  return sheets.map((sheet) => {
+    if (sheet.name.toLowerCase() !== 'history') return sheet;
+    let name = `${sheet.name}_`;
+    while (taken.has(name.toLowerCase())) name += '_';
+    return { ...sheet, name };
+  });
+};
+
 export const renderWorkbook = async (book: Workbook, pace: Pace): Promise<Buffer> => {
-  const { sheets, locale, title, createdAt, language } = book;
+  const { locale, title, createdAt, language } = book;
+  const sheets = withFreeNames(book.sheets);
   const formatter = createFormatter(locale);
   const parts: Part[] = [];
   const types: [string, string][] = [

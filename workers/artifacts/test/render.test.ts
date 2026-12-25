@@ -277,6 +277,42 @@ describe('text that looks like something else', () => {
     expect(textsOf(parts, 'xl/charts/chart1.xml', 'a:t')).toEqual(['</a:t>']);
   });
 
+  it('does not use the sheet name that Excel keeps for itself', async () => {
+    const sheet = (name: string) => ({
+      name,
+      columns: [
+        { header: 'A', format: 'general' as const },
+        { header: 'B', format: 'general' as const },
+      ],
+      rows: [[text('x'), number(1)]],
+      chart: {
+        type: 'bar' as const,
+        title: 'x',
+        labelColumn: 0,
+        valueColumns: [1],
+        firstRow: 0,
+        lastRow: 0,
+      },
+    });
+    const parts = partsOf(
+      await render({
+        format: 'xlsx',
+        title: 'x',
+        sheets: ['hiSTory', 'History_', 'History 2'].map(sheet),
+      }),
+    );
+    const book = xmlOf(parts, 'xl/workbook.xml');
+    expect(findAll(book, 'sheet').map(({ attributes }) => attributes.name)).toEqual([
+      'hiSTory__',
+      'History_',
+      'History 2',
+    ]);
+    expect(findAll(book, 'definedName')[0]?.text).toBe("'hiSTory__'!$1:$2");
+    const references = findAll(xmlOf(parts, 'xl/charts/chart1.xml'), 'c:f');
+    expect(references).toHaveLength(3);
+    for (const reference of references) expect(reference.text).toMatch(/^'hiSTory__'!/);
+  });
+
   it('stays text in PowerPoint', async () => {
     const parts = partsOf(
       await render({
