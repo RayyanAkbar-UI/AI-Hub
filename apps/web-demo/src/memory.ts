@@ -40,6 +40,8 @@ export const formatSize = (locale: Locale, bytes: number): string => {
   return new Intl.NumberFormat(FORMAT_LOCALE[locale], {
     style: 'unit',
     unit,
+    // Short, a browser writes "47 byte" in English.
+    unitDisplay: unit === 'byte' ? 'long' : 'short',
     maximumFractionDigits: 1,
   }).format(value);
 };
