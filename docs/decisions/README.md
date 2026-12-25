@@ -24,6 +24,7 @@ Rayyan accepted ADR-001 to ADR-008 at gate G0 on 2026-12-23, including their doc
 | [ADR-018](ADR-018-created-files.md) | Tasks that create files, and their charge | accepted |
 | [ADR-019](ADR-019-models-workflows-extension.md) | Several models, instructions, temporary chat, workflows and the browser extension, contract 2.7.0 | proposed |
 | [ADR-021](ADR-021-browser-extension.md) | Browser extension: access, handover and what a hostile page can do, contract 2.8.0 | proposed |
+| [ADR-022](ADR-022-workflow-runner.md) | How a workflow runs, goes on after a crash, and ends | proposed |
 
 [DEPENDENCY-INVENTORY.md](DEPENDENCY-INVENTORY.md) lists every npm package and its license. [RUST-DEPENDENCIES.md](../../apps/desktop/RUST-DEPENDENCIES.md) does the same for the Windows app.
 

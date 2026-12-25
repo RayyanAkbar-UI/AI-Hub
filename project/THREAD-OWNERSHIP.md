@@ -69,3 +69,4 @@ Phase 4, approved by COORD on 2026-12-25. Not founder approvals.
 | P4-02 | `apps/web-demo/src`: `App.tsx`, `extension.ts`, `server-main.tsx` | The place of the receiver on the server page |
 | P4-02 | `scripts/licenses.ts` | The extension counts as shipped |
 | P4-02 | `packages/ui/test/design-system.test.ts` | The test against raw colors also reads the extension. No check is removed. |
+| P4-03 | `docs/decisions/ADR-022`, its row in `docs/decisions/README.md`, `planning/TASKS.csv` | The record of what ADR-019 leaves open, and the state of the task |
