@@ -58,6 +58,7 @@ const stateWith = (conversations: Uuid[], messages: Message[] = []): LocalState 
   consents: [],
   files: [],
   artifacts: [],
+  memoryRevision: 0,
   draft: { text: '', taskType: 'ask', modelId: null, editId: uuid(8) },
   simulatedCreditBalance: simulatedCredits(1_000),
 });

@@ -14,6 +14,14 @@ export const Sha256Schema = z.string().regex(/^[0-9a-f]{64}$/);
 
 export const CountSchema = z.int().nonnegative();
 
+/**
+ * Rises by one with every change of the memory consent. Whoever adds, allows
+ * or uses something names the revision that was on the screen when the person acted, and nobody on
+ * the way replaces it by a newer one. So a late request from before a withdrawal restores and uses
+ * nothing, also if the person has consented again since.
+ */
+export const MemoryRevisionSchema = CountSchema;
+
 export const RunModeSchema = z.enum(['mock', 'local', 'live']);
 export type RunMode = z.infer<typeof RunModeSchema>;
 

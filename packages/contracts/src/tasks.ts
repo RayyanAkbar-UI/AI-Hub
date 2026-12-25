@@ -6,6 +6,7 @@ import {
   CapabilitySchema,
   CouncilStageSchema,
   CountSchema,
+  MemoryRevisionSchema,
   ModelIdSchema,
   RunModeSchema,
   TimestampSchema,
@@ -95,6 +96,11 @@ export const TaskRequestSchema = z
     attachmentIds: z.array(UuidSchema).max(MAX_ATTACHMENTS),
     outputFormat: OutputFormatSchema.optional(),
     memoryScope: MemoryScopeSchema,
+    /**
+     * `LocalState.memoryRevision` when the person asked. A task that uses notes or uploaded files
+     * needs it on the server, for the estimate and for the start.
+     */
+    memoryRevision: MemoryRevisionSchema.optional(),
     /** A ceiling the user accepts. The server's own limits still apply. */
     maxCharge: ChargeSchema,
     maxOutputTokens: z.int().positive().max(1_000_000),

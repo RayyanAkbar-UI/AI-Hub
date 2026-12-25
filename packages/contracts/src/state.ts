@@ -10,7 +10,7 @@ import {
 } from './content.ts';
 import { StoredFileSchema } from './files.ts';
 import { SimulatedCreditsSchema } from './money.ts';
-import { ModelIdSchema, UuidSchema } from './primitives.ts';
+import { MemoryRevisionSchema, ModelIdSchema, UuidSchema } from './primitives.ts';
 import { MAX_PROMPT_CHARS, TaskTypeSchema } from './tasks.ts';
 
 export const LOCAL_STATE_VERSION = 2;
@@ -51,6 +51,8 @@ export const LocalStateSchema = z.strictObject({
    */
   files: z.array(StoredFileSchema).default([]),
   artifacts: z.array(ArtifactSchema).default([]),
+  /** Of the same moment as the lists above. Stays 0 in the demo. */
+  memoryRevision: MemoryRevisionSchema.default(0),
   draft: DraftSchema,
   simulatedCreditBalance: SimulatedCreditsSchema,
 });

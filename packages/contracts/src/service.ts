@@ -7,7 +7,12 @@ import type { RunMode, Uuid } from './primitives.ts';
 import type { Draft, LocalState } from './state.ts';
 import type { Estimate, TaskRequest, Usage } from './tasks.ts';
 
-/** `epoch` is always the epoch of the state that was on the screen when the person acted. */
+/**
+ * `epoch` and `memoryRevision` are always those of the state that was on the screen when the person
+ * acted. A client passes them on or refuses the call. It never fills in or raises a revision, also
+ * not when it repeats a call. The demo has no server and ignores the revision. A client with
+ * `files` refuses a call that needs one and has none with FORBIDDEN.
+ */
 export interface EstimateInput {
   readonly request: TaskRequest;
   readonly epoch: Uuid;
@@ -46,6 +51,7 @@ export interface SaveNoteInput {
   readonly id: Uuid;
   readonly projectId: Uuid;
   readonly text: string;
+  readonly memoryRevision?: number;
   readonly epoch: Uuid;
 }
 
@@ -60,6 +66,8 @@ export interface SetConsentInput {
   readonly consentVersion: string;
   /** Language on the screen when the person decided. */
   readonly displayedLocale: Locale;
+  /** Only for `project_memory`. */
+  readonly memoryRevision?: number;
   readonly epoch: Uuid;
 }
 
@@ -86,6 +94,7 @@ export interface UploadFileInput {
   readonly projectId: Uuid;
   readonly name: string;
   readonly bytes: Uint8Array<ArrayBuffer>;
+  readonly memoryRevision: number;
   readonly epoch: Uuid;
 }
 

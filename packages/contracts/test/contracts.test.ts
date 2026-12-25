@@ -341,6 +341,7 @@ describe('preferences and state', () => {
       consents: [],
       files: [],
       artifacts: [],
+      memoryRevision: 0,
     });
     // The frozen file keeps the two forms apart in the same way.
     const { acceptedInput, schemas } = contractJsonSchema() as Record<

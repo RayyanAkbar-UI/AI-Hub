@@ -55,7 +55,8 @@ This record fixes the shared contract and the rules. P3-01 and P3-02 build the t
 | Case | Rule |
 | --- | --- |
 | A task is running with a note or file that is deleted, also through its project or the withdrawal | The server stops the task. The deletion marks it in its own transaction, and no text of it is stored after that. It is charged like any other stop. The selection of the context is stored in one transaction with the check of the consent, so a task is either stopped or finds nothing. |
-| An older request arrives late | Requests that add something carry `memoryRevision`, which rises with every change of the consent. An older one gets `FORBIDDEN`, also after a new consent. A repeated consent decision that already took effect changes nothing. |
+| An older request arrives late | Every request that adds a note or file or changes the consent carries `memoryRevision`, which rises with every change of the consent. So does a task that uses notes or uploads, for the estimate and for the start. An older or missing revision gets `FORBIDDEN`, also after a new consent. A repeated consent decision that already took effect changes nothing. |
+| The way of the revision | `Library` gives it to `LocalState` together with the lists of the same moment. The interface takes it from the state on the screen when the person acts, and it goes unchanged through `AiHubClient` to the server. No part on the way fills in or raises it, also not in another tab or in a repeated call. The demo has no server and ignores it. |
 | A deleted item is sent again | The ID of a deleted project, note or file is kept without content until the account is deleted, and is never accepted again. This also covers items inside a deleted project. |
 | An answer repeats something from a note | **The answer stays**, in its conversation and in the events of its run. AI Hub cannot tell which words came from where. The interface says so before a withdrawal or deletion. The person can delete the conversation, and deleting the account deletes the events. |
 | Export and replay of a run | Show the same list of IDs, so nothing of a deleted source comes back |
@@ -81,7 +82,8 @@ This record fixes the shared contract and the rules. P3-01 and P3-02 build the t
 | `StoredFile`, `FileName`, upload limits | Uploaded files |
 | `Library` and the request bodies next to it, with `memoryRevision` | Routes of P3-02, see below |
 | `UsedContextList`, event `context.used`, `Message.usedContext` | What a task got |
-| `LocalState.files`, `LocalState.artifacts` | Lists for the interface, empty in the demo |
+| `LocalState.files`, `artifacts` and `memoryRevision` | For the interface, empty and 0 in the demo |
+| `memoryRevision` in `TaskRequest` and in the calls of `AiHubClient` | The revision the person saw, see above |
 | `AiHubClient.files` | Optional, so that a client without files needs no change |
 | `AccountExport`: five new lists | Read as empty in an older export |
 

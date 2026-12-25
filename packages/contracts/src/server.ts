@@ -11,7 +11,13 @@ import { JobSchema, RunEventSchema } from './jobs.ts';
 import { LocaleSchema } from './locale.ts';
 import { ModelDescriptorSchema, UnavailableReasonSchema } from './models.ts';
 import { SimulatedCreditsSchema } from './money.ts';
-import { CountSchema, RunModeSchema, TimestampSchema, UuidSchema } from './primitives.ts';
+import {
+  CountSchema,
+  MemoryRevisionSchema,
+  RunModeSchema,
+  TimestampSchema,
+  UuidSchema,
+} from './primitives.ts';
 import { TaskRequestSchema } from './tasks.ts';
 
 /* Bodies of the local server's /api/v1. Estimates, jobs and run events keep their own schemas. */
@@ -129,13 +135,6 @@ export const DecideActionRequestSchema = z.strictObject({
 export type DecideActionRequest = z.infer<typeof DecideActionRequestSchema>;
 
 /* Projects, notes and files (ADR-015). The page chooses new IDs, so a repeated call changes nothing. */
-
-/**
- * Rises by one with every change of the memory consent. A request that adds something names the
- * revision that its page knew. So a late request from before a withdrawal restores nothing, also
- * if the person has consented again since.
- */
-const MemoryRevisionSchema = CountSchema;
 
 /**
  * GET /library: everything a person keeps on the server, without the bytes of the files. Every

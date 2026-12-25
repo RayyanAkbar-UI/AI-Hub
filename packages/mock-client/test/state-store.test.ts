@@ -85,6 +85,7 @@ describe('upgrade from version 1', () => {
       consents: [],
       files: [],
       artifacts: [],
+      memoryRevision: 0,
       draft: { ...versionOne.draft, editId: state.draft.editId },
     });
   });

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   AccountExportSchema,
   DOCUMENT_LIMITS,
@@ -12,7 +12,12 @@ import {
   RunEventSchema,
   SaveNoteRequestSchema,
   SetMemoryConsentRequestSchema,
+  TaskRequestSchema,
   UploadFileRequestSchema,
+  type LocalState,
+  type SaveNoteInput,
+  type SetConsentInput,
+  type UploadFileInput,
 } from '../src/index.ts';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -230,6 +235,17 @@ describe('files and context', () => {
     }
   });
 
+  it('carries the revision from the state on the screen to the request', () => {
+    expectTypeOf<LocalState['memoryRevision']>().toEqualTypeOf<number>();
+    expectTypeOf<UploadFileInput['memoryRevision']>().toEqualTypeOf<number>();
+    expectTypeOf<SaveNoteInput['memoryRevision']>().toEqualTypeOf<number | undefined>();
+    expectTypeOf<SetConsentInput['memoryRevision']>().toEqualTypeOf<number | undefined>();
+    const { shape } = TaskRequestSchema;
+    expect(accepts(shape.memoryRevision, undefined)).toBe(true);
+    expect(accepts(shape.memoryRevision, 3)).toBe(true);
+    expect(accepts(shape.memoryRevision, -1)).toBe(false);
+  });
+
   const item = (n: number, usedChars = 1) => ({
     source: 'note',
     sourceId: uuid(n),
@@ -287,7 +303,7 @@ describe('files and context', () => {
       draft: { text: '', taskType: 'ask', modelId: null, editId: uuid(2) },
       simulatedCreditBalance: 100,
     });
-    expect(state).toMatchObject({ files: [], artifacts: [] });
+    expect(state).toMatchObject({ files: [], artifacts: [], memoryRevision: 0 });
     const account = {
       id: uuid(1),
       displayName: 'Penguji',
