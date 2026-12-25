@@ -5,7 +5,7 @@ import {
   type TaskRequest,
   type Usage,
 } from '@ai-hub/contracts';
-import { sampleArtifacts, sampleFileFor } from '@ai-hub/fixtures';
+import { sampleFileFor } from '@ai-hub/fixtures';
 import { resolveResponseLanguage } from '@ai-hub/i18n';
 import {
   createTaskRecord,
@@ -25,6 +25,7 @@ import {
 } from '@ai-hub/providers';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { uploadsOf } from './context.ts';
 import { errorData } from './errors.ts';
 import type { ExecutionUsage, RunExecutor } from './executor.ts';
 
@@ -58,7 +59,8 @@ const requireRunnable = (request: TaskRequest, { flow }: TaskPlan): void => {
   if (flow && !request.toolPolicy.allowedCapabilities.includes(flow.capability)) {
     throw refuse('CAPABILITY_UNAVAILABLE');
   }
-  if (request.attachmentIds.some((id) => !sampleArtifacts.some((file) => file.id === id))) {
+  // The server checks that they exist in the project. Without a project, they cannot.
+  if (request.projectId === undefined && uploadsOf(request).length > 0) {
     throw refuse('INVALID_INPUT');
   }
 };
@@ -135,6 +137,7 @@ export const createEngine = (options: EngineOptions = {}): RunExecutor => {
       };
     },
 
+    // P3-03 hands `context` to the model and connects `storeFile` to the renderer.
     run: async function* ({ runId, request, signal, decision }) {
       let prepared: Awaited<ReturnType<typeof prepare>>;
       try {

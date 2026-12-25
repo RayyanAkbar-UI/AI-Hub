@@ -206,8 +206,9 @@ export const listConsents = (app: Pool, accountId: Uuid): Promise<StoredConsent[
   });
 
 /**
- * Deletes the name, address, password, sessions, estimates and runs with their events. The
- * ledger, reservations, consents and audit records stay under an ID that leads to nobody.
+ * Deletes the name, address, password, sessions, estimates, runs with their events, projects,
+ * notes, files and everything about the memory consent. The ledger, reservations, consents to the
+ * test and audit records stay under an ID that leads to nobody.
  * Repeating it changes nothing.
  */
 export const deleteAccountData = (app: Pool, accountId: Uuid): Promise<void> =>
@@ -225,6 +226,10 @@ export const deleteAccountData = (app: Pool, accountId: Uuid): Promise<void> =>
       [accountId],
     );
     if (unfinished) throw new StorageError('unfinished_runs');
+    // Notes and uploads go with their projects.
+    for (const table of ['artifacts', 'projects', 'deleted_items', 'memory_consents']) {
+      await client.query(`DELETE FROM ${table} WHERE owner_id = $1`, [accountId]);
+    }
     await client.query('DELETE FROM runs WHERE owner_id = $1', [accountId]);
     await client.query('DELETE FROM estimates WHERE owner_id = $1', [accountId]);
     await client.query(
@@ -232,7 +237,8 @@ export const deleteAccountData = (app: Pool, accountId: Uuid): Promise<void> =>
       [accountId],
     );
     await client.query(
-      `UPDATE accounts SET status = 'deleted', deleted_at = now(), epoch = gen_random_uuid()
+      `UPDATE accounts SET status = 'deleted', deleted_at = now(), epoch = gen_random_uuid(),
+         memory_revision = 0
        WHERE id = $1`,
       [accountId],
     );

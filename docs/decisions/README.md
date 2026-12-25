@@ -19,6 +19,7 @@ Rayyan accepted ADR-001 to ADR-008 at gate G0 on 2026-12-23, including their doc
 | [ADR-013](ADR-013-local-server.md) | Local server, sign-in, database and simulated ledger | accepted |
 | [ADR-014](ADR-014-server-page.md) | Page for the local server | accepted |
 | [ADR-015](ADR-015-files-projects-memory.md) | Created files, projects, memory and uploads, contract 2.5.0 | proposed |
+| [ADR-017](ADR-017-library-storage.md) | Storage of projects, notes, files and memory | proposed |
 
 [DEPENDENCY-INVENTORY.md](DEPENDENCY-INVENTORY.md) lists every npm package and its license. [RUST-DEPENDENCIES.md](../../apps/desktop/RUST-DEPENDENCIES.md) does the same for the Windows app.
 

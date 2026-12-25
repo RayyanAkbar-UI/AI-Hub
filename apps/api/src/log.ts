@@ -28,6 +28,7 @@ export type LogEvent =
   | 'runs.recovered'
   | 'run.finished'
   | 'run.executor_failed'
+  | 'run.context_failed'
   | 'run.not_stored'
   /** Has the code of what went wrong. The person sees UNKNOWN_USAGE. */
   | 'run.usage_unknown'

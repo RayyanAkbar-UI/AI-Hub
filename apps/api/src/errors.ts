@@ -9,7 +9,7 @@ const ANSWERS = {
   MODE_DISABLED: [403, 'Only mock mode is switched on', false],
   RUNS_PAUSED: [503, 'New runs are paused for everyone', true],
   CAPABILITY_UNAVAILABLE: [422, 'The model or function is not available', false],
-  QUOTA_EXCEEDED: [402, 'Not enough simulated credits', false],
+  QUOTA_EXCEEDED: [402, 'Not enough simulated credits or no room left', false],
   ESTIMATE_EXPIRED: [409, 'The estimate has expired', true],
   RATE_LIMITED: [429, 'Too many attempts', true],
   STATE_RESET: [409, 'The data of this account was deleted', false],
@@ -57,6 +57,11 @@ const STORAGE: Readonly<Record<StorageRefusal, readonly [ErrorCode, FailureStatu
   not_an_admin: ['FORBIDDEN'],
   unfinished_runs: ['INVALID_INPUT', 409],
   result_conflict: ['INVALID_INPUT', 409],
+  memory_refused: ['FORBIDDEN'],
+  // The next two say no more than that something in the request is wrong.
+  unknown_context: ['INVALID_INPUT'],
+  id_refused: ['INVALID_INPUT'],
+  store_full: ['QUOTA_EXCEEDED', 409],
 };
 
 /** Everything that is not a known refusal is a fault of the server. */

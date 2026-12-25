@@ -1,4 +1,5 @@
 import {
+  AiHubError,
   simulatedCredits,
   type Account,
   type CreatedInvite,
@@ -15,7 +16,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { connect, createServer, type AddressInfo, type Socket } from 'node:net';
 import { join } from 'node:path';
-import type { ExecutionResult, RunExecutor } from '../src/executor.ts';
+import type { EventBody, ExecutionResult, RunExecutor } from '../src/executor.ts';
 import { createLog } from '../src/log.ts';
 import { startServer, type RunningServer } from '../src/server.ts';
 import { setUp } from '../src/setup.ts';
@@ -46,10 +47,22 @@ export type Script =
   | 'bad-event'
   | 'no-usage'
   | 'late-answer'
-  | 'slow-cleanup';
+  | 'slow-cleanup'
+  /** Repeats all that it was given from the project. */
+  | 'echo'
+  /** The same, then waits, ignores the stop, and says it once more before it completes. */
+  | 'echo-twice'
+  /** Says it once, waits, ignores the stop, and completes without another word. */
+  | 'echo-end'
+  /** Creates a file from the second word on. */
+  | 'file'
+  /** Waits before it creates the file. */
+  | 'late-file';
 
 export interface TestExecutor extends RunExecutor {
   readonly started: Uuid[];
+  /** What each run was given from the project. */
+  readonly given: Map<Uuid, Parameters<RunExecutor['run']>[0]['context']>;
   /** Runs whose `finally` has ended. */
   readonly cleaned: Uuid[];
   /** Those of them whose signal was already aborted when `finally` began. */
@@ -62,10 +75,12 @@ export interface TestExecutor extends RunExecutor {
 export const createTestExecutor = (): TestExecutor => {
   const started: Uuid[] = [];
   const cleaned: Uuid[] = [];
+  const given: TestExecutor['given'] = new Map();
   const abortedFirst: Uuid[] = [];
   let released = Promise.withResolvers<undefined>();
   return {
     started,
+    given,
     cleaned,
     abortedFirst,
     releaseAll: () => {
@@ -76,17 +91,25 @@ export const createTestExecutor = (): TestExecutor => {
       models: [],
       sources: [{ name: 'Stand-in', mode: 'mock', unavailableReason: 'not_installed' }],
     }),
-    quote: async () => ({
+    quote: async ({ prompt }) => ({
       worstCase: simulatedCredits(WORST_CASE),
       priceVersion: 'test-1',
       limits: { maxOutputTokens: 100, maxSteps: 1, timeoutSeconds: 30 },
-      totalSeconds: 1,
+      // Those that a test ends itself must not be stopped before that.
+      totalSeconds: /^(echo|late-file|wait kopi)/.test(prompt) ? 60 : 1,
       breakdown: [],
       featureFlags: [],
       warnings: ['simulated'],
     }),
-    run: async function* ({ runId, request, signal }): AsyncGenerator<never, ExecutionResult> {
+    run: async function* ({
+      runId,
+      request,
+      signal,
+      context,
+      storeFile,
+    }): AsyncGenerator<EventBody, ExecutionResult> {
       started.push(runId);
+      given.set(runId, context);
       const release = released.promise;
       const [script] = request.prompt.split(' ') as [Script];
       const messageId: Uuid = randomUUID();
@@ -127,9 +150,41 @@ export const createTestExecutor = (): TestExecutor => {
           case 'slow-cleanup':
             yield { kind: 'text.delta', payload: { messageId, text: '' } } as never;
             return done(4);
+          case 'echo':
+          case 'echo-end':
+          case 'echo-twice': {
+            const seen = context.map((piece) => piece.text).join('\n') || 'nothing';
+            const echo = { kind: 'text.delta', payload: { messageId, text: seen } } as const;
+            yield echo;
+            if (script === 'echo') return done(4);
+            await release;
+            if (script === 'echo-twice') yield echo;
+            return done(4);
+          }
+          case 'late-file':
+          case 'file': {
+            if (script === 'late-file') await release;
+            const artifact = await storeFile({
+              id: randomUUID(),
+              displayName: 'laporan (uji).pdf',
+              mime: 'application/pdf',
+              extension: 'pdf',
+              content: new TextEncoder().encode(request.prompt.slice(script.length + 1)),
+            });
+            yield { kind: 'artifact.ready', payload: { artifact } };
+            yield text;
+            return done(4);
+          }
           case 'no-usage':
             return { status: 'completed', messageId, usage: { kind: 'unknown' } };
         }
+      } catch (error) {
+        // Like the engine: a file that was refused ends the run, and nothing was used.
+        if (!(error instanceof AiHubError)) throw error;
+        const usage = { kind: 'none' } as const;
+        return signal.aborted
+          ? { status: 'cancelled', usage }
+          : { status: 'failed', code: error.data.code, usage };
       } finally {
         if (signal.aborted) abortedFirst.push(runId);
         if (script === 'slow-cleanup') await release;
