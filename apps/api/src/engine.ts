@@ -88,11 +88,11 @@ const documentFormatOf = ({
 const sampleOf = ({ taskType, outputFormat = 'image' }: TaskRequest, locale: Locale) =>
   taskType === 'studio' ? sampleFileFor(outputFormat, locale) : null;
 
-const toGivenText = ({ source, text, isPartial }: ContextPiece): GivenText => ({
-  source,
-  text,
-  isPartial,
-});
+/** Without the IDs, which a model does not need. */
+const toGivenTexts = (context: readonly ContextPiece[]): GivenText[] =>
+  context.flatMap(({ source, text, isPartial }) =>
+    source === 'instruction' ? [] : [{ source, text, isPartial }],
+  );
 
 const reasonOf = ({ data }: AiHubError): FailureReason | undefined =>
   data.details.reason === 'store_full' ? 'store_full' : undefined;
@@ -226,8 +226,8 @@ export const createEngine = (options: EngineOptions = {}): RunExecutor => {
           locale,
           file: sampleOf(request, locale),
           document,
-          // Without the IDs, which a model does not need.
-          given: contextNeedOf(request) && input.context.map(toGivenText),
+          given: contextNeedOf(request)?.project && toGivenTexts(input.context),
+          instruction: input.context.find(({ role }) => role === 'instruction')?.text,
           signal,
           now: () => new Date(),
           newId: randomUUID,

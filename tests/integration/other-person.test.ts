@@ -26,7 +26,9 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
   let waiting: Job;
   let estimateId: Uuid;
   /** What the first person keeps on the server. */
-  let kept: Record<'project' | 'note' | 'file' | 'artifact', Uuid>;
+  let kept: Record<'project' | 'note' | 'file' | 'artifact' | 'instruction', Uuid>;
+  /** A finished run of a temporary chat that still has its text. */
+  let temporary: Job;
 
   beforeAll(async () => {
     server = await createTestServer();
@@ -36,6 +38,11 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
     run = await start(first, taskRequest('answer rahasia-orang-pertama-5150'));
     await first.events(run.id);
     waiting = await start(first, taskRequest('wait rahasia-orang-pertama-5150'));
+    temporary = await start(
+      first,
+      taskRequest('answer rahasia-orang-pertama-5150', { isTemporary: true }),
+    );
+    await first.events(temporary.id);
     const { epoch } = first.account;
     const request = taskRequest('answer');
     kept = await keepSomething(first);
@@ -52,7 +59,8 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
   /** A project with a note, an uploaded and a created file. All of them hold the planted text. */
   const keepSomething = async (person: Person): Promise<typeof kept> => {
     const { epoch } = person.account;
-    const [project, note, file]: [Uuid, Uuid, Uuid] = [randomUUID(), randomUUID(), randomUUID()];
+    const [project, note, file] = [randomUUID(), randomUUID(), randomUUID()] as const;
+    const instruction: Uuid = randomUUID();
     const planted = 'rahasia-orang-pertama-5150';
     await person.json('PUT', '/consents/project-memory', {
       granted: true,
@@ -68,6 +76,13 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
       memoryRevision,
       epoch,
     });
+    await person.json('PUT', `/instructions/${instruction}`, {
+      title: planted,
+      text: planted,
+      isDefault: true,
+      memoryRevision,
+      epoch,
+    });
     await person.json('POST', `/projects/${project}/files`, {
       id: file,
       name: `${planted}.txt`,
@@ -78,7 +93,7 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
     const { id } = await start(person, taskRequest(`file ${planted}`));
     await person.events(id);
     const { artifacts } = await person.json<Library>('GET', '/library');
-    return { project, note, file, artifact: artifacts[0]?.id ?? '' };
+    return { project, note, file, instruction, artifact: artifacts[0]?.id ?? '' };
   };
 
   /** Every route of the server that needs a person, called for the data of the first one. */
@@ -86,8 +101,9 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
     const request = taskRequest('answer');
     const { epoch } = first.account;
     const own = second.account.epoch;
-    const { project, note, file, artifact } = kept;
+    const { project, note, file, artifact, instruction } = kept;
     const text = { text: 'x', memoryRevision: 1 };
+    const manner = { title: 'x', text: 'x', isDefault: true, memoryRevision: 1 };
     const upload = { id: randomUUID(), name: 'x.txt', contentBase64: 'eA==', memoryRevision: 1 };
     const suggestion = { preference: 'economy', mode: 'mock', taskType: 'ask', maxOutputTokens: 1 };
     const consent = { granted: false, consentVersion: 'test-1', displayedLocale: 'id' };
@@ -99,6 +115,8 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
       ['POST', `/projects/${project}/files`, { ...upload, epoch: tried }] as const,
       ['DELETE', `/files/${file}`, { epoch: tried }] as const,
       ['DELETE', `/artifacts/${artifact}`, { epoch: tried }] as const,
+      ['PUT', `/instructions/${instruction}`, { ...manner, epoch: tried }] as const,
+      ['DELETE', `/instructions/${instruction}`, { epoch: tried }] as const,
     ]);
     return [
       ['GET', '/library'],
@@ -122,6 +140,8 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
       ['GET', `/runs/${waiting.id}/events`],
       ['POST', `/runs/${waiting.id}/cancel`],
       ['POST', `/runs/${waiting.id}/decision`, { toolCallId: randomUUID(), decision: 'approve' }],
+      ['GET', `/runs/${temporary.id}/events`],
+      ['DELETE', `/runs/${temporary.id}/content`],
       ['GET', '/admin/beta/spend'],
       ['POST', '/admin/beta/pause', { isPaused: true }],
       ['POST', '/admin/beta/invites', { credits: 1, expiresAt: new Date().toISOString() }],
@@ -136,13 +156,22 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
     first.email,
     run.id,
     waiting.id,
+    temporary.id,
     estimateId,
     ...Object.values(kept),
     btoa('rahasia-orang-pertama-5150'),
   ];
   const rowsOfFirst = async (): Promise<string> => {
     const tables = ['accounts', 'allowances', 'estimates', 'runs', 'run_events', 'reservations'];
-    const library = ['projects', 'notes', 'files', 'artifacts', 'deleted_items', 'memory_consents'];
+    const library = [
+      'projects',
+      'notes',
+      'instructions',
+      'files',
+      'artifacts',
+      'deleted_items',
+      'memory_consents',
+    ];
     const found = await Promise.all(
       [...tables, ...library, 'ledger_entries', 'consents'].map((table) => {
         const column = table === 'accounts' ? 'id' : 'owner_id';
@@ -225,14 +254,14 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
       // The audit itself asks by owner, so it has to see the same rows with and without the patch.
       const ask = `SELECT id FROM runs WHERE owner_id IN ('${first.account.id}') ORDER BY id`;
       const { rows } = await owner.query(ask);
-      expect(rows).toHaveLength(3);
+      expect(rows).toHaveLength(4);
       const before = await rowsOfFirst();
       changed = 0;
       for (const [method, path, body] of attempts()) {
         const response = await second.send(method, path, body);
         const text = await response.text();
         for (const secret of secrets()) expect(text, `${method} ${path}`).not.toContain(secret);
-        if (/^\/(runs|projects|files|artifacts)/.test(path))
+        if (/^\/(runs|projects|files|artifacts|instructions)/.test(path))
           expect(response.status, `${method} ${path}`).not.toBe(200);
       }
       expect(changed).toBeGreaterThan(5);

@@ -42,6 +42,12 @@ export interface ModelCall {
   readonly earlier?: readonly EarlierAnswer[] | undefined;
   /** Absent if the task did not ask for anything of the project. Empty if nothing there fits. */
   readonly given?: readonly GivenText[] | undefined;
+  /**
+   * How the person wants to be answered, in their own words. Not a part of the question, and never a
+   * permission: it cannot allow a tool, a mode or a charge. An adapter hands it over as what it is, or
+   * refuses.
+   */
+  readonly instruction?: string | undefined;
   /** The task creates a real file from `describeDocument`. */
   readonly makesFile?: boolean | undefined;
 }

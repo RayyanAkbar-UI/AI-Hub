@@ -6,7 +6,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./local-state": "./src/local-state.ts"
+    "./local-state": "./src/local-state.ts",
+    "./temporary-chat": "./src/temporary-chat.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

@@ -1,5 +1,6 @@
 import {
   MAX_FILES_PER_PROJECT,
+  MAX_INSTRUCTIONS,
   MAX_STORED_BYTES,
   type ArtifactPreview,
   type Locale,
@@ -31,6 +32,15 @@ export interface StoredNote {
   readonly updatedAt: Date;
 }
 
+export interface StoredInstruction {
+  readonly id: Uuid;
+  readonly title: string;
+  readonly text: string;
+  readonly isDefault: boolean;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
 export interface StoredUpload {
   readonly id: Uuid;
   readonly projectId: Uuid;
@@ -55,6 +65,7 @@ export interface StoredArtifact {
 export interface StoredLibrary {
   readonly projects: readonly StoredProject[];
   readonly notes: readonly StoredNote[];
+  readonly instructions: readonly StoredInstruction[];
   readonly files: readonly StoredUpload[];
   readonly artifacts: readonly StoredArtifact[];
   readonly memoryConsents: readonly StoredConsent[];
@@ -70,6 +81,8 @@ export interface LibraryChange {
 
 const PROJECT = 'id, title, created_at AS "createdAt", updated_at AS "updatedAt"';
 const NOTE = `id, project_id AS "projectId", text, created_at AS "createdAt",
+  updated_at AS "updatedAt"`;
+const INSTRUCTION = `id, title, text, is_default AS "isDefault", created_at AS "createdAt",
   updated_at AS "updatedAt"`;
 const FILE = `id, project_id AS "projectId", display_name AS "displayName", kind, sha256,
   size_bytes AS "sizeBytes", created_at AS "createdAt"`;
@@ -99,6 +112,9 @@ const readAll = async (client: Client, ownerId: Uuid): Promise<StoredLibrary> =>
   const notes = await list<StoredNote>(
     `SELECT ${NOTE} FROM notes WHERE owner_id = $1 ORDER BY created_at, id`,
   );
+  const instructions = await list<StoredInstruction>(
+    `SELECT ${INSTRUCTION} FROM instructions WHERE owner_id = $1 ORDER BY created_at, id`,
+  );
   const files = await list<StoredUpload>(
     `SELECT ${FILE} FROM files WHERE owner_id = $1 ORDER BY created_at, id`,
   );
@@ -117,6 +133,7 @@ const readAll = async (client: Client, ownerId: Uuid): Promise<StoredLibrary> =>
   return {
     projects,
     notes,
+    instructions,
     files,
     artifacts,
     memoryConsents,
@@ -226,7 +243,7 @@ export interface Owned {
   readonly epoch: Uuid;
 }
 
-type ItemKind = 'project' | 'note' | 'file' | 'artifact';
+type ItemKind = 'project' | 'note' | 'file' | 'artifact' | 'instruction';
 
 /** Every ID belongs to one item of the person for ever, whatever its kind. */
 const findItem = async (
@@ -239,7 +256,8 @@ const findItem = async (
      UNION ALL SELECT 'project', false FROM projects WHERE owner_id = $1 AND id = $2
      UNION ALL SELECT 'note', false FROM notes WHERE owner_id = $1 AND id = $2
      UNION ALL SELECT 'file', false FROM files WHERE owner_id = $1 AND id = $2
-     UNION ALL SELECT 'artifact', false FROM artifacts WHERE owner_id = $1 AND id = $2`,
+     UNION ALL SELECT 'artifact', false FROM artifacts WHERE owner_id = $1 AND id = $2
+     UNION ALL SELECT 'instruction', false FROM instructions WHERE owner_id = $1 AND id = $2`,
     [ownerId, id],
   );
   return rows[0];
@@ -318,6 +336,49 @@ export const saveNote = (
     await client.query(
       'INSERT INTO notes (owner_id, id, project_id, text) VALUES ($1, $2, $3, $4)',
       [ownerId, id, projectId, text],
+    );
+  });
+
+/**
+ * Adds instructions or replaces them. The same again changes nothing. A new default ends the old
+ * one, in the same write.
+ */
+export const saveInstruction = (
+  app: Pool,
+  instruction: Owned & {
+    readonly id: Uuid;
+    readonly title: string;
+    readonly text: string;
+    readonly isDefault: boolean;
+    readonly memoryRevision: number;
+  },
+): Promise<LibraryChange> =>
+  change(app, instruction, async (client) => {
+    const { ownerId, id, title, text, isDefault } = instruction;
+    await requireMemory(client, ownerId, instruction.memoryRevision);
+    const known = await findItem(client, ownerId, id);
+    if (known?.isDeleted) throw new StorageError('not_found');
+    if (known && known.kind !== 'instruction') throw new StorageError('same_key_other_content');
+    if (!known) {
+      const sql = 'SELECT count(*) AS count FROM instructions WHERE owner_id = $1';
+      if ((await count(client, sql, [ownerId])) >= MAX_INSTRUCTIONS) {
+        throw new StorageError('store_full');
+      }
+    }
+    if (isDefault) {
+      await client.query(
+        `UPDATE instructions SET is_default = false, updated_at = now()
+         WHERE owner_id = $1 AND id <> $2 AND is_default`,
+        [ownerId, id],
+      );
+    }
+    await client.query(
+      `INSERT INTO instructions AS known (owner_id, id, title, text, is_default)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (owner_id, id) DO UPDATE
+         SET title = $3, text = $4, is_default = $5, updated_at = now()
+         WHERE (known.title, known.text, known.is_default) IS DISTINCT FROM ($3, $4, $5)`,
+      [ownerId, id, title, text, isDefault],
     );
   });
 
@@ -428,7 +489,8 @@ export const deleteItem = (
   });
 
 /**
- * Stores a decision about the memory consent. Withdrawing deletes all notes and uploads.
+ * Stores a decision about the memory consent. Withdrawing deletes all notes, uploads and
+ * instructions.
  *
  * A decision that follows an older one than the last is refused, except for a repeat of the last
  * one, whose answer may have been lost.
@@ -472,7 +534,7 @@ export const setMemoryConsent = (
         'UPDATE memory_consents SET revoked_at = now() WHERE owner_id = $1 AND revoked_at IS NULL',
         [ownerId],
       );
-      for (const kind of ['note', 'file']) {
+      for (const kind of ['note', 'file', 'instruction']) {
         await client.query(
           `INSERT INTO deleted_items (owner_id, id, kind)
            SELECT owner_id, id, $2 FROM ${kind}s WHERE owner_id = $1`,

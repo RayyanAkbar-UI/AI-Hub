@@ -56,10 +56,12 @@ import {
   requireContext,
   withAnswers,
   withQuestion,
+  withUsedContext,
   type AnswerPlace,
 } from './local-state.ts';
 import type { StateStore } from './state-store.ts';
 import type { TabSignal } from './tab-signal.ts';
+import { createTemporaryMemory, requireTemporaryContext } from './temporary-chat.ts';
 
 export const INITIAL_SIMULATED_CREDITS = simulatedCredits(1_000);
 
@@ -89,6 +91,8 @@ const maxCredits = ({ plan, request: { maxCharge } }: Run): number =>
 /** Created on the first use of a clientRequestId and kept for every retry. */
 interface Start {
   readonly epoch: Uuid;
+  /** Only for a temporary chat: the one that this task belongs to. */
+  readonly chatId: Uuid | undefined;
   readonly payload: string;
   readonly runId: Uuid;
   /** The user message, new or already stored. */
@@ -117,6 +121,8 @@ interface Run {
   readonly start: Start;
   readonly conversationId: Uuid;
   readonly request: TaskRequest;
+  /** The text at the start. A later change does not reach a task that has begun. */
+  readonly instruction: string | undefined;
   /** The language of the results. */
   readonly locale: Locale;
   readonly events: RunEvent[];
@@ -130,6 +136,11 @@ const placeOf = ({ start, conversationId }: Run): AnswerPlace => ({
   questionId: start.questionId,
   conversationId,
 });
+
+/** The instructions of a task were deleted before its answer was stored. */
+class InstructionDeletedError extends Error {
+  override readonly name = 'InstructionDeletedError';
+}
 
 const defaultWait = (milliseconds: number, signal: AbortSignal): Promise<void> =>
   new Promise((resolve) => {
@@ -173,9 +184,14 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
         : (options.scenario?.(request, stage) ?? 'normal'),
   });
 
-  const estimates = new Map<Uuid, { readonly estimate: Estimate; readonly payload: string }>();
+  const estimates = new Map<
+    Uuid,
+    { readonly estimate: Estimate; readonly payload: string; readonly isTemporary: boolean }
+  >();
   /** By epoch and clientRequestId, so work from an old epoch never meets newer work. */
   const starts = new Map<string, Start>();
+  /** Keys of tasks whose temporary chat has ended. They hold no text. */
+  const endedStarts = new Set<string>();
   const runs = new Map<Uuid, Run>();
 
   const emit = (run: Run, body: EventBody): void => {
@@ -217,8 +233,29 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
     run.abort.abort();
   };
 
+  /** Forgets the temporary chat at once. What it has spent stays spent. */
+  const endTemporaryChat = (reason: 'deleted' | 'reset'): void => {
+    const { epoch: chatId } = temporary.state();
+    temporary.clear();
+    for (const [id, run] of runs) {
+      if (run.start.chatId !== chatId) continue;
+      finishCancelled(run, reason);
+      runs.delete(id);
+    }
+    for (const [key, start] of starts) {
+      if (start.chatId !== chatId) continue;
+      starts.delete(key);
+      endedStarts.add(key);
+    }
+    // They hold the question as well.
+    for (const [id, { isTemporary }] of estimates) if (isTemporary) estimates.delete(id);
+  };
+
+  let shownEpoch: Uuid | undefined;
   /** Ends and forgets everything that belongs to another epoch than the stored one. */
   const forgetOlderWork = (epoch: Uuid): void => {
+    if (shownEpoch !== undefined && shownEpoch !== epoch) endTemporaryChat('reset');
+    shownEpoch = epoch;
     for (const [id, run] of runs) {
       if (run.start.epoch === epoch) continue;
       finishCancelled(run, 'reset');
@@ -230,24 +267,43 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
 
   const onPublish = (state: LocalState): void => {
     forgetOlderWork(state.epoch);
-    // The conversation was deleted, here or in another tab.
     for (const run of runs.values()) {
+      if (run.start.chatId !== undefined) continue;
+      // The conversation was deleted, here or in another tab.
       if (!isAsked(placeOf(run), state)) finishCancelled(run, 'deleted');
+      else if (!hasInstruction(run, state) && !run.abort.signal.aborted) {
+        // As on the server, the task stops, and what it has written so far stays.
+        run.abort.abort();
+        stop(run).catch(() => undefined);
+      }
     }
   };
 
-  const { methods, fail, timestamp, enqueue, requireEpoch, commit } = createLocalState<LocalState>({
-    store: options.store,
-    signal: options.signal,
-    now,
-    newId,
-    parse: (value) => LocalStateSchema.safeParse(value).data,
-    createEmpty: () => ({
-      ...createEmptyState(newId),
-      simulatedCreditBalance: INITIAL_SIMULATED_CREDITS,
-    }),
-    onPublish,
-  });
+  /** False if the task was given instructions that no longer exist. */
+  const hasInstruction = ({ request }: Run, { instructions }: LocalState): boolean =>
+    request.instructionId === undefined ||
+    instructions.some(({ id }) => id === request.instructionId);
+
+  const { methods, instructions, fail, timestamp, enqueue, requireEpoch, commit } =
+    createLocalState<LocalState>({
+      store: options.store,
+      signal: options.signal,
+      now,
+      newId,
+      parse: (value) => LocalStateSchema.safeParse(value).data,
+      createEmpty: () => ({
+        ...createEmptyState(newId),
+        simulatedCreditBalance: INITIAL_SIMULATED_CREDITS,
+      }),
+      onPublish,
+    });
+  const temporary = createTemporaryMemory<LocalState>(() => createEmptyState(newId), fail);
+
+  /** Checks what a task refers to, in the place where its conversation is. */
+  const requireStored = (request: TaskRequest, state: LocalState): void => {
+    if (request.isTemporary) requireTemporaryContext(request, temporary.state(), fail);
+    else requireContext(request, state, fail);
+  };
 
   const parseRequest = (input: TaskRequest): TaskRequest => {
     const parsed = TaskRequestSchema.safeParse(input);
@@ -318,14 +374,54 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
 
   /** What the run has written so far, stored below its question. */
   const withRunAnswers = (state: LocalState, run: Run): LocalState =>
-    withAnswers(state, placeOf(run), run.record, timestamp());
+    withUsedContext(
+      withAnswers(state, placeOf(run), run.record, timestamp()),
+      run.job.id,
+      run.events,
+    );
+
+  /** Only inside the queue. For answers that cost nothing. */
+  const keepAnswers = async (run: Run): Promise<void> => {
+    const { epoch, chatId } = run.start;
+    if (chatId === undefined) await commit(epoch, (state) => withRunAnswers(state, run));
+    else temporary.change(chatId, (state) => withRunAnswers(state, run));
+  };
+
+  const requireCharge = (run: Run, state: LocalState): SimulatedCredits => {
+    const credits = run.record.credits();
+    if (state.simulatedCreditBalance < credits) {
+      throw fail('QUOTA_EXCEEDED', 'Another tab used the remaining credits');
+    }
+    // The engine has checked every amount already. This holds even if it is wrong.
+    if (credits > maxCredits(run)) {
+      throw fail('PROVIDER_INVALID_RESPONSE', 'The charge is above the estimate', true);
+    }
+    return credits;
+  };
+
+  /**
+   * The browser stores only the new balance. Nothing there can show later whether it was stored,
+   * so this is tried once.
+   */
+  const completeTemporary = async (run: Run, chatId: Uuid): Promise<void> => {
+    run.record.finish('completed');
+    await commit(run.start.epoch, (state) => {
+      // The chat has ended while this was waiting.
+      if (isFinished(run)) return state;
+      const credits = requireCharge(run, state);
+      return {
+        ...state,
+        simulatedCreditBalance: subtractSimulatedCredits(state.simulatedCreditBalance, credits),
+      };
+    });
+    if (!isFinished(run)) temporary.change(chatId, (state) => withRunAnswers(state, run));
+  };
 
   /** The charge and all answers are one write. If a stop was stored first, nothing changes. */
   const complete = (run: Run): Promise<void> =>
     enqueue(async () => {
       if (isFinished(run)) return;
-      run.record.finish('completed');
-      const credits: SimulatedCredits = run.record.credits();
+      const { chatId } = run.start;
       let isTried = false;
       const write = (): Promise<void> =>
         commit(run.start.epoch, (state) => {
@@ -333,13 +429,9 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
             throw fail('UNKNOWN_USAGE', 'The question was deleted while its answer was stored');
           }
           if (hasAnswer(state, placeOf(run)) || !isAsked(placeOf(run), state)) return state;
-          if (state.simulatedCreditBalance < credits) {
-            throw fail('QUOTA_EXCEEDED', 'Another tab used the remaining credits');
-          }
-          // The engine has checked every amount already. This holds even if it is wrong.
-          if (credits > maxCredits(run)) {
-            throw fail('PROVIDER_INVALID_RESPONSE', 'The charge is above the estimate', true);
-          }
+          if (!hasInstruction(run, state)) throw new InstructionDeletedError();
+          run.record.finish('completed');
+          const credits = requireCharge(run, state);
           isTried = true;
           return {
             ...withRunAnswers(state, run),
@@ -347,14 +439,18 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
           };
         });
       try {
-        await write().catch((error: unknown) => {
-          if (error instanceof AiHubError) throw error;
-          // The write may have been stored even though it reported a failure. The run ID of
-          // the answer shows whether it was, so trying again cannot charge twice.
-          return write();
-        });
+        if (chatId !== undefined) await completeTemporary(run, chatId);
+        else
+          await write().catch((error: unknown) => {
+            if (error instanceof AiHubError || error instanceof InstructionDeletedError)
+              throw error;
+            // The write may have been stored even though it reported a failure. The run ID of
+            // the answer shows whether it was, so trying again cannot charge twice.
+            return write();
+          });
       } catch (error) {
         if (isStateReset(error)) finishCancelled(run, 'reset');
+        else if (error instanceof InstructionDeletedError) void stop(run).catch(() => undefined);
         else if (error instanceof AiHubError) finishFailed(run, error);
         else {
           finishFailed(run, fail('UNKNOWN_USAGE', 'The simulated charge could not be saved', true));
@@ -374,7 +470,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
             reasoningTokens: null,
             cachedInputTokens: null,
             toolCharge: run.plan.flow && simulatedCharge(run.plan.flow.credits),
-            totalCharge: simulatedCharge(credits),
+            totalCharge: simulatedCharge(run.record.credits()),
             priceVersion: MOCK_PRICE_VERSION,
             status: 'confirmed',
           },
@@ -398,7 +494,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
     enqueue(async () => {
       if (isFinished(run)) return;
       try {
-        await commit(run.start.epoch, (state) => withRunAnswers(state, run));
+        await keepAnswers(run);
       } catch (error) {
         if (isStateReset(error)) {
           finishCancelled(run, 'reset');
@@ -417,7 +513,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
       if (isFinished(run)) return;
       run.record.finish('failed');
       try {
-        await commit(run.start.epoch, (state) => withRunAnswers(state, run));
+        await keepAnswers(run);
       } catch (storeError) {
         if (isStateReset(storeError)) finishCancelled(run, 'reset');
         // Otherwise the first problem is the one to report. Nothing was charged.
@@ -451,9 +547,17 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
   };
 
   const execute = async (run: Run): Promise<void> => {
-    const { request, abort, start } = run;
+    const { request, abort, start, instruction } = run;
     setStatus(run, 'running');
     emit(run, { kind: 'run.started', payload: { modelId: request.modelId, mode: 'mock' } });
+    if (request.instructionId !== undefined && instruction !== undefined) {
+      const sourceId = request.instructionId;
+      const usedChars = instruction.length;
+      emit(run, {
+        kind: 'context.used',
+        payload: { items: [{ source: 'instruction', sourceId, usedChars, isPartial: false }] },
+      });
+    }
     const { locale } = run;
     const { taskType } = request;
     const format =
@@ -466,6 +570,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
         answerIds: start.answerIds,
         locale,
         provider,
+        instruction,
         file: format && sampleFileFor(format, locale),
         signal: abort.signal,
         now,
@@ -505,7 +610,11 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
   const begin = (start: Start, input: StartRunInput, request: TaskRequest): Promise<Job> =>
     enqueue(async () => {
       let conversationId = newId();
-      await commit(start.epoch, (state) => {
+      let instruction: string | undefined;
+      /** `browser` holds the credits. For a temporary chat it is another state than its own. */
+      const ask = (state: LocalState, browser: LocalState): LocalState => {
+        // Also for a repeated start, which begins the task only now.
+        instruction = state.instructions.find(({ id }) => id === request.instructionId)?.text;
         // An earlier attempt was stored, but its caller was told that it failed.
         const stored = state.messages.find(({ id }) => id === start.questionId);
         if (stored && !request.questionId) {
@@ -518,8 +627,8 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
           throw fail('JOB_CANCELLED', 'The question of this request is no longer stored');
         }
         requireEstimate(input.estimateId, start);
-        requireContext(request, state, fail);
-        requireCredits(request, state);
+        requireStored(request, state);
+        requireCredits(request, browser);
         // A conversation that is gone gets no successor with its ID. Deleting the old one again,
         // maybe late from another tab, would delete the new one as well.
         const known = state.conversations.find(({ id }) => id === request.conversationId);
@@ -533,7 +642,12 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
           draftEditId: input.draftEditId,
           at: timestamp(),
         });
-      });
+      };
+      if (start.chatId === undefined) await commit(start.epoch, (state) => ask(state, state));
+      else {
+        const browser = await requireEpoch(start.epoch);
+        temporary.change(start.chatId, (state) => ask(state, browser));
+      }
 
       const at = timestamp();
       const locale = resolveResponseLanguage(request.prompt, request.language);
@@ -560,6 +674,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
         start,
         conversationId,
         request,
+        instruction,
         locale,
         events: [],
         abort: new AbortController(),
@@ -589,7 +704,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
       requireRunnable(request);
       await enqueue(async () => {
         const state = await requireEpoch(epoch);
-        requireContext(request, state, fail);
+        requireStored(request, state);
         requireCredits(request, state);
       });
       const estimate = estimateTask(request, {
@@ -598,7 +713,11 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
         expiresAt: new Date(now().getTime() + ESTIMATE_TTL_MS).toISOString(),
       });
       forgetExpiredEstimates();
-      estimates.set(estimate.estimateId, { estimate, payload: idempotencyPayload(request) });
+      estimates.set(estimate.estimateId, {
+        estimate,
+        payload: idempotencyPayload(request),
+        isTemporary: request.isTemporary === true,
+      });
       return estimate;
     },
 
@@ -606,12 +725,16 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
       const request = parseRequest(input.request);
       const payload = idempotencyPayload(request);
       const key = `${input.epoch} ${request.clientRequestId}`;
+      if (endedStarts.has(key)) {
+        throw fail('JOB_CANCELLED', 'The temporary chat of this request has ended');
+      }
       const known = starts.get(key);
       // A task that has begun is the same one, whatever the list of models says by now.
       const hasBegun = known && (known.pending !== undefined || runs.has(known.runId));
       if (!hasBegun) requireRunnable(request);
       const start: Start = known ?? {
         epoch: input.epoch,
+        chatId: request.isTemporary && temporary.state().epoch,
         payload,
         runId: newId(),
         questionId: request.questionId ?? newId(),
@@ -686,6 +809,13 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
     },
 
     getJob: async (runId) => requireRun(runId).job,
+
+    instructions,
+
+    temporaryChat: {
+      subscribe: temporary.subscribe,
+      end: async () => endTemporaryChat('deleted'),
+    },
 
     ...methods,
 

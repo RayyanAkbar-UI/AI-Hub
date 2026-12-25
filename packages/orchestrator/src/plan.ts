@@ -160,9 +160,6 @@ export const modelIdsOf = ({
   ...(reviewModelId === undefined ? [] : [reviewModelId]),
 ];
 
-/** In the contract since 2.7.0 and built in P4-01. Until then nobody gets a task that ignores them. */
-const NOT_BUILT = ['instructionId', 'isTemporary'] as const;
-
 export type PriceOf = ModelSelection['priceOf'];
 
 const simulatedPriceOf: PriceOf = (modelId) => {
@@ -178,8 +175,6 @@ const simulatedPriceOf: PriceOf = (modelId) => {
 export const planTask = (request: TaskRequest, priceOf: PriceOf = simulatedPriceOf): TaskPlan => {
   const { mode, taskType } = request;
   const flow = flowOf(request);
-  const notBuilt = NOT_BUILT.find((field) => request[field] !== undefined);
-  if (notBuilt) throw refuse(`"${notBuilt}" is not available yet`);
   // The tool steps are simulated. A council and a review need instructions that only a script has.
   if (mode !== 'mock' && (flow || taskType === 'council' || request.reviewModelId !== undefined)) {
     throw refuse(`"${taskType}" exists only in mock mode`);

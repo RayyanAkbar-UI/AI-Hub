@@ -10,6 +10,7 @@ import {
   createInvite,
   createPool,
   deleteAccountData,
+  deleteRunContent,
   findAccount,
   findRun,
   finishRun,
@@ -56,6 +57,7 @@ const OWNED: Readonly<Record<string, string>> = {
   deleted_items: 'owner_id',
   estimates: 'owner_id',
   files: 'owner_id',
+  instructions: 'owner_id',
   ledger_entries: 'owner_id',
   memory_consents: 'owner_id',
   notes: 'owner_id',
@@ -199,7 +201,8 @@ describe.skipIf(!canRunPostgres)('access to the database', () => {
     await expect(
       finishRun(app, attacker.id, run.id, { status: 'cancelled', usage, events: [] }),
     ).rejects.toEqual(refusal('not_found'));
-    expect(await listEvents(app, attacker.id, run.id)).toEqual([]);
+    await expect(listEvents(app, attacker.id, run.id)).rejects.toEqual(refusal('not_found'));
+    await expect(deleteRunContent(app, attacker.id, run.id)).rejects.toEqual(refusal('not_found'));
     expect(await listRuns(app, attacker.id)).toEqual([]);
     expect(await findRun(app, victim.id, run.id)).toMatchObject({
       status: 'queued',
@@ -348,7 +351,8 @@ describe.skipIf(!canRunPostgres)('access to the database', () => {
     expect(await listRuns(database.app, person.id)).toEqual([]);
     const { rows } = await database.owner.query(
       `SELECT FROM auth."user" WHERE id = $1 UNION ALL SELECT FROM auth.account WHERE "userId" = $1
-       UNION ALL SELECT FROM estimates WHERE owner_id = $1`,
+       UNION ALL SELECT FROM estimates WHERE owner_id = $1
+       UNION ALL SELECT FROM instructions WHERE owner_id = $1`,
       [person.id],
     );
     expect(rows).toEqual([]);

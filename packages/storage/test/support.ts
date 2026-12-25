@@ -11,6 +11,7 @@ import {
   redeemInvite,
   reserveRun,
   saveEstimate,
+  saveInstruction,
   saveNote,
   saveUpload,
   setMemoryConsent,
@@ -143,7 +144,7 @@ export const startRun = async (
   return run;
 };
 
-/** Gives the person consent, a project with a note and a file, a created file and a deleted project. */
+/** Gives the person consent, instructions, a project with a note and a file, a created file and a deleted project. */
 export const fillLibrary = async (
   { app }: TestDatabase,
   { id: ownerId, epoch }: TestPerson,
@@ -159,6 +160,14 @@ export const fillLibrary = async (
   await deleteItem(app, { ...own, kind: 'project', id: gone });
   const memoryRevision = 1;
   await saveNote(app, { ...own, id: noteId, projectId, text: 'Test note', memoryRevision });
+  await saveInstruction(app, {
+    ...own,
+    id: randomUUID(),
+    title: 'Test title',
+    text: 'Test instruction',
+    isDefault: true,
+    memoryRevision,
+  });
   await saveUpload(app, {
     ...own,
     id: fileId,

@@ -1,15 +1,19 @@
 import {
   AiHubError,
   DraftSchema,
+  InstructionSchema,
   LOCAL_STATE_VERSION,
+  MAX_INSTRUCTIONS,
   NoteSchema,
   ProjectSchema,
   simulatedCredits,
   StoredConsentSchema,
   type AiHubClient,
   type ErrorCode,
+  type InstructionStore,
   type LocalState,
   type Message,
+  type RunEvent,
   type StateListener,
   type TaskRequest,
   type Uuid,
@@ -52,6 +56,8 @@ export interface LocalStateOptions<S extends LocalState> {
 
 export interface LocalStateService<S extends LocalState> {
   readonly methods: LocalMethods;
+  /** For the client that keeps instructions in the browser. */
+  readonly instructions: InstructionStore;
   readonly fail: (code: ErrorCode, humanMessage: string, retryable?: boolean) => AiHubError;
   readonly timestamp: () => string;
   /** Reads and writes run one at a time, so a slow read cannot overtake a newer state. */
@@ -115,10 +121,11 @@ export const withoutConversations = <S extends LocalState>(
   };
 };
 
-const hasNoteConsent = ({ consents }: LocalState): boolean =>
+/** For notes and instructions. */
+const hasMemoryConsent = ({ consents }: LocalState): boolean =>
   consents.some((c) => c.purpose === 'project_memory' && c.revokedAt === null);
 
-const NO_NOTE_CONSENT = 'The person has not agreed to project notes';
+const NO_MEMORY_CONSENT = 'The person has not agreed to notes and instructions';
 
 /** Rules that need the stored state. Runs once for the estimate and again for the start. */
 export const requireContext = (
@@ -126,7 +133,7 @@ export const requireContext = (
   state: LocalState,
   fail: LocalStateService<LocalState>['fail'],
 ): void => {
-  const { questionId, parentId, conversationId, projectId, memoryScope } = request;
+  const { questionId, parentId, conversationId, projectId, memoryScope, instructionId } = request;
   if (projectId && !state.projects.some(({ id }) => id === projectId)) {
     throw fail('INVALID_INPUT', 'Unknown project');
   }
@@ -136,7 +143,13 @@ export const requireContext = (
   }
   if (memoryScope === 'project') {
     if (!projectId) throw fail('INVALID_INPUT', 'Project memory needs a project');
-    if (!hasNoteConsent(state)) throw fail('FORBIDDEN', NO_NOTE_CONSENT);
+    if (!hasMemoryConsent(state)) throw fail('FORBIDDEN', NO_MEMORY_CONSENT);
+  }
+  if (instructionId) {
+    if (!hasMemoryConsent(state)) throw fail('FORBIDDEN', NO_MEMORY_CONSENT);
+    if (!state.instructions.some(({ id }) => id === instructionId)) {
+      throw fail('INVALID_INPUT', 'Unknown instructions');
+    }
   }
   const isParent = (message: Message): boolean =>
     message.id === parentId && message.conversationId === conversationId;
@@ -265,6 +278,30 @@ export const withAnswers = <S extends LocalState>(
     citations: [...state.citations, ...added],
   };
 };
+
+const contextOf = (events: readonly RunEvent[]) =>
+  events.find((event) => event.kind === 'context.used');
+
+/** Adds what the task was given to the stored answers of this run. */
+export const withUsedContext = <S extends LocalState>(
+  state: S,
+  runId: Uuid,
+  events: readonly RunEvent[],
+): S => {
+  const used = contextOf(events);
+  if (!used) return state;
+  const { items } = used.payload;
+  return {
+    ...state,
+    messages: state.messages.map((message) =>
+      message.runId === runId ? { ...message, usedContext: items } : message,
+    ),
+  };
+};
+
+/** The notes, files and instructions that a run was given. */
+export const usedIn = (events: readonly RunEvent[]): readonly Uuid[] =>
+  contextOf(events)?.payload.items.map(({ sourceId }) => sourceId) ?? [];
 
 /**
  * The stored state of one browser, for every client that keeps it there. Several tabs may each
@@ -421,7 +458,7 @@ export const createLocalState = <S extends LocalState>(
           if (!state.projects.some((project) => project.id === projectId)) {
             throw fail('INVALID_INPUT', 'Unknown project');
           }
-          if (!hasNoteConsent(state)) throw fail('FORBIDDEN', NO_NOTE_CONSENT);
+          if (!hasMemoryConsent(state)) throw fail('FORBIDDEN', NO_MEMORY_CONSENT);
           const existing = state.notes.find((item) => item.id === id);
           if (!existing) return { ...state, notes: [...state.notes, note] };
           if (existing.projectId !== projectId) {
@@ -475,8 +512,8 @@ export const createLocalState = <S extends LocalState>(
             consent === active ? { ...consent, revokedAt: at } : consent,
           );
           if (granted) return { ...state, consents: [...earlier, parsed.data] };
-          const notes = purpose === 'project_memory' ? [] : state.notes;
-          return { ...state, consents: earlier, notes };
+          if (purpose !== 'project_memory') return { ...state, consents: earlier };
+          return { ...state, consents: earlier, notes: [], instructions: [] };
         }),
       );
     },
@@ -498,8 +535,62 @@ export const createLocalState = <S extends LocalState>(
       }),
   };
 
+  const instructions: InstructionStore = {
+    save: async ({ id, title, text, isDefault, epoch }) => {
+      const at = timestamp();
+      const parsed = InstructionSchema.safeParse({
+        id,
+        title,
+        text,
+        isDefault,
+        createdAt: at,
+        updatedAt: at,
+      });
+      if (!parsed.success) throw fail('INVALID_INPUT', 'The instructions are not valid');
+      const saved = parsed.data;
+      await enqueue(() =>
+        commit(epoch, (state) => {
+          if (!hasMemoryConsent(state)) throw fail('FORBIDDEN', NO_MEMORY_CONSENT);
+          const existing = state.instructions.find((item) => item.id === id);
+          if (!existing && state.instructions.length >= MAX_INSTRUCTIONS) {
+            throw fail('QUOTA_EXCEEDED', 'There is no room for more instructions');
+          }
+          if (
+            existing?.title === saved.title &&
+            existing.text === saved.text &&
+            existing.isDefault === isDefault
+          ) {
+            return state;
+          }
+          // A new default ends the old one in the same write.
+          const others = state.instructions.map((item) =>
+            isDefault && item.isDefault ? { ...item, isDefault: false, updatedAt: at } : item,
+          );
+          return {
+            ...state,
+            instructions: existing
+              ? others.map((item) =>
+                  item.id === id ? { ...saved, createdAt: existing.createdAt } : item,
+                )
+              : [...others, saved],
+          };
+        }),
+      );
+    },
+
+    delete: ({ id, epoch }) =>
+      enqueue(() =>
+        commit(epoch, (state) =>
+          state.instructions.some((item) => item.id === id)
+            ? { ...state, instructions: state.instructions.filter((item) => item.id !== id) }
+            : state,
+        ),
+      ),
+  };
+
   return {
     methods,
+    instructions,
     fail,
     timestamp,
     enqueue,

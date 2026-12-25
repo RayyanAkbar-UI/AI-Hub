@@ -34,6 +34,9 @@ export interface StoredRun {
   readonly cancelRequested: boolean;
   /** A note or file that this run was given is deleted, so nothing it says is stored any more. */
   readonly isContextRevoked: boolean;
+  /** The run of a temporary chat, whose text does not stay. */
+  readonly isTemporary: boolean;
+  readonly contentDeletedAt: Date | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
   readonly finishedAt: Date | null;
@@ -43,7 +46,8 @@ const RUN = `SELECT runs.id, runs.epoch, estimate_id AS "estimateId",
   reservations.id AS "reservationId", task_type AS "taskType",
   timeout_seconds AS "timeoutSeconds", runs.status,
   error_code AS "errorCode", result_refs AS "resultRefs", cancel_requested AS "cancelRequested",
-  context_revoked AS "isContextRevoked",
+  context_revoked AS "isContextRevoked", is_temporary AS "isTemporary",
+  content_deleted_at AS "contentDeletedAt",
   runs.created_at AS "createdAt", runs.updated_at AS "updatedAt", finished_at AS "finishedAt"
   FROM runs JOIN reservations ON reservations.run_id = runs.id`;
 
@@ -58,7 +62,26 @@ const readRun = async (client: Client, ownerId: Uuid, runId: Uuid): Promise<Stor
 export const findRun = (app: Pool, ownerId: Uuid, runId: Uuid): Promise<StoredRun> =>
   asAccount(app, ownerId, (client) => readRun(client, ownerId, runId));
 
-/** All runs of a person with their events, which hold the answers. */
+/**
+ * What stays of a temporary run: that it happened, with which models, how it ended and what it cost.
+ * Everything else can hold something of the conversation, so a new kind of event does not stay
+ * unless it is added here.
+ */
+export const KEPT_EVENTS: readonly RunEvent['kind'][] = [
+  'run.started',
+  'answer.started',
+  'answer.completed',
+  'answer.failed',
+  'usage.reported',
+  'run.completed',
+  'run.failed',
+  'run.cancelled',
+];
+
+/**
+ * All runs of a person with their events, which hold the answers. Those of temporary runs hold no
+ * text, also before it is deleted. Their numbers keep the gaps.
+ */
 export const listRuns = (
   app: Pool,
   ownerId: Uuid,
@@ -69,9 +92,10 @@ export const listRuns = (
       `SELECT found.*, (
          SELECT coalesce(jsonb_agg(event ORDER BY seq), '[]') FROM run_events
          WHERE owner_id = $1 AND run_id = found.id
+           AND (NOT found."isTemporary" OR event->>'kind' = ANY ($2::text[]))
        ) AS events
        FROM (${RUN} WHERE runs.owner_id = $1) AS found ORDER BY "createdAt", id`,
-      [ownerId],
+      [ownerId, KEPT_EVENTS],
     );
     return rows.map(({ events, ...run }) => ({ run, events }));
   });
@@ -156,6 +180,7 @@ export interface NewRun {
   readonly payloadHash: string;
   readonly estimateId: Uuid;
   readonly taskType: TaskType;
+  readonly isTemporary?: boolean;
   /** Checked again, because the consent or the files may have changed since the estimate. */
   readonly context?: ContextNeed | undefined;
   /** Why the task may not begin any more. Thrown unless this request has created a run before. */
@@ -182,12 +207,14 @@ export const reserveRun = (
     const person = await readAllowance(client, ownerId, 'FOR UPDATE');
     await requireEpoch(client, ownerId, run.epoch);
 
-    const { rows: earlier } = await client.query<{ id: Uuid; payload_hash: string }>(
-      'SELECT id, payload_hash FROM runs WHERE owner_id = $1 AND client_request_id = $2',
-      [ownerId, run.clientRequestId],
+    const { rows: earlier } = await client.query<{ id: Uuid; is_other: boolean }>(
+      // Without its text, a run no longer knows its question. The ID alone still finds it.
+      `SELECT id, content_deleted_at IS NULL AND payload_hash <> $3 AS is_other
+       FROM runs WHERE owner_id = $1 AND client_request_id = $2`,
+      [ownerId, run.clientRequestId, run.payloadHash],
     );
     if (earlier[0]) {
-      if (earlier[0].payload_hash !== run.payloadHash) {
+      if (earlier[0].is_other) {
         throw new StorageError('same_key_other_content');
       }
       return {
@@ -202,15 +229,19 @@ export const reserveRun = (
       worst_case: SimulatedCredits;
       timeout_seconds: number;
       is_expired: boolean;
+      is_same: boolean;
     }>(
       // clock_timestamp(), because this transaction may have waited for the locks above.
-      `SELECT worst_case, timeout_seconds, expires_at <= clock_timestamp() AS is_expired FROM estimates
-       WHERE id = $1 AND owner_id = $2 AND epoch = $3 AND payload_hash = $4`,
+      `SELECT worst_case, timeout_seconds, expires_at <= clock_timestamp() AS is_expired,
+         payload_hash = $4 AS is_same
+       FROM estimates WHERE id = $1 AND owner_id = $2 AND epoch = $3`,
       [run.estimateId, ownerId, run.epoch, run.payloadHash],
     );
     const [estimate] = estimates;
     if (!estimate) throw new StorageError('estimate_mismatch');
+    // First, because an expired estimate has forgotten what it was for.
     if (estimate.is_expired) throw new StorageError('estimate_expired');
+    if (!estimate.is_same) throw new StorageError('estimate_mismatch');
 
     const [period] = periods;
     // The shared lock makes a pause wait for this reservation, or this one for the pause.
@@ -234,8 +265,8 @@ export const reserveRun = (
     await client.query(
       `INSERT INTO runs
          (id, owner_id, client_request_id, payload_hash, estimate_id, epoch, task_type,
-          timeout_seconds)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          timeout_seconds, is_temporary)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [
         run.id,
         ownerId,
@@ -245,6 +276,7 @@ export const reserveRun = (
         run.epoch,
         run.taskType,
         estimate.timeout_seconds,
+        run.isTemporary ?? false,
       ],
     );
     await client.query(
@@ -556,20 +588,80 @@ export const decideAction = (
     return decided;
   });
 
+/** Refuses if the text of the run is deleted, so that nobody takes what is left for the answer. */
 export const listEvents = (
   app: Pool,
   ownerId: Uuid,
   runId: Uuid,
   afterSeq = 0,
-): Promise<RunEvent[]> =>
+): Promise<readonly RunEvent[]> =>
   asAccount(app, ownerId, async (client) => {
-    const { rows } = await client.query<{ event: RunEvent }>(
-      `SELECT event FROM run_events WHERE owner_id = $1 AND run_id = $2 AND seq > $3
-       ORDER BY seq`,
+    // One statement. It sees either all events or the deletion.
+    const { rows } = await client.query<{ is_deleted: boolean; events: RunEvent[] }>(
+      `SELECT content_deleted_at IS NOT NULL AS is_deleted, (
+         SELECT coalesce(jsonb_agg(event ORDER BY seq), '[]') FROM run_events
+         WHERE owner_id = $1 AND run_id = runs.id AND seq > $3
+       ) AS events
+       FROM runs WHERE owner_id = $1 AND id = $2`,
       [ownerId, runId, afterSeq],
     );
-    return rows.map(({ event }) => event);
+    const { is_deleted: isDeleted, events } = single(rows);
+    if (isDeleted) throw new StorageError('content_deleted');
+    return events;
   });
+
+/**
+ * Deletes the text of a finished temporary run, and what could confirm a guess of its question: the
+ * hash of the request, here and in every estimate for it. The run, its remaining events and the
+ * credits stay. Repeating it changes nothing.
+ */
+export const deleteRunContent = (app: Pool, ownerId: Uuid, runId: Uuid): Promise<void> =>
+  asAccount(app, ownerId, async (client) => {
+    const { rows } = await client.query<{
+      payload_hash: string;
+      is_deletable: boolean;
+      is_deleted: boolean;
+    }>(
+      `SELECT payload_hash, is_temporary AND finished_at IS NOT NULL AS is_deletable,
+         content_deleted_at IS NOT NULL AS is_deleted
+       FROM runs WHERE owner_id = $1 AND id = $2 FOR UPDATE`,
+      [ownerId, runId],
+    );
+    const { payload_hash: hash, is_deletable: isDeletable, is_deleted: isDeleted } = single(rows);
+    if (isDeleted) return;
+    if (!isDeletable) throw new StorageError('content_kept');
+    await client.query(
+      `DELETE FROM run_events
+       WHERE owner_id = $1 AND run_id = $2 AND event->>'kind' <> ALL ($3::text[])`,
+      [ownerId, runId, KEPT_EVENTS],
+    );
+    await client.query('DELETE FROM estimates WHERE owner_id = $1 AND payload_hash = $2', [
+      ownerId,
+      hash,
+    ]);
+    await client.query(
+      `UPDATE runs SET payload_hash = hash_of_id(id), content_deleted_at = now()
+       WHERE owner_id = $1 AND id = $2`,
+      [ownerId, runId],
+    );
+  });
+
+/** Temporary runs of everybody that ended at least this long ago and still have their text. */
+export const listDueTemporaryRuns = async (
+  app: Pool,
+  ageSeconds: number,
+): Promise<{ readonly runId: Uuid; readonly ownerId: Uuid }[]> => {
+  const { rows } = await app.query<{ runId: Uuid; ownerId: Uuid }>(
+    'SELECT run_id AS "runId", owner_id AS "ownerId" FROM due_temporary_runs($1)',
+    [ageSeconds],
+  );
+  return rows;
+};
+
+/** An estimate that was never used holds a hash of its question until it expires. */
+export const forgetExpiredEstimates = async (app: Pool): Promise<void> => {
+  await app.query('SELECT forget_expired_estimates()');
+};
 
 export interface UnfinishedRun {
   readonly runId: Uuid;

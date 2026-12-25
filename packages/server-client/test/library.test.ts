@@ -532,6 +532,48 @@ describe.skipIf(!canRunPostgres)('projects, notes and files on the server', () =
     expect((await later.loadState()).messages).toEqual(messages);
   });
 
+  it.each(['lost', 'unanswered'] as const)(
+    'include instructions, which change once if a request is %s',
+    async (trouble) => {
+      const { profile, client } = await enter();
+      const { instructions } = client;
+      await consent(client);
+      const { epoch, memoryRevision } = await client.loadState();
+      const input = { id: randomUUID(), title: 'Gaya', text: 'Singkat', isDefault: true, epoch };
+      await expect(instructions?.save(input)).rejects.toMatchObject({
+        data: { code: 'FORBIDDEN' },
+      });
+      const other = (await profile.openTab()).client();
+      profile.fail(/^(PUT|DELETE) \/instructions/, trouble, 2);
+      await instructions?.save({ ...input, memoryRevision });
+      expect((await client.loadState()).instructions).toMatchObject([
+        { id: input.id, title: 'Gaya', text: 'Singkat', isDefault: true },
+      ]);
+      const inOther = async () => (await other.loadState()).instructions.length;
+      await expect.poll(inOther).toBe(1);
+      // They stay on the server, as notes do.
+      expect(profile.written.join('')).not.toContain('Singkat');
+
+      const request = task('Halo', { instructionId: input.id, memoryRevision });
+      const { id: runId } = await begin(client, request);
+      await collect(client, runId);
+      const used = [{ source: 'instruction', sourceId: input.id, usedChars: 7, isPartial: false }];
+      expect((await client.loadState()).messages[1]?.usedContext).toEqual(used);
+
+      profile.fail(/^(PUT|DELETE) \/instructions/, trouble, 2);
+      await instructions?.delete({ id: input.id, epoch });
+      await instructions?.delete({ id: input.id, epoch });
+      expect((await client.loadState()).instructions).toEqual([]);
+      await expect.poll(inOther).toBe(0);
+      // The answer still names them, and the page can tell that they are gone.
+      expect((await client.loadState()).messages[1]?.usedContext).toEqual(used);
+      expect(client.gone.get().has(input.id)).toBe(true);
+      await expect(
+        begin(client, task('Halo', { instructionId: input.id, memoryRevision })),
+      ).rejects.toMatchObject({ data: { code: 'INVALID_INPUT' } });
+    },
+  );
+
   describe('the deletion of a project', () => {
     const remove = async (client: ServerClient, id: Uuid): Promise<void> =>
       client.deleteProject({ id, epoch: (await client.loadState()).epoch });

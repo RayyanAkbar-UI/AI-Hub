@@ -21,11 +21,15 @@ export type StorageRefusal =
   | 'result_conflict'
   /** No memory consent, or it was changed after the person acted. */
   | 'memory_refused'
-  /** The project or an attached file does not exist, or not for this person. */
+  /** The project, an attached file or the instructions do not exist, or not for this person. */
   | 'unknown_context'
   /** A new item with the ID of a deleted one. */
   | 'id_refused'
-  | 'store_full';
+  | 'store_full'
+  /** The text of a temporary run is deleted. */
+  | 'content_deleted'
+  /** The run has not ended, or its text stays. */
+  | 'content_kept';
 
 export class StorageError extends Error {
   readonly refusal: StorageRefusal;

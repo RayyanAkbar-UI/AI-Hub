@@ -281,14 +281,6 @@ describe('refusals', () => {
     );
   });
 
-  it.each([
-    { instructionId: '00000000-0000-4000-8000-000000000077' },
-    { isTemporary: true },
-  ] as const)('refuses %o, which is not built yet, instead of ignoring it', async (changes) => {
-    const { client } = setup();
-    expect(await codeOf(estimate(client, makeRequest(changes)))).toBe('CAPABILITY_UNAVAILABLE');
-  });
-
   it('refuses an expired estimate or one made for another request', async () => {
     let time = START;
     const { client } = setup({ now: () => time });

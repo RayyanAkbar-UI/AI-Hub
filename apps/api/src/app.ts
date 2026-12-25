@@ -13,6 +13,7 @@ import {
   PauseRequestSchema,
   RedeemInviteRequestSchema,
   RunModeSchema,
+  SaveInstructionRequestSchema,
   SaveNoteRequestSchema,
   SetMemoryConsentRequestSchema,
   SignInRequestSchema,
@@ -37,6 +38,7 @@ import {
   createProject,
   deleteAccountData,
   deleteItem,
+  deleteRunContent,
   findAccount,
   findRun,
   hashInvite,
@@ -51,10 +53,12 @@ import {
   redeemInvite,
   reserveRun,
   saveEstimate,
+  saveInstruction,
   saveNote,
   saveUpload,
   setMemoryConsent,
   setPaused,
+  StorageError,
   takeAttempt,
   type CreditOverview,
   type LibraryChange,
@@ -142,8 +146,11 @@ const toLibrary = (ownerId: Uuid, stored: StoredLibrary): Library => {
       createdAt: createdAt.toISOString(),
       updatedAt: updatedAt.toISOString(),
     })),
-    // Stored from P4-01 on.
-    instructions: [],
+    instructions: stored.instructions.map(({ createdAt, updatedAt, ...instruction }) => ({
+      ...instruction,
+      createdAt: createdAt.toISOString(),
+      updatedAt: updatedAt.toISOString(),
+    })),
     files: stored.files.map(({ createdAt, ...file }) => ({
       ...file,
       createdAt: createdAt.toISOString(),
@@ -245,7 +252,7 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
     return { ...account, ...person };
   };
 
-  /** For every change below /projects, /files, /artifacts and /consents. */
+  /** For every change below /projects, /files, /artifacts, /instructions and /consents. */
   const requireOwner = async (c: Request): Promise<Uuid> => {
     const { id } = await requireAccount(c);
     await limitAttempts(LIMITS.library, id);
@@ -500,6 +507,22 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
     return answerChange(c, ownerId, deleteItem(pool, { ownerId, epoch, kind: 'artifact', id }));
   });
 
+  routes.put('/instructions/:id', async (c) => {
+    const ownerId = await requireOwner(c);
+    const id = readId(c);
+    const instruction = await readBody(c, SaveInstructionRequestSchema);
+    requireStorable(instruction.title);
+    requireStorable(instruction.text);
+    return answerChange(c, ownerId, saveInstruction(pool, { ownerId, id, ...instruction }));
+  });
+
+  routes.delete('/instructions/:id', async (c) => {
+    const ownerId = await requireOwner(c);
+    const id = readId(c);
+    const { epoch } = await readBody(c, DeleteItemRequestSchema);
+    return answerChange(c, ownerId, deleteItem(pool, { ownerId, epoch, kind: 'instruction', id }));
+  });
+
   const download = async (c: Request, kind: 'file' | 'artifact'): Promise<Response> => {
     const { id } = await requireAccount(c);
     const { displayName, content } = await readDownload(pool, id, kind, readId(c));
@@ -601,6 +624,7 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
       payloadHash: payloadHash(request),
       estimateId,
       taskType: request.taskType,
+      isTemporary: request.isTemporary ?? false,
       context: contextNeedOf(request),
       refusal,
     });
@@ -625,7 +649,8 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
       .safeParse(c.req.header('last-event-id') ?? 0);
     if (!afterSeq.success) throw new Refusal('INVALID_INPUT');
     // Before the stream starts, because later its status can no longer change.
-    await findRun(pool, id, runId);
+    const { contentDeletedAt } = await findRun(pool, id, runId);
+    if (contentDeletedAt) throw new StorageError('content_deleted');
     return streamSSE(
       c,
       async (stream) => {
@@ -639,6 +664,13 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
       // The client connects again and continues after the last event it has.
       async (error) => log('request', { requestId: c.get('requestId'), ...describeError(error) }),
     );
+  });
+
+  // Only for a temporary run that has ended. The page sends it once it has the whole answer.
+  routes.delete('/runs/:id/content', async (c) => {
+    const { id } = await requireAccount(c);
+    await deleteRunContent(pool, id, readId(c));
+    return c.body(null, 204);
   });
 
   routes.post('/runs/:id/cancel', async (c) => {

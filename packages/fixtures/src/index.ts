@@ -8,6 +8,12 @@ export {
   type ScriptQuery,
 } from './script.ts';
 export { samplePlanFor } from './plans.ts';
-export { contextSummary, findScript, FORM_DESTINATION, toolSummary } from './scripts.ts';
+export {
+  contextSummary,
+  findScript,
+  FORM_DESTINATION,
+  instructionSummary,
+  toolSummary,
+} from './scripts.ts';
 export { DEMO_RESULTS } from './results.ts';
 export { findSample, loadSampleBytes, sampleFileFor, sampleArtifacts } from './samples.ts';

@@ -156,6 +156,13 @@ export const toolSummary = (outcome: ApprovalOutcome, locale: Locale): string =>
 const plural = (count: number, one: string, many: string): string =>
   `${count} ${count === 1 ? one : many}`;
 
+/** What the simulated model says if the person has chosen instructions. */
+export const instructionSummary = (locale: Locale): string =>
+  ({
+    id: 'Model simulasi menerima instruksi khusus Anda, tetapi tidak membaca atau mengikutinya.',
+    en: 'The simulated model was given your custom instructions, but does not read or follow them.',
+  })[locale];
+
 /** What the simulated model says about the notes and files that it was given. Never their text. */
 export const contextSummary = (
   { notes, files }: { readonly notes: number; readonly files: number },

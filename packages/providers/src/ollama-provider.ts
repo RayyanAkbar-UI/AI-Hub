@@ -299,8 +299,11 @@ export const createOllamaProvider = (options: OllamaProviderOptions = {}): Model
     }
   };
 
-  /** Until it can hand over the answer of another model marked as data, it takes none. */
-  const requireNoEarlier = (call: ModelCall | undefined): void => {
+  /** Until it can hand over the answer of another model or instructions as what they are. */
+  const requireNothingElse = (call: ModelCall | undefined): void => {
+    if (call?.instruction !== undefined) {
+      throw fail('CAPABILITY_UNAVAILABLE', 'The Ollama adapter cannot follow instructions yet');
+    }
     if (call?.stage || call?.earlier?.length) {
       throw fail('CAPABILITY_UNAVAILABLE', 'The Ollama adapter cannot work on another answer');
     }
@@ -359,7 +362,7 @@ export const createOllamaProvider = (options: OllamaProviderOptions = {}): Model
     yield event('run.started', { modelId: request.modelId, mode: 'local' });
     try {
       requireSupported(request);
-      requireNoEarlier(call);
+      requireNothingElse(call);
       const model = await requireLocal(request.modelId, signal);
       const messages = messagesFor(request, call);
       requireSpace(messages, request, model);

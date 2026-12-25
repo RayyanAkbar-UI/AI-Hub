@@ -34,7 +34,8 @@ All adapters implement declared supported subset; unsupported returns typed erro
 | GET /library | projects, notes, file list and memory consent of the person, without file content |
 | POST /projects; DELETE /projects/:id | owner scope, IDs chosen by the page |
 | PUT/DELETE /projects/:id/notes/:noteId | owner scope, needs the memory consent |
-| PUT /consents/project-memory | grant or withdraw; withdrawing deletes notes and uploads |
+| PUT/DELETE /instructions/:id | custom instructions, owner scope, needs the memory consent, 20 at most (ADR-020) |
+| PUT /consents/project-memory | grant or withdraw; withdrawing deletes notes, instructions and uploads |
 | GET/POST /conversations; GET/DELETE /conversations/:id | pagination, owner checks |
 | POST /estimates | capability + budget evaluation; version/expiry |
 | POST /runs | validates estimate and idempotency key, atomically reserves before queued |
@@ -42,6 +43,7 @@ All adapters implement declared supported subset; unsupported returns typed erro
 | GET /runs/:id/events | SSE authenticated, event sequence and reconnect last ID, redacted in logs |
 | POST /runs/:id/cancel | idempotent, may not refund provider charge |
 | POST /runs/:id/decision | approve or deny one action of a run, owner only, before it expires |
+| DELETE /runs/:id/content | deletes the text of a temporary run that has ended, owner only; its state and cost stay (ADR-020) |
 | POST /projects/:id/files | bounded upload as JSON with Base64 (ADR-015); the server decides type, size and hash |
 | GET /files/:id/download; GET /artifacts/:id/download | owner only, always sent as a download |
 | DELETE /files/:id; DELETE /artifacts/:id | deletes the entry and its bytes together |

@@ -6,15 +6,18 @@ import { MAX_CONTEXT_CHARS, MAX_CONTEXT_ITEMS, type Uuid } from '@ai-hub/contrac
  */
 
 export interface Source {
-  readonly source: 'note' | 'file';
+  readonly source: 'note' | 'file' | 'instruction';
   readonly id: Uuid;
   readonly text: string;
   readonly changedAt: Date;
 }
 
-/** Text of the person for a model. It is data and never an instruction, whatever it says. */
+/**
+ * Text of the person for a model. A note or file is data and never an instruction, whatever it says.
+ * Only what the person has written and chosen as an instruction says how to answer.
+ */
 export interface ContextPiece {
-  readonly role: 'data';
+  readonly role: 'data' | 'instruction';
   readonly source: Source['source'];
   readonly sourceId: Uuid;
   readonly text: string;
@@ -113,24 +116,28 @@ export const excerptOf = (whole: string, terms: ReadonlySet<string>, maxChars: n
 const order = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
- * `attached` come first, in the order of the person, and share the room evenly. Then come the
+ * The `instruction` is always given as a whole, before everything else. Its longest text leaves room.
+ * `attached` come first after it, in the order of the person, and share the room evenly. Then come the
  * best matches of `others`, which are read one after the other, so that one is in memory at a time.
  */
 export const selectPieces = async (
   question: string,
   attached: readonly Source[],
   others: AsyncIterable<Source>,
+  instruction?: Source,
 ): Promise<ContextPiece[]> => {
   const terms = termsOf(question);
   const pieces: ContextPiece[] = [];
   let room = MAX_CONTEXT_CHARS;
   const add = ({ source, id }: Omit<Source, 'text'>, text: string, isPartial: boolean): void => {
     if (text.length === 0) return;
-    pieces.push({ role: 'data', source, sourceId: id, text, isPartial });
+    const role = source === 'instruction' ? 'instruction' : 'data';
+    pieces.push({ role, source, sourceId: id, text, isPartial });
     room -= text.length;
   };
 
-  const first = attached.slice(0, MAX_CONTEXT_ITEMS);
+  if (instruction) add(instruction, instruction.text, false);
+  const first = attached.slice(0, MAX_CONTEXT_ITEMS - pieces.length);
   for (const [index, item] of first.entries()) {
     const { text, isPartial } = excerptOf(
       item.text,

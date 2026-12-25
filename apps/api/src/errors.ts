@@ -69,12 +69,18 @@ const STORAGE: Readonly<Record<StorageRefusal, readonly [ErrorCode, FailureStatu
   unknown_context: ['INVALID_INPUT'],
   id_refused: ['INVALID_INPUT'],
   store_full: ['QUOTA_EXCEEDED', 409],
+  content_deleted: ['INVALID_INPUT', 409],
+  content_kept: ['INVALID_INPUT', 409],
 };
 
 /** Everything that is not a known refusal is a fault of the server. */
 export const toRefusal = (error: unknown): Refusal => {
   if (error instanceof Refusal) return error;
-  if (error instanceof StorageError) return new Refusal(...STORAGE[error.refusal]);
+  if (error instanceof StorageError) {
+    const [code, status] = STORAGE[error.refusal];
+    const isDeleted = error.refusal === 'content_deleted';
+    return new Refusal(code, status, isDeleted ? 'content_deleted' : undefined);
+  }
   if (error instanceof AiHubError) {
     const isChanged = error.data.details.reason === 'suggestion_changed';
     return new Refusal(error.data.code, undefined, isChanged ? 'suggestion_changed' : undefined);

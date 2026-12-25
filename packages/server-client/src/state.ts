@@ -4,7 +4,6 @@ import {
   UuidSchema,
   type Library,
   type LocalState,
-  type RunEvent,
   type Uuid,
 } from '@ai-hub/contracts';
 import { withoutConversations } from '@ai-hub/mock-client/local-state';
@@ -94,31 +93,7 @@ export const withDeletedProject = (state: ServerState, projectId: Uuid): ServerS
       )
     : state;
 
-const contextOf = (events: readonly RunEvent[]) =>
-  events.find((event) => event.kind === 'context.used');
-
-/** Adds what the task was given to the stored answers of this run. */
-export const withUsedContext = (
-  state: ServerState,
-  runId: Uuid,
-  events: readonly RunEvent[],
-): ServerState => {
-  const used = contextOf(events);
-  if (!used) return state;
-  const { items } = used.payload;
-  return {
-    ...state,
-    messages: state.messages.map((message) =>
-      message.runId === runId ? { ...message, usedContext: items } : message,
-    ),
-  };
-};
-
-/** The notes and files that a run was given. */
-export const usedIn = (events: readonly RunEvent[]): readonly Uuid[] =>
-  contextOf(events)?.payload.items.map(({ sourceId }) => sourceId) ?? [];
-
-/** Every note and file that the stored messages name. */
+/** Every note, file and instruction that the stored messages name. */
 export const mentionedIn = ({ messages }: ServerState): readonly Uuid[] =>
   messages.flatMap(({ contentParts, usedContext }) => [
     ...contentParts.flatMap((part) => {
@@ -161,6 +136,7 @@ export const withLibrary = (state: ServerState, library: Library): ServerState =
     notes: library.notes.filter(isShown),
     files: library.files.filter(isShown),
     artifacts: library.artifacts,
+    instructions: library.instructions,
     consents: [
       ...state.consents.filter(({ purpose }) => purpose !== 'project_memory'),
       ...library.memoryConsents,

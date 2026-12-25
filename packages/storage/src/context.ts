@@ -2,36 +2,51 @@ import type { RunEvent, Uuid } from '@ai-hub/contracts';
 import { asAccount, single, StorageError, type Client, type Pool } from './database.ts';
 import { selectPieces, type ContextPiece, type Source } from './search.ts';
 
-/** What a task wants from the project of the person. */
-export interface ContextNeed {
+/** What a task wants from its project. */
+export interface ProjectNeed {
   readonly projectId: Uuid;
-  /** The one that was on the screen when the person asked. */
-  readonly memoryRevision: number;
   /** Uploaded files that the person attached, each once. */
   readonly fileIds: readonly Uuid[];
   /** Also look for notes and other files of the project that fit the question. */
   readonly searchesProject: boolean;
 }
 
+/** What a task wants to use of what the person has stored. */
+export interface ContextNeed {
+  /** The one that was on the screen when the person asked. */
+  readonly memoryRevision: number;
+  readonly project?: ProjectNeed | undefined;
+  /** Instructions of the person, which belong to no project. */
+  readonly instructionId?: Uuid | undefined;
+}
+
 /**
  * Refuses unless the person has consented, nothing about that has changed since they asked, and
- * the project and all attached files exist. The caller holds a lock on the account.
+ * the project, all attached files and the instructions exist. The caller holds a lock on the account.
  */
 export const requireContext = async (
   client: Client,
   ownerId: Uuid,
-  need: ContextNeed,
+  { memoryRevision, project, instructionId }: ContextNeed,
 ): Promise<void> => {
-  await requireMemory(client, ownerId, need.memoryRevision);
+  await requireMemory(client, ownerId, memoryRevision);
+  // Something of somebody else counts as missing.
+  if (instructionId !== undefined) {
+    const { rowCount } = await client.query(
+      'SELECT FROM instructions WHERE owner_id = $1 AND id = $2',
+      [ownerId, instructionId],
+    );
+    if (rowCount !== 1) throw new StorageError('unknown_context');
+  }
+  if (!project) return;
   const { rows } = await client.query<{ projects: number; files: number }>(
     `SELECT (SELECT count(*) FROM projects WHERE owner_id = $1 AND id = $2) AS projects,
        (SELECT count(*) FROM files WHERE owner_id = $1 AND project_id = $2 AND id = ANY ($3::uuid[]))
          AS files`,
-    [ownerId, need.projectId, need.fileIds],
+    [ownerId, project.projectId, project.fileIds],
   );
   const { projects, files } = single(rows);
-  // Something of somebody else counts as missing.
-  if (projects !== 1 || files !== need.fileIds.length) throw new StorageError('unknown_context');
+  if (projects !== 1 || files !== project.fileIds.length) throw new StorageError('unknown_context');
 };
 
 /** Refuses without the consent, and also if it was changed after the person acted. */
@@ -60,10 +75,18 @@ const readFile = async (client: Client, ownerId: Uuid, id: Uuid): Promise<Source
   return { source: 'file', id, text: readUtf8(content), changedAt };
 };
 
+const readInstruction = async (client: Client, ownerId: Uuid, id: Uuid): Promise<Source> => {
+  const { rows } = await client.query<{ text: string; changedAt: Date }>(
+    'SELECT text, updated_at AS "changedAt" FROM instructions WHERE owner_id = $1 AND id = $2',
+    [ownerId, id],
+  );
+  return { source: 'instruction', id, ...single(rows) };
+};
+
 const readProject = async function* (
   client: Client,
   ownerId: Uuid,
-  { projectId, fileIds }: ContextNeed,
+  { projectId, fileIds }: ProjectNeed,
 ): AsyncGenerator<Source> {
   const { rows: notes } = await client.query<Omit<Source, 'source'>>(
     `SELECT id, text, updated_at AS "changedAt" FROM notes
@@ -80,7 +103,7 @@ const readProject = async function* (
 };
 
 /**
- * Chooses what a run gets from the project and stores the list as its next event, in one
+ * Chooses what a run gets of what the person has stored, and stores the list as its next event, in one
  * transaction with the check of the consent. A deletion locks the account as well. So it either
  * finds this event and stops the run, or this function no longer finds what was deleted.
  *
@@ -102,10 +125,15 @@ export const selectContext = (
     );
     if (!single(runs).is_open) return undefined;
     await requireContext(client, ownerId, need);
+    const { project, instructionId } = need;
+    const instruction =
+      instructionId === undefined
+        ? undefined
+        : await readInstruction(client, ownerId, instructionId);
     const attached: Source[] = [];
-    for (const id of need.fileIds) attached.push(await readFile(client, ownerId, id));
-    const others = need.searchesProject ? readProject(client, ownerId, need) : nothing();
-    const pieces = await selectPieces(question, attached, others);
+    for (const id of project?.fileIds ?? []) attached.push(await readFile(client, ownerId, id));
+    const others = project?.searchesProject ? readProject(client, ownerId, project) : nothing();
+    const pieces = await selectPieces(question, attached, others, instruction);
     const event = await insertNextEvent(client, ownerId, runId, {
       kind: 'context.used',
       payload: {
