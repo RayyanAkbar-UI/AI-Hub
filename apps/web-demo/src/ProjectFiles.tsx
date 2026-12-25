@@ -1,6 +1,5 @@
 import {
   MAX_FILES_PER_PROJECT,
-  MAX_STORED_BYTES,
   MAX_UPLOAD_BYTES,
   UPLOAD_KINDS,
   type LocalState,
@@ -16,10 +15,9 @@ import {
   checkFile,
   formatSize,
   memoryConsentOf,
-  storedBytesOf,
   type UploadProblem,
 } from './memory.ts';
-import { ConsentDialog } from './MemoryConsent.tsx';
+import { ConsentDialog, UsedSpace } from './MemoryConsent.tsx';
 import { ConfirmDialog } from './Modal.tsx';
 import { usePreferences } from './preferences.tsx';
 import type { Workspace } from './use-workspace.ts';
@@ -253,11 +251,7 @@ export const ProjectFiles = ({
           })}
         </p>
         <p className="helper">
-          {t('memory.space', {
-            used: formatSize(locale, storedBytesOf(state)),
-            limit: formatSize(locale, MAX_STORED_BYTES),
-          })}{' '}
-          {t('file.drop')}
+          <UsedSpace space={workspace.space} /> {t('file.drop')}
         </p>
       </div>
       {/* Its own button speaks the language of the browser, so another one opens it. */}

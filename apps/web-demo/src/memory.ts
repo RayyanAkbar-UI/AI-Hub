@@ -1,7 +1,6 @@
 import {
   FileNameSchema,
   MAX_FILES_PER_PROJECT,
-  MAX_STORED_BYTES,
   MAX_UPLOAD_BYTES,
   UploadKindSchema,
   type ErrorCode,
@@ -10,6 +9,7 @@ import {
   type Uuid,
 } from '@ai-hub/contracts';
 import { FORMAT_LOCALE } from '@ai-hub/i18n';
+import type { StoredSpace } from './extension.ts';
 
 /**
  * Stored with a consent. Change it whenever the meaning of the consent text changes. The page for
@@ -28,10 +28,6 @@ export const memoryConsentOf = ({ consents }: LocalState, canStoreFiles: boolean
       revokedAt === null &&
       consentVersion === CONSENT_VERSION[canStoreFiles ? 'server' : 'demo'],
   );
-
-/** Uploads and created files share one limit. */
-export const storedBytesOf = ({ files, artifacts }: LocalState): number =>
-  [...files, ...artifacts].reduce((sum, { sizeBytes }) => sum + sizeBytes, 0);
 
 const KIB = 1024;
 export const formatSize = (locale: Locale, bytes: number): string => {
@@ -96,8 +92,10 @@ export const checkRoom = (
   state: LocalState,
   projectId: Uuid,
   size: number,
+  /** Unknown until the service has told it. Then the service alone decides. */
+  space: StoredSpace | null,
 ): UploadProblem | null => {
   const inProject = state.files.filter((file) => file.projectId === projectId);
   if (inProject.length >= MAX_FILES_PER_PROJECT) return 'count';
-  return storedBytesOf(state) + size > MAX_STORED_BYTES ? 'room' : null;
+  return space && space.usedBytes + size > space.limitBytes ? 'room' : null;
 };

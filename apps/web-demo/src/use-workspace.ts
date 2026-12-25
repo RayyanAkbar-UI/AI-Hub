@@ -16,7 +16,7 @@ import {
 import type { PreferenceEpoch } from '@ai-hub/i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import type { RunCredits, RunService } from './extension.ts';
+import type { RunCredits, RunService, StoredSpace } from './extension.ts';
 import { saveFile } from './files.ts';
 import { checkRoom, CONSENT_VERSION, type UploadProblem } from './memory.ts';
 import { applyRunEvent, newRun, textOf, type ActiveRun } from './run-view.ts';
@@ -65,7 +65,9 @@ export type Notice =
   | { readonly kind: SimpleNotice }
   | { readonly kind: 'reset_elsewhere'; readonly taskStopped: boolean }
   | { readonly kind: 'downloaded'; readonly name: string }
-  | { readonly kind: 'error'; readonly code: ErrorCode | 'storage' | 'unexpected' };
+  | { readonly kind: 'error'; readonly code: ErrorCode | 'storage' | 'unexpected' }
+  /** The task needed room for its file, and there is none. Not the same as too few credits. */
+  | { readonly kind: 'error'; readonly code: 'store_full' };
 
 export type DraftChange = Partial<Pick<Draft, 'text' | 'modelId' | 'taskType'>>;
 
@@ -145,6 +147,12 @@ export interface Workspace {
   readonly uploadFile: (input: UploadInput) => Promise<UploadProblem | null>;
   readonly downloadStored: (file: StoredFile) => Promise<void>;
   readonly deleteFile: (id: Uuid) => Promise<boolean>;
+  /** Null if the service stores no files, or has not told it yet. */
+  readonly space: StoredSpace | null;
+  /** Notes and files that were deleted. Null if whatever is absent was deleted. */
+  readonly gone: ReadonlySet<Uuid> | null;
+  readonly downloadCreated: (artifact: Artifact) => Promise<void>;
+  readonly deleteCreated: (id: Uuid) => Promise<boolean>;
 }
 
 const errorNotice = (
@@ -154,7 +162,9 @@ const errorNotice = (
   kind: 'error',
   code:
     error instanceof AiHubError
-      ? error.data.code
+      ? error.data.code === 'QUOTA_EXCEEDED' && error.data.details.reason === 'store_full'
+        ? 'store_full'
+        : error.data.code
       : error instanceof MemoryChangedError
         ? 'FORBIDDEN'
         : fallback,
@@ -167,6 +177,8 @@ export const useWorkspace = (
   service?: RunService,
 ): Workspace => {
   const [state, setState] = useState<LocalState | null>(null);
+  const [space, setSpace] = useState<StoredSpace | null>(null);
+  const [gone, setGone] = useState<ReadonlySet<Uuid> | null>(null);
   const [draft, showDraft] = useState<Draft | null>(null);
   const [models, setModels] = useState<readonly ModelDescriptor[]>([]);
   const [samples, setSamples] = useState<readonly Artifact[]>([]);
@@ -185,6 +197,9 @@ export const useWorkspace = (
 
   const onState = useCallback(
     (next: LocalState): void => {
+      // Together with the state, so that all on the screen is from the same library.
+      setSpace(service?.space.get() ?? null);
+      setGone(service?.gone.get() ?? null);
       const previous = screen.current;
       const earlierError = readError.current;
       readError.current = null;
@@ -210,7 +225,7 @@ export const useWorkspace = (
         else setNotice(previous ? { kind: 'reset_elsewhere', taskStopped } : null);
       });
     },
-    [adoptEpoch],
+    [adoptEpoch, service],
   );
 
   useEffect(
@@ -349,7 +364,7 @@ export const useWorkspace = (
             ending = event.payload.reason;
             break;
           case 'run.failed':
-            ending = { kind: 'error', code: event.payload.error.code };
+            ending = errorNotice(new AiHubError(event.payload.error), 'unexpected');
             break;
         }
       }
@@ -692,7 +707,9 @@ export const useWorkspace = (
     async (input: UploadInput): Promise<UploadProblem | null> => {
       if (!files || !screen.current || resetting.current) return 'unexpected';
       const { state: current } = screen.current;
-      const problem = checkRoom(current, input.projectId, input.bytes.length);
+      const roomFor = (state: LocalState): UploadProblem | null =>
+        checkRoom(state, input.projectId, input.bytes.length, service?.space.get() ?? null);
+      const problem = roomFor(current);
       if (problem) return problem;
       try {
         const saving = files.upload({ ...input, epoch: current.epoch });
@@ -704,17 +721,20 @@ export const useWorkspace = (
         const { code } = error.data;
         if (code !== 'QUOTA_EXCEEDED') return code;
         // Filled from somewhere else. The state on the screen is the one after the refusal.
-        return checkRoom(screen.current.state, input.projectId, input.bytes.length) ?? 'room';
+        return roomFor(screen.current.state) ?? 'room';
       }
     },
-    [files],
+    [files, service],
   );
-  const downloadStored = useCallback(
-    async ({ id, displayName }: StoredFile): Promise<void> => {
-      if (!files) return;
+  /** Hands an upload or a created file to the browser. */
+  const deliver = useCallback(
+    async (
+      displayName: string,
+      load: () => Promise<{ readonly bytes: Uint8Array<ArrayBuffer> }>,
+    ): Promise<void> => {
       const epoch = screen.current?.state.epoch;
       try {
-        const { bytes } = await files.download(id);
+        const { bytes } = await load();
         // Nobody gets a file after the workspace has left the screen or was emptied.
         if (!isOnScreen.current || screen.current?.state.epoch !== epoch) return;
         // A type that no browser opens by itself, whatever is in the file.
@@ -725,7 +745,26 @@ export const useWorkspace = (
         noticeFor(epoch, isGone ? { kind: 'item_gone' } : errorNotice(error, 'unexpected'));
       }
     },
-    [files, noticeFor],
+    [noticeFor],
+  );
+  const downloadStored = useCallback(
+    async ({ id, displayName }: StoredFile): Promise<void> => {
+      if (files) await deliver(displayName, () => files.download(id));
+    },
+    [files, deliver],
+  );
+  const downloadCreated = useCallback(
+    async ({ id, displayName }: Artifact): Promise<void> => {
+      if (files) await deliver(displayName, () => files.downloadArtifact(id));
+    },
+    [files, deliver],
+  );
+  const deleteCreated = useCallback(
+    (id: Uuid) =>
+      change(async (epoch) => files?.deleteArtifact({ id, epoch }), 'file_deleted', {
+        INVALID_INPUT: 'item_gone',
+      }),
+    [files, change],
   );
   const deleteFile = useCallback(
     (id: Uuid) =>
@@ -761,5 +800,9 @@ export const useWorkspace = (
     uploadFile,
     downloadStored,
     deleteFile,
+    space,
+    gone,
+    downloadCreated,
+    deleteCreated,
   };
 };

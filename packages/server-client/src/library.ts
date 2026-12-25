@@ -1,10 +1,17 @@
-import type { Library } from '@ai-hub/contracts';
+import type { Library, Uuid } from '@ai-hub/contracts';
 import { delayBefore, isFault, type Wait } from './http.ts';
 
 /** What the server keeps for the person, as this tab knows it (ADR-015). */
 export interface LibraryService {
   /** Undefined until the server has answered for the first time. */
   readonly get: () => Library | undefined;
+  /**
+   * Notes and files that were deleted: a request that was sent after their first mention came back
+   * without them. One that is only absent may be new, because another tab can mention it first.
+   */
+  readonly gone: () => ReadonlySet<Uuid>;
+  /** Asks the server if something is mentioned that is neither in the library nor gone. */
+  readonly confirm: () => void;
   /** Resolves with the first library, or once the tab gives up the account. */
   readonly ready: Promise<void>;
   /** One request. Everybody sees the answer before this resolves. */
@@ -18,12 +25,17 @@ export interface LibraryService {
   readonly change: (send: () => Promise<Library>) => Promise<Library>;
 }
 
+const idsIn = ({ notes, files, artifacts }: Library): Set<Uuid> =>
+  new Set([...notes, ...files, ...artifacts].map(({ id }) => id));
+
 /**
  * Requests for the library run one at a time. The library has no version number, so only this
  * order makes sure that a late answer never replaces a newer one.
  */
 export const createLibrary = (options: {
   readonly fetch: () => Promise<Library>;
+  /** Every note and file that this tab knows to have existed. */
+  readonly mentioned: () => readonly Uuid[];
   /** Shows the newest library. Resolves once it is on the screen. */
   readonly publish: () => Promise<void>;
   /** The server answers, but not with a library. */
@@ -33,13 +45,18 @@ export const createLibrary = (options: {
 }): LibraryService => {
   const { publish, wait, signal } = options;
   let current: Library | undefined;
+  let gone: ReadonlySet<Uuid> = new Set();
   const first = Promise.withResolvers<undefined>();
   signal.addEventListener('abort', () => first.resolve(undefined), { once: true });
 
   let last: Promise<unknown> = Promise.resolve();
   const inTurn = async (request: () => Promise<Library>): Promise<Library> => {
     const answer = last.then(async () => {
+      const mentioned = options.mentioned();
       current = await request();
+      const present = idsIn(current);
+      const missing = mentioned.filter((id) => !present.has(id) && !gone.has(id));
+      if (missing.length > 0) gone = new Set([...gone, ...missing]);
       return current;
     });
     last = answer.catch(() => undefined);
@@ -80,6 +97,13 @@ export const createLibrary = (options: {
 
   return {
     get: () => current,
+    gone: () => gone,
+    confirm: () => {
+      // The first library is on its way.
+      if (!current) return;
+      const present = idsIn(current);
+      if (options.mentioned().some((id) => !present.has(id) && !gone.has(id))) void refresh();
+    },
     ready: first.promise,
     read,
     refresh,

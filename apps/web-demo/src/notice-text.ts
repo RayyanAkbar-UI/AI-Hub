@@ -102,6 +102,7 @@ export const noticeText = (t: Translate, notice: Notice): string => {
       return t('memory.itemGone');
     case 'error':
       if (notice.code === 'storage') return t('error.storage');
+      if (notice.code === 'store_full') return t('created.storeFull');
       if (notice.code === 'unexpected') return t('error.unexpected');
       return t(ERROR_MESSAGE_KEYS[notice.code]);
   }

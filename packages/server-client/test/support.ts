@@ -175,10 +175,16 @@ export const createProfile = (server: TestServer) => {
     if (brokenStorage.has(kind)) throw new Error('The storage is blocked');
   };
 
-  /** `isDeaf`: it hears nothing of the other tabs, as if they were frozen. */
-  const openTab = async ({ isDeaf = false } = {}): Promise<Tab> => {
+  /**
+   * `isDeaf`: it hears nothing of the other tabs, as if they were frozen. `through`: what the
+   * requests of this tab alone pass on their way.
+   */
+  const openTab = async ({
+    isDeaf = false,
+    through = (send: typeof fetch): typeof fetch => send,
+  } = {}): Promise<Tab> => {
     const session = createServerSession({
-      fetch: fakeFetch,
+      fetch: through(fakeFetch),
       locks: {
         request: (name: string, ...rest: [never]) =>
           navigator.locks.request(prefix + name, ...rest),

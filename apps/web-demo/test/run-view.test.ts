@@ -1,5 +1,6 @@
 import {
   simulatedCredits,
+  type Artifact,
   type LocalState,
   type Message,
   type RunEvent,
@@ -173,6 +174,22 @@ describe('visibleRun', () => {
     expect(visibleRun(run, state, null, branch)).toBeNull();
     const stored = stateWith([CONVERSATION], [message(11)]);
     expect(visibleRun(run, stored, CONVERSATION, branch)?.answers).toEqual([]);
+  });
+
+  it('shows a created file once, also while the stored answer already names it', () => {
+    const artifact = { id: uuid(50) } as Artifact;
+    const withFile = { ...run, artifacts: [artifact] };
+    const naming = (runId: Uuid): LocalState =>
+      stateWith(
+        [CONVERSATION],
+        [message(11, { runId, contentParts: [{ type: 'artifact_ref', artifactId: artifact.id }] })],
+      );
+    const shownIn = (state: LocalState) =>
+      visibleRun(withFile, state, CONVERSATION, branch)?.artifacts;
+    expect(shownIn(stateWith([CONVERSATION]))).toEqual([artifact]);
+    expect(shownIn(naming(RUN))).toEqual([]);
+    // A prepared sample can be in an earlier answer as well.
+    expect(shownIn(naming(uuid(7)))).toEqual([artifact]);
   });
 
   it('shows an answer only on the branch of its question', () => {

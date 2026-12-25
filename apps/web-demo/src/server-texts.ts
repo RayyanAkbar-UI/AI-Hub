@@ -27,6 +27,8 @@ export const SERVER_TEXTS: Replacements = {
   'composer.useNotes': 'context.useProject',
   // Here it always means that the consent on the screen was not the newest one.
   'error.forbidden': 'memory.changed',
+  'view.documentsIntro': 'created.intro',
+  'stage.building_file': 'created.building',
   'view.conversationsIntro': 'server.conversationsIntro',
   'billing.lowBalance': 'server.notEnough',
   'error.quotaExceeded': 'server.notEnough',

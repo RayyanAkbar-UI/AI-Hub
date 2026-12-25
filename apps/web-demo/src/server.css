@@ -117,3 +117,93 @@ input[aria-invalid='true'] {
   padding-left: var(--ah-space-6);
   overflow-wrap: anywhere;
 }
+
+.created-files {
+  display: grid;
+  gap: var(--ah-space-3);
+  list-style: none;
+}
+
+.artifact-name {
+  overflow-wrap: anywhere;
+}
+
+/* The text of a created file. It scrolls in both directions, so a wide table never widens the page. */
+.preview {
+  display: grid;
+  flex: 1 1 100%;
+  gap: var(--ah-space-2);
+  min-width: 0;
+}
+
+.preview-partial {
+  display: flex;
+  gap: var(--ah-space-2);
+  font-weight: 600;
+}
+
+.preview-partial svg {
+  flex: none;
+  margin-top: 4px;
+}
+
+.preview-content {
+  display: grid;
+  align-content: start;
+  gap: var(--ah-space-3);
+  min-width: 0;
+  max-height: 420px;
+  padding: var(--ah-space-4);
+  overflow: auto;
+  border: 1px solid var(--ah-border);
+  border-radius: var(--ah-radius-medium);
+  background: var(--ah-canvas);
+  white-space: pre-wrap;
+}
+
+.preview-content :is(h3, h4, h5, h6) {
+  margin: 0;
+  font-size: var(--ah-type-body);
+  font-weight: 600;
+}
+
+.preview-content h3 {
+  font-size: 18px;
+  line-height: 26px;
+}
+
+.preview-content :is(ul, ol) {
+  display: grid;
+  gap: var(--ah-space-2);
+  padding-left: var(--ah-space-6);
+}
+
+.preview-content .preview-parts {
+  gap: var(--ah-space-4);
+}
+
+.preview-parts > li > * + * {
+  margin-top: var(--ah-space-2);
+}
+
+.preview-content table {
+  width: max-content;
+  border-collapse: collapse;
+}
+
+.preview-content :is(th, td) {
+  max-width: 280px;
+  padding: var(--ah-space-2) var(--ah-space-3);
+  border: 1px solid var(--ah-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.preview-content th {
+  background: var(--ah-surface-raised);
+}
+
+.page-break {
+  padding-top: var(--ah-space-2);
+  border-top: 1px dashed var(--ah-control-border);
+}

@@ -1,7 +1,7 @@
 # ADR-018 — Tasks that create files
 
 Date: 2026-12-25
-Status: proposed. Rayyan decides with the merge of P3-03, step B.
+Status: accepted by Rayyan on 2026-12-25, with the merge of P3-03, step B (PR 36)
 Owner: Coordinator, with the server and the renderers (P3-03), reviewed by QA
 
 ## Problem

@@ -1,7 +1,8 @@
-import { MAX_STORED_BYTES, type LocalState } from '@ai-hub/contracts';
+import type { LocalState } from '@ai-hub/contracts';
 import { formatTimestamp } from '@ai-hub/i18n';
 import { useState } from 'react';
-import { formatSize, memoryConsentOf, storedBytesOf } from './memory.ts';
+import type { StoredSpace } from './extension.ts';
+import { formatSize, memoryConsentOf } from './memory.ts';
 import { ConfirmDialog, Modal } from './Modal.tsx';
 import { usePreferences } from './preferences.tsx';
 import type { Workspace } from './use-workspace.ts';
@@ -49,6 +50,16 @@ export const ConsentDialog = ({
   );
 };
 
+/** Nothing until the service has told it. */
+export const UsedSpace = ({ space }: { readonly space: StoredSpace | null }) => {
+  const { t, locale } = usePreferences();
+  if (!space) return null;
+  return t('memory.space', {
+    used: formatSize(locale, space.usedBytes),
+    limit: formatSize(locale, space.limitBytes),
+  });
+};
+
 /** The consent as it is now, and the way to withdraw it. */
 export const MemoryConsent = ({
   state,
@@ -72,10 +83,7 @@ export const MemoryConsent = ({
         <>
           <p>{t('memory.use')}</p>
           <p>
-            {t('memory.space', {
-              used: formatSize(locale, storedBytesOf(state)),
-              limit: formatSize(locale, MAX_STORED_BYTES),
-            })}
+            <UsedSpace space={workspace.space} />
           </p>
         </>
       )}
@@ -103,6 +111,7 @@ export const MemoryConsent = ({
                   })}
                 </p>
                 <p>{t('memory.answersStay')}</p>
+                <p>{t('created.stay')}</p>
               </>
             ) : (
               t('consent.withdrawBody')

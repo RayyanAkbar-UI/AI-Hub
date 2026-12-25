@@ -340,7 +340,7 @@ export const id = {
     'Paling sedikit 12 karakter. Jangan gunakan kata sandi dari layanan lain. Kata sandi yang lupa tidak dapat dipulihkan.',
   'server.consentTitle': 'Data Anda di server ini',
   'server.consentBody':
-    'Server menyimpan nama samaran, alamat email contoh, persetujuan ini, proyek Anda, jawaban simulasi, dan catatan kredit. Catatan proyek dan berkas hanya disimpan setelah Anda menyetujuinya secara terpisah. Instruksi Anda dikirim ke server untuk dijalankan, tetapi tidak disimpan di sana. Anda dapat mengekspor dan menghapus data Anda kapan saja.',
+    'Server menyimpan nama samaran, alamat email contoh, persetujuan ini, proyek Anda, jawaban simulasi, berkas yang dibuat oleh tugas, dan catatan kredit. Catatan proyek dan berkas hanya disimpan setelah Anda menyetujuinya secara terpisah. Instruksi Anda dikirim ke server untuk dijalankan, tetapi tidak disimpan di sana. Anda dapat mengekspor dan menghapus data Anda kapan saja.',
   'server.consentAgree': 'Saya setuju dan hanya akan memakai data contoh.',
   'server.redeem': 'Buat akun',
   'server.signIn': 'Masuk',
@@ -463,7 +463,7 @@ export const id = {
     'Data di peramban ini telah dihapus di tab lain. Tugas yang sedang berjalan telah dihentikan.',
   'server.stateReset': 'Data di peramban ini telah dihapus. Jalankan tugas lagi.',
   'server.historyDelete':
-    'Semua pesan di dalamnya akan dihapus dari peramban ini. Tugas yang sedang berjalan di percakapan ini akan dihentikan. Salinan jawaban di server tetap ada sampai akun dihapus. Tindakan ini tidak dapat dibatalkan.',
+    'Semua pesan di dalamnya akan dihapus dari peramban ini. Tugas yang sedang berjalan di percakapan ini akan dihentikan. Berkas yang dibuat oleh tugas tetap ada sampai Anda menghapusnya. Salinan jawaban di server tetap ada sampai akun dihapus. Tindakan ini tidak dapat dibatalkan.',
   'server.conversationsIntro': 'Semua percakapan akun ini di peramban ini.',
 
   'memory.title': 'Catatan dan berkas proyek',
@@ -504,7 +504,7 @@ export const id = {
   'memory.projectDelete':
     'Yang dihapus bersama proyek ini: {notes, plural, other {{notes, number} catatan}} dan {files, plural, other {{files, number} berkas}} dari server, serta {conversations, plural, other {{conversations, number} percakapan}} dari peramban ini.',
   'memory.projectDeleteMore':
-    'Tugas yang sedang berjalan di proyek ini akan dihentikan. Percakapan di peramban lain tetap ada, tetapi tanpa proyek. Salinan jawaban di server tetap ada sampai akun dihapus. Tindakan ini tidak dapat dibatalkan.',
+    'Tugas yang sedang berjalan di proyek ini akan dihentikan. Percakapan di peramban lain tetap ada, tetapi tanpa proyek. Berkas yang dibuat oleh tugas tetap ada sampai Anda menghapusnya. Salinan jawaban di server tetap ada sampai akun dihapus. Tindakan ini tidak dapat dibatalkan.',
   'memory.deletionWaiting':
     'Penghapusan proyek “{name}” belum selesai karena server belum menjawab. Penghapusan dilanjutkan sendiri, juga setelah halaman ini dibuka lagi.',
   'memory.deletionWaitingHere':
@@ -562,7 +562,39 @@ export const id = {
   'context.noteGone': 'Catatan yang sudah dihapus',
   'context.fileGone': 'Berkas yang sudah dihapus',
   'context.attachedGone': 'Lampiran: berkas yang sudah dihapus',
+  'context.unconfirmed': 'Belum dimuat dari server',
+  'context.attachedUnconfirmed': 'Lampiran: belum dimuat dari server',
   'server.projectsIntro': 'Kelompokkan percakapan, catatan, dan berkas yang saling berkaitan.',
+
+  'created.title': 'Berkas yang dibuat',
+  'created.intro':
+    'Membuat berkas Word, Excel, PowerPoint, atau PDF sungguhan. Isinya selalu contoh yang sama dan tidak dibuat dari instruksi, catatan, atau berkas Anda.',
+  'created.listIntro':
+    'Berkas yang dibuat oleh tugas Anda disimpan di server lokal sampai Anda menghapusnya.',
+  'created.empty': 'Belum ada berkas yang dibuat.',
+  'created.origin': 'Asal: dibuat oleh tugas simulasi, bukan oleh model AI.',
+  'created.building': 'Membuat berkas',
+  'created.charge':
+    'Tugas ini hanya memakai kredit demo jika berkasnya selesai dan tersimpan. Jika Anda menghentikannya atau tugas gagal sebelum itu, kredit demo tidak berkurang. Jika server tidak dapat memastikan apa yang terjadi, kredit demo tetap ditahan.',
+  'created.spaceFull':
+    'Ruang penyimpanan Anda penuh, jadi berkas belum dapat dibuat. Hapus berkas yang tidak diperlukan lagi, lalu jalankan tugas.',
+  'created.storeFull':
+    'Ruang penyimpanan tidak cukup, jadi berkas tidak dibuat. Hapus berkas yang tidak diperlukan lagi, lalu jalankan tugas ini lagi.',
+  'created.deleted': 'Berkas ini telah dihapus.',
+  'created.unconfirmed': 'Berkas ini belum dimuat. Halaman ini sedang memintanya dari server.',
+  'created.deleteBody':
+    'Berkas akan dihapus dari server. Jawabannya tetap ada dan memberi tahu bahwa berkas telah dihapus. Tindakan ini tidak dapat dibatalkan.',
+  'created.stay':
+    'Berkas yang dibuat oleh tugas tetap ada. Anda dapat menghapusnya di halaman Buat dokumen.',
+  'created.previewLoading': 'Memuat pratinjau…',
+  'created.previewNote':
+    'Pratinjau ini hanya menampilkan teks. Tata letak dan grafik ada di dalam berkasnya.',
+  'created.previewPartial': 'Ini hanya sebagian isinya. Unduh berkas untuk melihat semuanya.',
+  'created.previewFailed': 'Pratinjau tidak dapat dimuat. Tutup, lalu buka lagi.',
+  'created.previewEmpty': 'Tidak ada teks di sini.',
+  'created.pageBreak': 'Halaman baru',
+  'created.sheets': 'Lembar',
+  'created.slides': 'Slide',
 
   'error.title': 'Terjadi masalah',
   'error.invalidInput': 'Permintaan tidak valid. Periksa isian Anda, lalu coba lagi.',

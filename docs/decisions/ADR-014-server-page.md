@@ -1,7 +1,7 @@
 # ADR-014 — Page for the local server
 
 Date: 2026-12-24
-Status: accepted by Rayyan on 2026-12-24, with the merge of P2-03, step C (PR 26). The changed deletion and its limit for older browser profiles: accepted on 2026-12-24 (UTC), with the merge of PR 28. The parts about projects, notes, files and memory (P3-03, step A): accepted on 2026-12-25, with the merge of PR 35.
+Status: accepted by Rayyan on 2026-12-24, with the merge of P2-03, step C (PR 26). The changed deletion and its limit for older browser profiles: accepted on 2026-12-24 (UTC), with the merge of PR 28. The parts about projects, notes, files and memory (P3-03, step A): accepted on 2026-12-25, with the merge of PR 35. The part about created files and the changed consent of an account (P3-03, step C): proposed, Rayyan decides with that merge.
 Owner: UX (P2-03, step C), reviewed by the Coordinator and QA
 
 [ADR-015](ADR-015-files-projects-memory.md) moved projects, notes and the memory consent of this page from the browser to the local server and added uploads. [ADR-017](ADR-017-library-storage.md) describes how the server stores them, and this record how the page works with them.
@@ -23,7 +23,7 @@ The local server (ADR-013) had no page of its own. A person needs one to redeem 
 
 | Place | Data |
 | --- | --- |
-| Server | Account, consent, projects, notes, uploads, runs, events with the simulated answers, estimates, credits |
+| Server | Account, consent, projects, notes, uploads, created files, runs, events with the simulated answers, estimates, credits |
 | Browser, in IndexedDB | Conversations with questions and answers, the list of runs that are not finished, and the ID of each project whose deletion is not finished |
 | Browser, in `localStorage` | Language, theme, whether the introduction was seen, and one note for each deletion that is not finished. The name of each setting holds the epoch of its account. A note holds the epoch of the account, the time and whether the server confirmed the deletion. |
 | `HttpOnly` cookie | The session. No script can read it. |
@@ -68,6 +68,13 @@ The interface knows only the epoch of the browser. The client compares it, sends
 - A download belongs to one account, like the library: nobody else can sign in before the file has arrived, and a page whose session has ended delivers none.
 - An answer names only the IDs of what it used. The page looks the names up in the library, so a name disappears with its source.
 - Projects and notes that an older version left in the browser are not shown, exported or sent. They go away with the local data of the account.
+
+### Created files
+
+- The server stores a file that a task creates without the consent for notes and uploads, so the withdrawal of that consent leaves it, and the question about the withdrawal says so. The consent at the creation of an account therefore names created files. Its version is `local-server-3` instead of `local-server-2`. New accounts read the new text. Accounts that exist already, all of them test accounts, are not asked again.
+- An answer in the browser names its file only by its ID, so the page reads the library before it stores such an answer. Another tab can still see the answer before it has the library with the file. A file that is only absent is therefore not called deleted. It counts as deleted once a request that was sent after the tab first saw its ID comes back without it. Until then, the page says that the file is not loaded yet, and it asks until the server answers. The same holds for the notes and uploads that an answer or a question names.
+- The preview is drawn as text of the page. Nothing of a file is read as HTML.
+- The used space is the number of the server, because previews count as well.
 
 ### Deletion of a project
 

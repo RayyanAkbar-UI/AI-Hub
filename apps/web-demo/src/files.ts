@@ -1,4 +1,10 @@
-import type { Artifact, ArtifactDownload, StoredFile, Uuid } from '@ai-hub/contracts';
+import type {
+  Artifact,
+  ArtifactDownload,
+  ArtifactPreview,
+  StoredFile,
+  Uuid,
+} from '@ai-hub/contracts';
 import { createContext, use } from 'react';
 
 /** Sample files and what can be done with them, for every place that shows one. */
@@ -8,6 +14,18 @@ export interface Files {
   readonly read: (id: Uuid) => Promise<ArtifactDownload>;
   /** Files that the person has uploaded. Absent if the client cannot store any. */
   readonly stored?: readonly StoredFile[] | undefined;
+  /** Files that tasks have created. Absent if the client cannot store any. */
+  readonly created?: CreatedFiles | undefined;
+  /** Whether a note or file that is not here was deleted. If not, the page still asks for it. */
+  readonly isGone: (id: Uuid) => boolean;
+}
+
+export interface CreatedFiles {
+  readonly items: readonly Artifact[];
+  readonly download: (artifact: Artifact) => Promise<void>;
+  /** Returns whether it is gone. */
+  readonly remove: (id: Uuid) => Promise<boolean>;
+  readonly preview: (id: Uuid) => Promise<ArtifactPreview>;
 }
 
 export const FilesContext = createContext<Files | null>(null);

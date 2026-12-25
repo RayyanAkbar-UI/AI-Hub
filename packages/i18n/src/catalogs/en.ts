@@ -339,7 +339,7 @@ export const en = {
     'At least 12 characters. Do not use a password from another service. A forgotten password cannot be recovered.',
   'server.consentTitle': 'Your data on this server',
   'server.consentBody':
-    'The server stores the made-up name, the sample email address, this consent, your projects, the simulated answers and the credit records. Project notes and files are stored only after you agree to that separately. Your instructions are sent to the server to run them, but they are not stored there. You can export and delete your data at any time.',
+    'The server stores the made-up name, the sample email address, this consent, your projects, the simulated answers, the files that tasks create and the credit records. Project notes and files are stored only after you agree to that separately. Your instructions are sent to the server to run them, but they are not stored there. You can export and delete your data at any time.',
   'server.consentAgree': 'I agree and will only use sample data.',
   'server.redeem': 'Create account',
   'server.signIn': 'Sign in',
@@ -465,7 +465,7 @@ export const en = {
     'The data in this browser was deleted in another tab. The running task was stopped.',
   'server.stateReset': 'The data in this browser was deleted. Run the task again.',
   'server.historyDelete':
-    'All messages in it will be deleted from this browser. A task running in this conversation will be stopped. The copy of the answers on the server stays until the account is deleted. This cannot be undone.',
+    'All messages in it will be deleted from this browser. A task running in this conversation will be stopped. Files that tasks have created stay until you delete them. The copy of the answers on the server stays until the account is deleted. This cannot be undone.',
   'server.conversationsIntro': 'All conversations of this account in this browser.',
 
   'memory.title': 'Project notes and files',
@@ -506,7 +506,7 @@ export const en = {
   'memory.projectDelete':
     'Deleted together with this project: {notes, plural, one {{notes, number} note} other {{notes, number} notes}} and {files, plural, one {{files, number} file} other {{files, number} files}} from the server, and {conversations, plural, one {{conversations, number} conversation} other {{conversations, number} conversations}} from this browser.',
   'memory.projectDeleteMore':
-    'A task running in this project will be stopped. Conversations in other browsers stay, but without a project. The copy of the answers on the server stays until the account is deleted. This cannot be undone.',
+    'A task running in this project will be stopped. Conversations in other browsers stay, but without a project. Files that tasks have created stay until you delete them. The copy of the answers on the server stays until the account is deleted. This cannot be undone.',
   'memory.deletionWaiting':
     'The deletion of the project “{name}” is not finished, because the server has not answered yet. It continues by itself, also after this page is opened again.',
   'memory.deletionWaitingHere':
@@ -563,7 +563,40 @@ export const en = {
   'context.noteGone': 'Deleted note',
   'context.fileGone': 'Deleted file',
   'context.attachedGone': 'Attachment: deleted file',
+  'context.unconfirmed': 'Not loaded from the server yet',
+  'context.attachedUnconfirmed': 'Attachment: not loaded from the server yet',
   'server.projectsIntro': 'Keep related conversations, notes and files together.',
+
+  'created.title': 'Created files',
+  'created.intro':
+    'Creates a real Word, Excel, PowerPoint or PDF file. The content is always the same prepared sample and is not made from your instructions, notes or files.',
+  'created.listIntro':
+    'Files that your tasks have created are stored on the local server until you delete them.',
+  'created.empty': 'No created files yet.',
+  'created.origin': 'Origin: created by a simulated task, not by an AI model.',
+  'created.building': 'Creating the file',
+  'created.charge':
+    'This task only costs demo credits if the file is finished and stored. If you stop it or it fails before that, it costs nothing. If the server cannot tell what happened, the credits stay reserved.',
+  'created.spaceFull':
+    'Your storage space is full, so no file can be created right now. Delete files you no longer need, then run the task.',
+  'created.storeFull':
+    'There was not enough storage space, so the file was not created. Delete files you no longer need, then run the task again.',
+  'created.deleted': 'This file was deleted.',
+  'created.unconfirmed': 'This file is not loaded yet. The page is asking the server for it.',
+  'created.deleteBody':
+    'The file will be deleted from the server. The answer stays and says that the file was deleted. This cannot be undone.',
+  'created.stay':
+    'Files that tasks have created stay. You can delete them on the Create document page.',
+  'created.previewLoading': 'Loading the preview…',
+  'created.previewNote':
+    'This preview shows only the text. Layout and charts are in the file itself.',
+  'created.previewPartial':
+    'This is only a part of the content. Download the file to see all of it.',
+  'created.previewFailed': 'The preview could not be loaded. Close it, then open it again.',
+  'created.previewEmpty': 'No text here.',
+  'created.pageBreak': 'New page',
+  'created.sheets': 'Sheets',
+  'created.slides': 'Slides',
 
   'error.title': 'Something went wrong',
   'error.invalidInput': 'The request is not valid. Check your input and try again.',

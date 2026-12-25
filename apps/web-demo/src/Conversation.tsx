@@ -9,7 +9,7 @@ import type {
 import { formatTimestamp } from '@ai-hub/i18n';
 import { CircleAlert, CircleCheck, LoaderCircle, RotateCcw } from 'lucide-react';
 import type { ReactNode, Ref } from 'react';
-import { ArtifactReference, ArtifactTile } from './ArtifactTile.tsx';
+import { ArtifactReference } from './ArtifactTile.tsx';
 import type { Branch } from './branches.ts';
 import { stageText } from './demo-text.ts';
 import { useFiles } from './files.ts';
@@ -76,7 +76,7 @@ const MessageCard = ({
   readonly actions?: ReactNode;
 }) => {
   const { t, locale } = usePreferences();
-  const { samples, stored } = useFiles();
+  const { samples, stored, isGone } = useFiles();
   const { citations } = state;
   const cited = message.contentParts.flatMap((part) =>
     part.type === 'citation_ref'
@@ -124,7 +124,7 @@ const MessageCard = ({
             return (
               <p key={index} className="helper">
                 {!file && stored
-                  ? t('context.attachedGone')
+                  ? t(isGone(part.fileId) ? 'context.attachedGone' : 'context.attachedUnconfirmed')
                   : t('history.attached', { name: file?.displayName ?? part.fileId })}
               </p>
             );
@@ -334,7 +334,7 @@ export const Conversation = ({
       )}
       <Progress run={run} />
       {run.artifacts.map((artifact) => (
-        <ArtifactTile key={artifact.id} artifact={artifact} />
+        <ArtifactReference key={artifact.id} id={artifact.id} arrived={artifact} />
       ))}
       <Sources citations={run.citations} />
       {run.usedContext && <UsedContext items={run.usedContext} state={state} />}
