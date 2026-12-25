@@ -5,7 +5,7 @@
 - **Approved baseline:** `c4bd93a07f9df374ff6fb328387aa246e0de0664` (Phase 2)
 - **Founder approval for this phase:** given on 2026-12-25 in the project chat, for simulated mode on one computer only
 - **Gate recommendation:** **CONDITIONAL**. What was built passes every criterion that could be tested here. Several parts that the plan marks for G3 were not built, see the next section, so R06, R07, R08 and R17 are not complete in the sense of `docs/02-FEATURE-CAPABILITY-MATRIX.md`. Excluded are also the environments in the last row of the criteria and any use beyond simulated mode on one computer.
-- **Founder decision:** pending. This review approves nothing, and nothing has been distributed.
+- **Founder decision:** **conditional pass**, by Rayyan on 2026-12-25, for simulated use on one computer with the limits below. See [the end of this document](#founder-decision). Nothing has been distributed.
 
 ## Tasks
 
@@ -15,7 +15,7 @@
 | P3-01 file renderers and the proof of isolated code | Accepted | 34 | `4ddb0ec` |
 | P3-02 projects, notes, uploads and memory on the server | Accepted | 33 | `40a1c00` |
 | P3-03 page for all of it, simulated tasks that create files | Accepted | 35, 36, 37, 38 | `70bf9e7`, `95ab72c`, `8a6d9ca`, `c2cba0d` |
-| P3-04 this check | In review | this one | |
+| P3-04 this check | Accepted | 39 | `8d0e71b` |
 
 From the baseline to `8a6d9ca`, 168 files changed. The pull requests describe the implementation.
 
@@ -136,3 +136,22 @@ No fault of medium or higher severity was found in the product.
 3. Before any live beta: a way to settle held credits. Before any hosting: QA-06. Before the sandbox is used: the engine update, a user and a container of its own.
 
 Phase 4 does not start without Rayyan's explicit approval.
+
+## Founder decision
+
+Rayyan decided on 2026-12-25, on a decision card in the project:
+
+- **G3: conditional pass**, for simulated use on one computer, with the limits of this review.
+- **QA-G3-01 to QA-G3-04 are closed.**
+- **The parts that were not built** have their place:
+
+| Part | Place |
+| --- | --- |
+| Custom instructions, temporary chat, export of a single conversation | Phase 4 |
+| Pictures as input, reading and analysis of Office files and PDF, running code for a person | Wait for a real model, which is not approved. Running code also needs the engine update, a user and a container of its own. |
+| Opt-in event counts (R17) | Before other people test |
+| Editing created files, interactive pages | Later, without a date |
+
+Pull request 39 was merged on the same day as `8d0e71b1b9f14497a744bd5c2d49fccbb1d2119b`. Its last checks, at `0b07982`, passed: 2,583 unit tests, 307 browser tests, 15 steps with the installed Windows app and 1 Rust test ([CI](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/51787691227), [Windows app](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/51787691344)). All checks on the merge commit passed as well.
+
+The start of Phase 4 was a separate decision, on the same day.
