@@ -94,13 +94,16 @@ export const withDeletedProject = (state: ServerState, projectId: Uuid): ServerS
       )
     : state;
 
+const contextOf = (events: readonly RunEvent[]) =>
+  events.find((event) => event.kind === 'context.used');
+
 /** Adds what the task was given to the stored answers of this run. */
 export const withUsedContext = (
   state: ServerState,
   runId: Uuid,
   events: readonly RunEvent[],
 ): ServerState => {
-  const used = events.find((event) => event.kind === 'context.used');
+  const used = contextOf(events);
   if (!used) return state;
   const { items } = used.payload;
   return {
@@ -110,6 +113,20 @@ export const withUsedContext = (
     ),
   };
 };
+
+/** The notes and files that a run was given. */
+export const usedIn = (events: readonly RunEvent[]): readonly Uuid[] =>
+  contextOf(events)?.payload.items.map(({ sourceId }) => sourceId) ?? [];
+
+/** Every note and file that the stored messages name. */
+export const mentionedIn = ({ messages }: ServerState): readonly Uuid[] =>
+  messages.flatMap(({ contentParts, usedContext }) => [
+    ...contentParts.flatMap((part) => {
+      if (part.type === 'artifact_ref') return [part.artifactId];
+      return part.type === 'attachment_ref' ? [part.fileId] : [];
+    }),
+    ...(usedContext ?? []).map(({ sourceId }) => sourceId),
+  ]);
 
 /**
  * One state for the interface: conversations and the draft from this browser, everything else from

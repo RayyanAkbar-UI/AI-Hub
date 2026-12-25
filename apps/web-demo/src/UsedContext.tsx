@@ -1,4 +1,5 @@
 import type { LocalState, UsedContext as Used } from '@ai-hub/contracts';
+import { useFiles } from './files.ts';
 import { usePreferences } from './preferences.tsx';
 
 const MAX_NOTE_START = 80;
@@ -15,16 +16,18 @@ export const UsedContext = ({
   readonly state: Pick<LocalState, 'notes' | 'files'>;
 }) => {
   const { t } = usePreferences();
+  const { isGone } = useFiles();
   const nameOf = ({ source, sourceId }: Used): string => {
     if (source === 'note') {
       const note = state.notes.find(({ id }) => id === sourceId);
-      if (!note) return t('context.noteGone');
+      if (!note) return t(isGone(sourceId) ? 'context.noteGone' : 'context.unconfirmed');
       const text = note.text.replaceAll(/\s+/g, ' ');
       const start = text.slice(0, MAX_NOTE_START);
       return t('context.note', { text: start === text ? text : `${start}…` });
     }
     const file = state.files.find(({ id }) => id === sourceId);
-    return file ? t('context.file', { name: file.displayName }) : t('context.fileGone');
+    if (file) return t('context.file', { name: file.displayName });
+    return t(isGone(sourceId) ? 'context.fileGone' : 'context.unconfirmed');
   };
   if (items.length === 0) return <p className="helper">{t('context.none')}</p>;
   return (

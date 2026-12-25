@@ -76,7 +76,7 @@ const MessageCard = ({
   readonly actions?: ReactNode;
 }) => {
   const { t, locale } = usePreferences();
-  const { samples, stored } = useFiles();
+  const { samples, stored, isGone } = useFiles();
   const { citations } = state;
   const cited = message.contentParts.flatMap((part) =>
     part.type === 'citation_ref'
@@ -124,7 +124,7 @@ const MessageCard = ({
             return (
               <p key={index} className="helper">
                 {!file && stored
-                  ? t('context.attachedGone')
+                  ? t(isGone(part.fileId) ? 'context.attachedGone' : 'context.attachedUnconfirmed')
                   : t('history.attached', { name: file?.displayName ?? part.fileId })}
               </p>
             );

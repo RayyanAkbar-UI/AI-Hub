@@ -72,7 +72,7 @@ The interface knows only the epoch of the browser. The client compares it, sends
 ### Created files
 
 - The server stores a file that a task creates without the consent for notes and uploads, so the withdrawal of that consent leaves it, and the question about the withdrawal says so. The consent at the creation of an account therefore names created files. Its version is `local-server-3` instead of `local-server-2`. New accounts read the new text. Accounts that exist already, all of them test accounts, are not asked again.
-- An answer in the browser names its file only by its ID. A file that the library does not have counts as deleted, so the page reads the library before it stores such an answer.
+- An answer in the browser names its file only by its ID, so the page reads the library before it stores such an answer. Another tab can still see the answer before it has the library with the file. A file that is only absent is therefore not called deleted. It counts as deleted once a request that was sent after the tab first saw its ID comes back without it. Until then, the page says that the file is not loaded yet, and it asks until the server answers. The same holds for the notes and uploads that an answer or a question names.
 - The preview is drawn as text of the page. Nothing of a file is read as HTML.
 - The used space is the number of the server, because previews count as well.
 

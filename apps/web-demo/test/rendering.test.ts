@@ -81,6 +81,7 @@ const render = (locale: Locale, children: ReactNode): string => {
             samples: [file],
             download: async () => undefined,
             read: () => Promise.reject(new Error('unused')),
+            isGone: () => true,
           },
         },
         children,

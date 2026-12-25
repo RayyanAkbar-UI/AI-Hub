@@ -105,7 +105,7 @@ const Tile = ({
   );
 };
 
-/** A created file in the answer that names it, also after the file was deleted. */
+/** A created file in the answer that names it, also before this tab has it and after it was deleted. */
 export const CreatedReference = ({
   id,
   arrived,
@@ -115,7 +115,7 @@ export const CreatedReference = ({
   readonly arrived: Artifact | undefined;
 }) => {
   const { t } = usePreferences();
-  const { created } = useFiles();
+  const { created, isGone } = useFiles();
   const place = useRef<HTMLDivElement>(null);
   const artifact = created?.items.find((one) => one.id === id);
   const shown = artifact ?? arrived;
@@ -128,7 +128,7 @@ export const CreatedReference = ({
           onDeleted={() => place.current?.focus()}
         />
       ) : (
-        <p className="helper">{t('created.deleted')}</p>
+        <p className="helper">{t(isGone(id) ? 'created.deleted' : 'created.unconfirmed')}</p>
       )}
     </div>
   );

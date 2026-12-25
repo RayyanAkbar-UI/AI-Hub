@@ -55,6 +55,7 @@ import { recordRun } from './recording.ts';
 import {
   deletionsIn,
   isDeleting,
+  mentionedIn,
   parseServerState,
   withDeletedProject,
   withDeletion,
@@ -63,6 +64,7 @@ import {
   withoutDeletion,
   withoutOpenRun,
   withUsedContext,
+  usedIn,
   type OpenRun,
   type ServerState,
 } from './state.ts';
@@ -112,6 +114,8 @@ export interface ServerClient extends AiHubClient {
   readonly deletions: Observable<readonly ProjectDeletionNote[]>;
   /** Asks the server for projects, notes and files, until it answers. */
   readonly refreshLibrary: () => Promise<void>;
+  /** Notes and files that the server no longer has. One that is only absent may be new. */
+  readonly gone: Pick<Observable<ReadonlySet<Uuid>>, 'get'>;
   /** Null until the first library. */
   readonly space: Observable<StoredSpace | null>;
   /** The newest answer of the server. Null until the first one. */
@@ -255,6 +259,7 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
       }
       for (const { projectId } of state.deletions) void finishDeletion(projectId, state.epoch);
       showDeletions();
+      library.confirm();
     },
   });
   const { fail, enqueue, commit, timestamp } = local;
@@ -310,6 +315,10 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
   const listeners = new Set<StateListener>();
   const space = createObservable<StoredSpace | null>(null);
   const library = createLibrary({
+    mentioned: () => [
+      ...(latest ? mentionedIn(latest) : []),
+      ...[...runs.values()].flatMap(({ events }) => usedIn(events)),
+    ],
     // The answer names no owner, so somebody else may not have signed in meanwhile.
     fetch: () =>
       options.withAccount(() => ask(() => http.send('GET', '/library', { schema: LibrarySchema }))),
@@ -548,6 +557,8 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
   >;
   const push = (run: Run, event: RunEvent): void => {
     run.events.push(event);
+    // Another tab may have added the note or file a moment ago.
+    if (event.kind === 'context.used') library.confirm();
     if (isTerminalEvent(event)) {
       run.isFinished = true;
       release(run.open.request.clientRequestId);
@@ -569,8 +580,8 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
   const complete = async (run: Run, last: RunEvent): Promise<void> => {
     const { request } = run.open;
     if (run.events.some(({ kind }) => kind === 'artifact.ready')) {
-      // A stored answer names its file only by its ID, and a file that is not in the library counts
-      // as deleted. So the library comes first, here and in the other tabs.
+      // A stored answer names its file only by its ID, so the library comes first. The other tabs
+      // may still see the answer before the file (see `gone`).
       options.tellTabs();
       await library.refresh();
     } else if (last.kind === 'run.failed' && last.payload.error.code === 'QUOTA_EXCEEDED') {
@@ -877,7 +888,11 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
   };
 
   void refreshCredits();
-  void library.refresh();
+  // The stored state comes first, so that one request also tells what was deleted meanwhile.
+  void local.methods
+    .loadState()
+    .catch(() => undefined)
+    .then(library.refresh);
 
   /**
    * Reads a file or its preview. As with the library, nobody else can sign in before the last byte
@@ -970,6 +985,7 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     files,
     deletions,
     refreshLibrary: library.refresh,
+    gone: { get: library.gone },
     space,
     statement,
     refreshCredits,

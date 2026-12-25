@@ -28,12 +28,13 @@ const libraryWith = (memoryRevision: number): Library => ({
 });
 
 describe('requests for the library', () => {
-  const setUp = (answers: (() => Promise<Library>)[]) => {
+  const setUp = (answers: (() => Promise<Library>)[], mentioned: Uuid[] = []) => {
     const seen: (number | undefined)[] = [];
     const closing = new AbortController();
     const onError = vi.fn();
     const library = createLibrary({
       fetch: () => (answers.shift() ?? (() => Promise.resolve(libraryWith(99))))(),
+      mentioned: () => [...mentioned],
       publish: async () => {
         seen.push(library.get()?.memoryRevision);
       },
@@ -68,6 +69,36 @@ describe('requests for the library', () => {
     first.resolve(libraryWith(1));
     await again;
     expect(seen).toEqual([1, 2]);
+  });
+
+  it('tell what was deleted only if it was mentioned before the request was sent', async () => {
+    const id = randomUUID();
+    const mentioned: Uuid[] = [];
+    const early = Promise.withResolvers<Library>();
+    const { library } = setUp(
+      [
+        () => early.promise,
+        async () => {
+          throw new NoAnswerError('lost');
+        },
+      ],
+      mentioned,
+    );
+    const reading = library.refresh();
+    await Promise.resolve();
+    await Promise.resolve();
+    mentioned.push(id);
+    early.resolve(libraryWith(1));
+    await reading;
+    expect(library.gone().has(id)).toBe(false);
+
+    library.confirm();
+    await expect.poll(() => library.gone().has(id)).toBe(true);
+    // Nothing is left to ask.
+    const known = library.gone();
+    library.confirm();
+    await library.refresh();
+    expect(library.gone()).toBe(known);
   });
 
   it('go on after a lost answer, and stop once the account is closed', async () => {
@@ -248,6 +279,78 @@ describe.skipIf(!canRunPostgres)('projects, notes and files on the server', () =
     await client.files.deleteArtifact({ id, epoch });
     expect((await client.loadState()).artifacts).toEqual([]);
     expect(client.space.get()?.usedBytes).toBe(0);
+  });
+
+  it('call nothing deleted in another tab that has not heard of it yet', async () => {
+    const { profile, client } = await enter();
+    const projectId = await addProject(client);
+    await consent(client);
+    const text = 'Kopi susu';
+    const file = await upload(client, projectId, 'harga.csv', 'kopi,18000');
+
+    // The library of the other tab is late first, and then lost.
+    let trouble: Promise<void> | 'lost' | undefined;
+    let asked = 0;
+    const slowTab = await profile.openTab({
+      through: (send) => async (url, init) => {
+        if (trouble === undefined || typeof url !== 'string' || !url.endsWith('/library'))
+          return send(url, init);
+        asked += 1;
+        if (trouble === 'lost') throw new TypeError('Failed to fetch');
+        const answer = await send(url, init);
+        const early = new Response(await answer.arrayBuffer(), answer);
+        await trouble;
+        return early;
+      },
+    });
+    const other = slowTab.client();
+    await expect.poll(async () => (await other.loadState()).files).toEqual([file]);
+    const called: Uuid[] = [];
+    other.subscribeState({
+      onState: () => called.push(...other.gone.get()),
+      onError: () => undefined,
+    });
+
+    const late = Promise.withResolvers<undefined>();
+    trouble = late.promise;
+    void other.refreshLibrary();
+    await expect.poll(() => asked).toBe(1);
+    const noteId = await addNote(client, projectId, text);
+    const { id: runId } = await begin(
+      client,
+      task(text, { ...CREATE, projectId, memoryScope: 'project', memoryRevision: 1 }),
+    );
+    await collect(client, runId);
+    const [artifact] = (await client.loadState()).artifacts;
+    const artifactId = artifact?.id ?? '';
+    const answerIn = async (tab: ServerClient) => (await tab.loadState()).messages.at(-1);
+    await expect.poll(async () => (await answerIn(other))?.runId).toBe(runId);
+    const answer = await answerIn(other);
+    expect(answer?.contentParts).toContainEqual({ type: 'artifact_ref', artifactId });
+    expect(answer?.usedContext?.map(({ sourceId }) => sourceId)).toContain(noteId);
+    expect(await other.loadState()).toMatchObject({ artifacts: [], notes: [] });
+
+    trouble = 'lost';
+    late.resolve(undefined);
+    await expect.poll(() => asked).toBeGreaterThan(3);
+    expect(await other.loadState()).toMatchObject({ artifacts: [], notes: [] });
+    trouble = undefined;
+    await expect.poll(async () => (await other.loadState()).artifacts).toEqual([artifact]);
+    expect((await other.loadState()).notes).toMatchObject([{ id: noteId }]);
+    expect(called).toEqual([]);
+
+    // From here on, both tabs know for certain, and so does one that is opened later.
+    const { epoch } = await client.loadState();
+    await client.files.deleteArtifact({ id: artifactId, epoch });
+    await client.deleteNote({ id: noteId, epoch });
+    const later = (await profile.openTab()).client();
+    for (const tab of [client, other, later]) {
+      await expect.poll(async () => (await tab.loadState()).artifacts).toEqual([]);
+      await expect
+        .poll(() => [...tab.gone.get()].toSorted())
+        .toEqual([artifactId, noteId].toSorted());
+    }
+    expect((await other.loadState()).files).toEqual([file]);
   });
 
   it('give a created file and its preview, also after a lost answer', async () => {

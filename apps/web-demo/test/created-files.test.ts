@@ -11,6 +11,7 @@ import { noticeText } from '../src/notice-text.ts';
 import { PreferencesProvider, type PreferenceStores } from '../src/preferences.tsx';
 import { PreviewContent, withLevels } from '../src/Preview.tsx';
 import { SERVER_TEXTS } from '../src/server-texts.ts';
+import { UsedContext } from '../src/UsedContext.tsx';
 
 const uuid = (n: number): string => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const fileOf = (n: number, change: Partial<Artifact> = {}): Artifact => ({
@@ -58,7 +59,15 @@ describe.each(['id', 'en'] as const)('created files in %s', (locale) => {
         { stores, replacements: SERVER_TEXTS, children: null },
         createElement(
           FilesContext,
-          { value: { samples: [sample], download: unused, read: unused, ...files } },
+          {
+            value: {
+              samples: [sample],
+              download: unused,
+              read: unused,
+              isGone: () => true,
+              ...files,
+            },
+          },
           children,
         ),
       ),
@@ -77,6 +86,9 @@ describe.each(['id', 'en'] as const)('created files in %s', (locale) => {
 
     expect(reference({ id: sample.id }, files)).toContain(t('artifact.origin'));
     expect(reference({ id: uuid(12) }, files)).toContain(t('created.deleted'));
+    const unsure = { ...files, isGone: () => false };
+    expect(reference({ id: uuid(12) }, unsure)).toContain(t('created.unconfirmed'));
+    expect(reference({ id: uuid(12) }, unsure)).not.toContain(t('created.deleted'));
     // Before the samples are here, nobody knows.
     expect(reference({ id: uuid(12) }, { ...files, samples: [] })).toBe('');
     // The demo creates none.
@@ -86,6 +98,22 @@ describe.each(['id', 'en'] as const)('created files in %s', (locale) => {
     const early = reference({ id: arrived.id, arrived }, files);
     expect(early).toContain(arrived.displayName);
     expect(early).not.toContain('<button');
+  });
+
+  it('and their sources are called deleted only if that is certain', () => {
+    const used = [
+      { source: 'note', sourceId: uuid(21), usedChars: 5, isPartial: false },
+      { source: 'file', sourceId: uuid(22), usedChars: 5, isPartial: false },
+    ] as const;
+    const list = createElement(UsedContext, { items: used, state: { notes: [], files: [] } });
+    const certain = render(list);
+    expect(certain).toContain(t('context.noteGone'));
+    expect(certain).toContain(t('context.fileGone'));
+    expect(certain).not.toContain(t('context.unconfirmed'));
+    const unsure = render(list, { isGone: () => false });
+    expect(unsure.split(t('context.unconfirmed'))).toHaveLength(3);
+    expect(unsure).not.toContain(t('context.noteGone'));
+    expect(unsure).not.toContain(t('context.fileGone'));
   });
 
   it('are listed with the newest first, and never in the demo', () => {

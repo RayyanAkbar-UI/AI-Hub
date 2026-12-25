@@ -16,10 +16,11 @@ export interface Files {
   readonly stored?: readonly StoredFile[] | undefined;
   /** Files that tasks have created. Absent if the client cannot store any. */
   readonly created?: CreatedFiles | undefined;
+  /** Whether a note or file that is not here was deleted. If not, the page still asks for it. */
+  readonly isGone: (id: Uuid) => boolean;
 }
 
 export interface CreatedFiles {
-  /** A file that is not here was deleted. */
   readonly items: readonly Artifact[];
   readonly download: (artifact: Artifact) => Promise<void>;
   /** Returns whether it is gone. */

@@ -563,6 +563,8 @@ export const en = {
   'context.noteGone': 'Deleted note',
   'context.fileGone': 'Deleted file',
   'context.attachedGone': 'Attachment: deleted file',
+  'context.unconfirmed': 'Not loaded from the server yet',
+  'context.attachedUnconfirmed': 'Attachment: not loaded from the server yet',
   'server.projectsIntro': 'Keep related conversations, notes and files together.',
 
   'created.title': 'Created files',
@@ -574,12 +576,13 @@ export const en = {
   'created.origin': 'Origin: created by a simulated task, not by an AI model.',
   'created.building': 'Creating the file',
   'created.charge':
-    'This task only costs demo credits if the file is finished and stored. If you stop it before that or something goes wrong, it costs nothing.',
+    'This task only costs demo credits if the file is finished and stored. If you stop it or it fails before that, it costs nothing. If the server cannot tell what happened, the credits stay reserved.',
   'created.spaceFull':
     'Your storage space is full, so no file can be created right now. Delete files you no longer need, then run the task.',
   'created.storeFull':
     'There was not enough storage space, so the file was not created. Delete files you no longer need, then run the task again.',
   'created.deleted': 'This file was deleted.',
+  'created.unconfirmed': 'This file is not loaded yet. The page is asking the server for it.',
   'created.deleteBody':
     'The file will be deleted from the server. The answer stays and says that the file was deleted. This cannot be undone.',
   'created.stay':

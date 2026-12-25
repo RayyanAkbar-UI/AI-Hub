@@ -122,7 +122,7 @@ export const App = ({
   }, [running, stop]);
 
   const stored = client.files ? state?.files : undefined;
-  const { downloadCreated, deleteCreated } = workspace;
+  const { downloadCreated, deleteCreated, gone } = workspace;
   const createdItems = state?.artifacts;
   const created = useMemo((): CreatedFiles | undefined => {
     const { files: store } = client;
@@ -141,8 +141,9 @@ export const App = ({
       created,
       download,
       read: (id: Uuid) => client.downloadSampleArtifact(id),
+      isGone: (id: Uuid) => gone?.has(id) ?? true,
     }),
-    [samples, stored, created, download, client],
+    [samples, stored, created, gone, download, client],
   );
 
   const onDelete = (id: Uuid): void => void workspace.deleteConversation(id);

@@ -267,6 +267,57 @@ for (const locale of ['id', 'en'] as const) {
     await expect(answer).toContainText(t('created.deleted'));
   });
 
+  test(`another tab never calls a new file deleted (${locale})`, async ({
+    page,
+    context,
+    server,
+  }) => {
+    await enter(page, server, { locale });
+    await page.goto('/#documents');
+    await create(page, locale, 'docx', 'Halo');
+    const other = await context.newPage();
+    await other.goto(page.url());
+    const answers = other.locator('.message-assistant');
+    await expect(
+      answers
+        .last()
+        .getByRole('button', { name: /laporan|report/i })
+        .first(),
+    ).toBeVisible();
+    // Counts every moment in which the page says it, however short.
+    await other.evaluate((words) => {
+      const watch = (): void => {
+        if (document.body.textContent.includes(words)) document.body.dataset['said'] = 'yes';
+      };
+      new MutationObserver(watch).observe(document.body, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+      });
+    }, t('created.deleted'));
+
+    await other.route('**/api/v1/library', (route) => route.abort());
+    const answer = await create(page, locale, 'pdf', 'Sekali lagi');
+    await expect(answers).toHaveCount(2);
+    await expect(answers.last()).toContainText(t('created.unconfirmed'));
+    await expectAccessible(other, 'an answer whose file is not loaded');
+    await other.unroute('**/api/v1/library');
+    await expect(answers.last()).toContainText(t('created.origin'), { timeout: 30_000 });
+    expect(await other.evaluate(() => document.body.dataset['said'])).toBeUndefined();
+
+    await answer
+      .getByRole('button', { name: /^(Hapus|Delete)/ })
+      .last()
+      .click();
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: t('file.deleteConfirm') })
+      .click();
+    await expect(answer).toContainText(t('created.deleted'));
+    await expect(answers.last()).toContainText(t('created.deleted'));
+    await expect(answers.first()).toContainText(t('created.origin'));
+  });
+
   for (const [size, viewport] of [
     ['a phone', { width: 390, height: 844 }],
     // What a window of 1280 by 720 has left at a zoom of 200%.

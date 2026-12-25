@@ -122,6 +122,7 @@ const Workspace = ({
     (): RunService => ({
       statement: client.statement,
       space: client.space,
+      gone: client.gone,
       creditsOf: client.creditsOf,
       restore: client.restore,
       runBehind: (error) => (error instanceof QuestionNotStoredError ? error.runId : null),

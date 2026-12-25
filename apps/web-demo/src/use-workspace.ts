@@ -149,6 +149,8 @@ export interface Workspace {
   readonly deleteFile: (id: Uuid) => Promise<boolean>;
   /** Null if the service stores no files, or has not told it yet. */
   readonly space: StoredSpace | null;
+  /** Notes and files that were deleted. Null if whatever is absent was deleted. */
+  readonly gone: ReadonlySet<Uuid> | null;
   readonly downloadCreated: (artifact: Artifact) => Promise<void>;
   readonly deleteCreated: (id: Uuid) => Promise<boolean>;
 }
@@ -176,6 +178,7 @@ export const useWorkspace = (
 ): Workspace => {
   const [state, setState] = useState<LocalState | null>(null);
   const [space, setSpace] = useState<StoredSpace | null>(null);
+  const [gone, setGone] = useState<ReadonlySet<Uuid> | null>(null);
   const [draft, showDraft] = useState<Draft | null>(null);
   const [models, setModels] = useState<readonly ModelDescriptor[]>([]);
   const [samples, setSamples] = useState<readonly Artifact[]>([]);
@@ -194,8 +197,9 @@ export const useWorkspace = (
 
   const onState = useCallback(
     (next: LocalState): void => {
-      // Together with the state, so that both on the screen are from the same library.
+      // Together with the state, so that all on the screen is from the same library.
       setSpace(service?.space.get() ?? null);
+      setGone(service?.gone.get() ?? null);
       const previous = screen.current;
       const earlierError = readError.current;
       readError.current = null;
@@ -797,6 +801,7 @@ export const useWorkspace = (
     downloadStored,
     deleteFile,
     space,
+    gone,
     downloadCreated,
     deleteCreated,
   };

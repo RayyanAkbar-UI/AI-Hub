@@ -562,6 +562,8 @@ export const id = {
   'context.noteGone': 'Catatan yang sudah dihapus',
   'context.fileGone': 'Berkas yang sudah dihapus',
   'context.attachedGone': 'Lampiran: berkas yang sudah dihapus',
+  'context.unconfirmed': 'Belum dimuat dari server',
+  'context.attachedUnconfirmed': 'Lampiran: belum dimuat dari server',
   'server.projectsIntro': 'Kelompokkan percakapan, catatan, dan berkas yang saling berkaitan.',
 
   'created.title': 'Berkas yang dibuat',
@@ -573,12 +575,13 @@ export const id = {
   'created.origin': 'Asal: dibuat oleh tugas simulasi, bukan oleh model AI.',
   'created.building': 'Membuat berkas',
   'created.charge':
-    'Tugas ini hanya memakai kredit demo jika berkasnya selesai dan tersimpan. Jika Anda menghentikannya sebelum itu atau terjadi masalah, kredit demo tidak berkurang.',
+    'Tugas ini hanya memakai kredit demo jika berkasnya selesai dan tersimpan. Jika Anda menghentikannya atau tugas gagal sebelum itu, kredit demo tidak berkurang. Jika server tidak dapat memastikan apa yang terjadi, kredit demo tetap ditahan.',
   'created.spaceFull':
     'Ruang penyimpanan Anda penuh, jadi berkas belum dapat dibuat. Hapus berkas yang tidak diperlukan lagi, lalu jalankan tugas.',
   'created.storeFull':
     'Ruang penyimpanan tidak cukup, jadi berkas tidak dibuat. Hapus berkas yang tidak diperlukan lagi, lalu jalankan tugas ini lagi.',
   'created.deleted': 'Berkas ini telah dihapus.',
+  'created.unconfirmed': 'Berkas ini belum dimuat. Halaman ini sedang memintanya dari server.',
   'created.deleteBody':
     'Berkas akan dihapus dari server. Jawabannya tetap ada dan memberi tahu bahwa berkas telah dihapus. Tindakan ini tidak dapat dibatalkan.',
   'created.stay':

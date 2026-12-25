@@ -27,6 +27,8 @@ export interface RunService {
   readonly statement: Readable<CreditStatement | null>;
   /** Null until the service has told it. A new value comes before the state it belongs to. */
   readonly space: Pick<Readable<StoredSpace | null>, 'get'>;
+  /** Notes and files that were deleted for certain. Also comes before the state. */
+  readonly gone: Pick<Readable<ReadonlySet<Uuid>>, 'get'>;
   /** Null if the final credits cannot be read now. */
   readonly creditsOf: (runId: Uuid) => Promise<RunCredits | null>;
   /** The run that has begun although its start failed in this browser. */
