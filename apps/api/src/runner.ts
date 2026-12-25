@@ -246,10 +246,8 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
     const state: {
       wasRefused: boolean;
       wasGivenUp: boolean;
-      /** Something that the run was given is deleted. */
-      wasRevoked: boolean;
       steps?: ReturnType<RunExecutor['run']>;
-    } = { wasRefused: false, wasGivenUp: false, wasRevoked: false };
+    } = { wasRefused: false, wasGivenUp: false };
     const results = new Map<Uuid, Job['resultRefs'][number]>();
     const storedFiles = new Set<Uuid>();
     const unknown = { kind: 'unknown' } as const;
@@ -294,9 +292,9 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
     const isGivenUp = (): boolean => state.wasGivenUp;
     /** True if nothing may be stored for this run any more. Then it is stopped as well. */
     const isRevoked = async (): Promise<boolean> => {
-      state.wasRevoked ||= (await findRun(app, ownerId, runId)).isContextRevoked;
-      if (state.wasRevoked) stop('user');
-      return state.wasRevoked;
+      const { isContextRevoked } = await findRun(app, ownerId, runId);
+      if (isContextRevoked) stop('user');
+      return isContextRevoked;
     };
 
     const storeFile = async (file: CreatedFile): Promise<Artifact> => {
@@ -379,12 +377,8 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
       state.steps = steps;
       for (;;) {
         const step = await steps.next();
-        if (step.done) {
-          // Its last words were not stored, so this is not a complete answer.
-          return state.wasRevoked && step.value.status === 'completed'
-            ? { status: 'cancelled', usage: step.value.usage }
-            : step.value;
-        }
+        // If something that the run was given is deleted, `finishRun` does not let it complete.
+        if (step.done) return step.value;
         const body = withoutForeignText(step.value, runId);
         const invalid = {
           status: 'failed',

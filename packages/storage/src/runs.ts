@@ -364,6 +364,19 @@ const book = async (
   return 'close';
 };
 
+const stopped = (runId: Uuid): Omit<RunResult, 'usage'> => ({
+  status: 'cancelled',
+  events: [
+    {
+      runId,
+      seq: 1,
+      timestamp: new Date().toISOString(),
+      kind: 'run.cancelled',
+      payload: { reason: 'user' },
+    },
+  ],
+});
+
 export interface RunResult {
   readonly status: 'completed' | 'failed' | 'cancelled';
   readonly usage: UsageOutcome;
@@ -377,6 +390,10 @@ export interface RunResult {
  * Stores how a run ended, once. Whoever comes second, for example a stop during the completion,
  * changes nothing and gets the first result. A charge above the reservation turns the run into
  * a failed one, so the caller gives the events for that case as well.
+ *
+ * A run whose note or file was deleted before this never counts as completed, whatever the caller
+ * knew. It ends as stopped, and the answers that were complete are charged. The lock on the run
+ * decides which came first.
  */
 export const finishRun = (
   app: Pool,
@@ -392,11 +409,12 @@ export const finishRun = (
 }> =>
   asAccount(app, ownerId, async (client) => {
     const reservation = await lockReservation(client, ownerId, runId);
-    const { rows } = await client.query<{ finished_at: Date | null }>(
-      'SELECT finished_at FROM runs WHERE owner_id = $1 AND id = $2 FOR UPDATE',
+    const { rows } = await client.query<{ finished_at: Date | null; context_revoked: boolean }>(
+      'SELECT finished_at, context_revoked FROM runs WHERE owner_id = $1 AND id = $2 FOR UPDATE',
       [ownerId, runId],
     );
-    if (single(rows).finished_at) {
+    const { finished_at: finishedAt, context_revoked: isRevoked } = single(rows);
+    if (finishedAt) {
       const { rowCount: overruns } = await client.query(
         `SELECT FROM audit_events
          WHERE actor_id = $1 AND action = 'charge.above_reservation' AND resource_id = $2`,
@@ -409,7 +427,13 @@ export const finishRun = (
       };
     }
     const booking = await book(client, ownerId, reservation, result.usage);
-    const { status, errorCode, resultRefs = [], events } = booking === 'overrun' ? overrun : result;
+    const wanted = booking === 'overrun' ? overrun : result;
+    const {
+      status,
+      errorCode,
+      resultRefs = [],
+      events,
+    } = isRevoked && wanted.status === 'completed' ? stopped(runId) : wanted;
     await client.query(
       `UPDATE runs SET status = $3, error_code = $4, result_refs = $5, finished_at = now(), updated_at = now()
        WHERE owner_id = $1 AND id = $2`,

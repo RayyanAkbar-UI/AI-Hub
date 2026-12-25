@@ -1,17 +1,20 @@
-import type { Uuid } from '@ai-hub/contracts';
+import { simulatedCredits, type RunEvent, type Uuid } from '@ai-hub/contracts';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   createProject,
   deleteItem,
   findRun,
+  finishRun,
   listEvents,
   MAX_NOTES,
   MAX_PROJECTS,
+  readCredits,
   readLibrary,
   saveNote,
   selectContext,
   setMemoryConsent,
+  type RunResult,
 } from '../src/index.ts';
 import { canRunPostgres } from './cluster.ts';
 import {
@@ -19,6 +22,7 @@ import {
   countWaiting,
   createTestDatabase,
   fillLibrary,
+  findImbalance,
   startRun,
   type TestDatabase,
 } from './support.ts';
@@ -123,6 +127,89 @@ describe.skipIf(!canRunPostgres)('the library of a person', () => {
     await refused;
     const events = await listEvents(database.app, person.id, runId);
     expect(events.map(({ kind }) => kind)).toEqual(['artifact.ready']);
+  });
+
+  describe('the end of a run whose source is deleted', () => {
+    const ending = (runId: Uuid, credits: number): RunResult => {
+      const messageId: Uuid = randomUUID();
+      const event: RunEvent = {
+        runId,
+        seq: 1,
+        timestamp: new Date().toISOString(),
+        kind: 'run.completed',
+        payload: { messageId },
+      };
+      return {
+        status: 'completed',
+        usage: { kind: 'confirmed', credits: simulatedCredits(credits) },
+        resultRefs: [{ type: 'message', messageId }],
+        events: [event],
+      };
+    };
+    const failed: RunResult = {
+      status: 'failed',
+      usage: { kind: 'unknown' },
+      errorCode: 'UNKNOWN_USAGE',
+      events: [],
+    };
+    const prepareDeleted = async () => {
+      const prepared = await prepare();
+      await prepared.select();
+      const { own, noteId, projectId } = prepared;
+      const remove = () =>
+        deleteItem(database.app, { ...own, kind: 'note', id: noteId, projectId });
+      return { ...prepared, remove };
+    };
+    const kinds = async (ownerId: Uuid, runId: Uuid) =>
+      (await listEvents(database.app, ownerId, runId)).map(({ kind }) => kind);
+
+    it('is a stop, charged once, also if the caller says completed and repeats it', async () => {
+      const { person, runId, remove } = await prepareDeleted();
+      await remove();
+      const results = [];
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        results.push(await finishRun(database.app, person.id, runId, ending(runId, 4), failed));
+      }
+      expect(results).toMatchObject([
+        { isFirst: true, run: { status: 'cancelled', resultRefs: [], errorCode: null } },
+        { isFirst: false, run: { status: 'cancelled', resultRefs: [], errorCode: null } },
+      ]);
+      expect((await kinds(person.id, runId)).slice(-2)).toEqual(['context.used', 'run.cancelled']);
+      const { balance } = await readCredits(database.app, person.id);
+      expect(balance).toMatchObject({ reserved: 0, settled: 4 });
+      expect(await findImbalance(database)).toBeUndefined();
+    });
+
+    it('stays completed if that was stored first', async () => {
+      const { person, runId, remove } = await prepareDeleted();
+      await finishRun(database.app, person.id, runId, ending(runId, 4), failed);
+      expect((await remove()).revokedRunIds).toEqual([]);
+      expect(await findRun(database.app, person.id, runId)).toMatchObject({
+        status: 'completed',
+        isContextRevoked: false,
+      });
+      expect((await kinds(person.id, runId)).at(-1)).toBe('run.completed');
+    });
+
+    it('keeps an unknown usage unknown, and its credits reserved', async () => {
+      const { person, runId, remove } = await prepareDeleted();
+      await remove();
+      const { run } = await finishRun(database.app, person.id, runId, failed);
+      expect(run).toMatchObject({ status: 'failed', errorCode: 'UNKNOWN_USAGE' });
+      const { balance } = await readCredits(database.app, person.id);
+      expect(balance).toMatchObject({ reserved: 10, settled: 0 });
+    });
+
+    it('still refuses a charge above the reservation', async () => {
+      const { person, runId, remove } = await prepareDeleted();
+      await remove();
+      const result = await finishRun(database.app, person.id, runId, ending(runId, 11), failed);
+      expect(result).toMatchObject({ isAboveReservation: true, run: { status: 'failed' } });
+      const { balance, isPaused } = await readCredits(database.app, person.id);
+      expect(balance).toMatchObject({ reserved: 10, settled: 0 });
+      expect(isPaused).toBe(true);
+      await database.owner.query('UPDATE service_state SET is_paused = false');
+    });
   });
 
   it('tells again which runs have to stop, until they have ended', async () => {

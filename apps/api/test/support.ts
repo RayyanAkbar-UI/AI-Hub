@@ -52,6 +52,8 @@ export type Script =
   | 'echo'
   /** The same, then waits, ignores the stop, and says it once more before it completes. */
   | 'echo-twice'
+  /** Says it once, waits, ignores the stop, and completes without another word. */
+  | 'echo-end'
   /** Creates a file from the second word on. */
   | 'file'
   /** Waits before it creates the file. */
@@ -149,13 +151,14 @@ export const createTestExecutor = (): TestExecutor => {
             yield { kind: 'text.delta', payload: { messageId, text: '' } } as never;
             return done(4);
           case 'echo':
+          case 'echo-end':
           case 'echo-twice': {
             const seen = context.map((piece) => piece.text).join('\n') || 'nothing';
             const echo = { kind: 'text.delta', payload: { messageId, text: seen } } as const;
             yield echo;
             if (script === 'echo') return done(4);
             await release;
-            yield echo;
+            if (script === 'echo-twice') yield echo;
             return done(4);
           }
           case 'late-file':

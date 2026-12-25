@@ -34,7 +34,7 @@ Every change locks the account of the person. So the limits are exact, all lists
 ### A task whose source is deleted
 
 - The deletion marks the task in its own transaction. From then on the database takes no event of this task but its end, also if the task ignores the stop.
-- The task ends as `cancelled` with the reason `user`, and answers that were complete by then are charged. If the last words were not stored, the task is not shown as completed.
+- The task ends as `cancelled` with the reason `user`, and answers that were complete by then are charged. The database decides this when the end is stored, so a task can no longer complete once the deletion is stored, also if its completion was already on its way. A task that was stored as completed first stays completed. A failure stays a failure, so that unknown usage keeps its credits reserved.
 - Only tasks that were really given the source are stopped.
 
 ### How the search ranks

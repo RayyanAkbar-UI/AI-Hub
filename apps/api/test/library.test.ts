@@ -736,6 +736,79 @@ describe.skipIf(!canRunPostgres)('projects, notes, files and memory', { timeout:
       expect(balance).toMatchObject({ reserved: 0, settled: 4 });
     });
 
+    const expectStopped = async (person: Person, id: Uuid) => {
+      const events = await person.events(id);
+      expect(events.map(({ kind }) => kind)).toEqual([
+        'run.started',
+        'context.used',
+        'text.delta',
+        'run.cancelled',
+      ]);
+      expect(await person.json<Job>('GET', `/runs/${id}`)).toMatchObject({
+        status: 'cancelled',
+        resultRefs: [],
+      });
+      const { balance } = await person.json<{ balance: object }>('GET', '/credits');
+      expect(balance).toMatchObject({ reserved: 0, settled: 4 });
+    };
+    const startAndSpeak = async (prepared: Prepared) => {
+      const { id } = await start(prepared.person, withProject(prepared, 'echo-end kopi'));
+      const spoken = async () =>
+        (await owner.query('SELECT FROM run_events WHERE run_id = $1', [id])).rowCount;
+      await expect.poll(spoken).toBe(3);
+      return id;
+    };
+
+    it('stops a task that completes without another word', async () => {
+      const prepared = await prepare();
+      const { person, act, projectId, noteId } = prepared;
+      const id = await startAndSpeak(prepared);
+      await ok(act.remove(`/projects/${projectId}/notes/${noteId}`));
+      server.executor.releaseAll();
+      await expectStopped(person, id);
+    });
+
+    it('stops a task whose completion is already on its way to the database', async () => {
+      const prepared = await prepare();
+      const { person, act, projectId, noteId } = prepared;
+      const id = await startAndSpeak(prepared);
+      const held = await server.holdRun(id);
+      try {
+        const removal = act.remove(`/projects/${projectId}/notes/${noteId}`);
+        await expect.poll(held.countWaiting).toBe(1);
+        // The task ends now, and its completion waits behind the deletion.
+        server.executor.releaseAll();
+        await expect.poll(held.countWaiting).toBe(2);
+        await held.release();
+        await ok(removal);
+      } finally {
+        await held.release();
+      }
+      await expectStopped(person, id);
+    });
+
+    it('leaves a task completed that was stored as completed first', async () => {
+      const prepared = await prepare();
+      const { person, act, projectId, noteId } = prepared;
+      const id = await startAndSpeak(prepared);
+      const held = await server.holdRun(id);
+      try {
+        server.executor.releaseAll();
+        await expect.poll(held.countWaiting).toBe(1);
+        const removal = act.remove(`/projects/${projectId}/notes/${noteId}`);
+        await expect.poll(held.countWaiting).toBe(2);
+        await held.release();
+        await ok(removal);
+      } finally {
+        await held.release();
+      }
+      expect((await person.events(id)).at(-1)?.kind).toBe('run.completed');
+      expect(await person.json<Job>('GET', `/runs/${id}`)).toMatchObject({
+        status: 'completed',
+        cancelRequested: false,
+      });
+    });
+
     it('ends the work at once, also if the task has nothing more to say', async () => {
       const prepared = await prepare();
       const { person, act, projectId, noteId } = prepared;
