@@ -338,7 +338,11 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
         const need = contextNeedOf(request);
         if (!need) return [];
         const selected = await selectContext(app, ownerId, runId, need, request.prompt);
-        if (!selected) return { status: 'cancelled', usage: { kind: 'none' } };
+        if (!selected) {
+          // The person's stop is stored, and may not have reached this run yet.
+          state.wasRefused = true;
+          return { status: 'cancelled', usage: { kind: 'none' } };
+        }
         ({ seq } = selected);
         wake(runId);
         return selected.pieces;
