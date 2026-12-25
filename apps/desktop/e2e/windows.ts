@@ -252,17 +252,28 @@ export const closeMainWindow = (
  * window thread. A tool such as taskkill can pick that window instead of the visible one.
  */
 export const closeHiddenWindow = async (): Promise<void> => {
+  // Other programs built with Tauri have such a window too, so it looks only at the app's own.
   const act = (action: string) =>
     powershell(`
+      $ErrorActionPreference = 'Stop'
       Add-Type -Namespace AiHub -Name Hidden -MemberDefinition '
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string type, IntPtr title);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string type, IntPtr title);
+        [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
         [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr a, IntPtr b);'
-      $window = [AiHub.Hidden]::FindWindow('Tao Thread Event Target', [IntPtr]::Zero)
+      $apps = @(Get-Process ai-hub-demo)
+      if ($apps.Count -ne 1) { throw 'Not exactly one app' }
+      $own = @()
+      $window = [IntPtr]::Zero
+      while (($window = [AiHub.Hidden]::FindWindowEx([IntPtr]::Zero, $window, 'Tao Thread Event Target', [IntPtr]::Zero)) -ne [IntPtr]::Zero) {
+        $process = [uint32]0
+        [void][AiHub.Hidden]::GetWindowThreadProcessId($window, [ref]$process)
+        if ($process -eq $apps[0].Id) { $own += $window }
+      }
       ${action}`);
   act(`
-      if ($window -eq [IntPtr]::Zero) { throw 'No hidden window' }
-      [void][AiHub.Hidden]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)`);
-  await until('the hidden window is gone', () => act('$window -eq [IntPtr]::Zero') === 'True');
+      if ($own.Count -ne 1) { throw 'Not exactly one hidden window' }
+      [void][AiHub.Hidden]::PostMessage($own[0], 0x10, [IntPtr]::Zero, [IntPtr]::Zero)`);
+  await until('the hidden window is gone', () => act('$own.Count') === '0');
 };
 
 /**
