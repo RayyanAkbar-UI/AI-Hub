@@ -14,7 +14,7 @@ ADR-015 says that a model describes a file and AI Hub writes it. This record dec
 
 - `workers/artifacts` writes the parts of the Office files and the PDF directly, and packs them with the zlib of Node. A plan has few kinds of elements, the same request has to give the same bytes, and a test can check every part. The libraries that exist are either not maintained, bring many packages, or put times and random IDs into the file.
 - Text gets into a file at one place for each format, which escapes it. There is no code that can write a macro, a script, an action, a link, an outside address or an attached file. The only fields are the page numbers of Word and the slide number of PowerPoint. The only embedded files are the workbooks that hold the data of the charts in a presentation.
-- Text that begins with `=`, `+`, `-` or `@` is stored as text and marked, so that Excel keeps it as text after a person edits the cell.
+- Text that begins with `=`, `+`, `-` or `@`, also behind spaces and also in a header, is stored as text and marked, so that Excel keeps it as text after a person edits the cell.
 - Charts are charts of Office with their data in cells. A bar always begins at zero.
 - A table that does not fit a slide goes on on the next one, with "(1/3)" behind the title. A row is cut between two lines of its text only if it is taller than a slide or a page. Nothing is left out.
 - A file of mock mode has "Hasil simulasi. Tidak dibuat oleh model AI." or "Simulated result. Not made by an AI model." in the header of every page, on every slide and page of notes, and in the first row of every sheet. That row is repeated on every printed page.
@@ -24,7 +24,7 @@ ADR-015 says that a model describes a file and AI Hub writes it. This record dec
 | Case | Result |
 | --- | --- |
 | Division by zero, also by an empty cell, and the average of no numbers | `#DIV/0!` |
-| Text in `+ - * /` | `#VALUE!`. The formula asks for text itself, because Excel would read "5" as a number, in a way that depends on the computer. It calculates again when a person puts a number in. |
+| Text in `+ - * /` | `#VALUE!`. Every formula of this kind asks each cell it uses for text, whatever the cell holds at first, because Excel would read "5" as a number, in a way that depends on the computer. So the rule also holds after a person changes text into a number or a number into text. |
 | Text and empty cells in `SUM`, `AVERAGE`, `MIN`, `MAX`, `COUNT` | Passed over, as in Excel |
 | A result that is too large or not finite | `#NUM!` |
 | A cell with one of these faults in another formula | The fault goes on, except in `COUNT` |
@@ -65,7 +65,7 @@ Over a limit there is no file, not a shorter one. The renderer pauses regularly,
 A prepared program is chosen by its name. It runs in two layers, and each alone already denies files, network, environment and processes:
 
 1. **QuickJS inside WebAssembly.** The program has the language itself and four things from us: `inputNames`, `readText`, `writeText` and `print`. Files are texts in memory. No module can be loaded.
-2. **A process of its own**, started for one run with an empty environment and the permission model of Node. It may only read the code of the engine. The caller kills it when it is stopped, when the time is over, and when it answers too much. What it answers is checked like any other input.
+2. **A process of its own**, started for one run with an empty environment and the permission model of Node. It may only read the code of the engine. The caller kills it when it is stopped, when the time is over, and when it answers too much. What it answers is checked like any other input, and counts only if the process then ends without a fault.
 
 | Limit | How it holds |
 | --- | --- |

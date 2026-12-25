@@ -78,9 +78,13 @@ const readReply = (bytes: Buffer): SandboxResult | undefined => {
     if (typeof name !== 'string' || !isFileName(name) || typeof base64 !== 'string') {
       return undefined;
     }
-    const content = new Uint8Array(Buffer.from(base64, 'base64'));
+    const content = Buffer.from(base64, 'base64');
+    // Node passes over signs that are not base64, so only the exact text of these bytes counts.
+    if (content.toString('base64') !== base64 || read.some((one) => one.name === name)) {
+      return undefined;
+    }
     size += content.length;
-    read.push({ name, bytes: content });
+    read.push({ name, bytes: new Uint8Array(content) });
   }
   return size > LIMITS.fileBytes ? undefined : { status, output, files: read };
 };
@@ -154,10 +158,12 @@ export const runSource = async (
     child.on('error', () => (ended ??= failed('error')));
     // A process that ended early does not read its input. `close` reports that.
     child.stdin.on('error', () => undefined);
-    child.on('close', () => {
+    child.on('close', (code) => {
       clearTimeout(timer);
       signal.removeEventListener('abort', cancel);
-      done(ended ?? readReply(Buffer.concat(parts)) ?? failed('error'));
+      // A process that breaks after its reply is a fault too. The code is null after a signal.
+      const reply = code === 0 ? readReply(Buffer.concat(parts)) : undefined;
+      done(ended ?? reply ?? failed('error'));
     });
     child.stdin.end(JSON.stringify(request));
   });

@@ -178,13 +178,9 @@ export const columnName = (column: number): string =>
 /**
  * The text of a formula, made only from its structure. `offset` is the number of rows above the
  * first row of data. Excel would read a text such as "5" as a number, in a way that depends on the
- * computer. So a cell that holds text gives #VALUE! by itself, until a person puts a number in.
+ * computer. So every cell is asked whether it holds text, because a person can change it later.
  */
-export const formulaText = (
-  formula: Formula,
-  offset: number,
-  values: readonly (readonly CellValue[])[],
-): string => {
+export const formulaText = (formula: Formula, offset: number): string => {
   const cell = (column: number, row: number) => `${columnName(column)}${row + 1 + offset}`;
   if (formula.type === 'aggregate') {
     const { function: name, column, firstRow, lastRow } = formula;
@@ -196,9 +192,7 @@ export const formulaText = (
       return text.startsWith('-') ? `(${text})` : text;
     }
     const name = cell(part.column, part.row);
-    return values[part.row]?.[part.column]?.type === 'text'
-      ? `IF(ISTEXT(${name}),#VALUE!,${name})`
-      : name;
+    return `IF(ISTEXT(${name}),#VALUE!,${name})`;
   };
   return `${side(formula.left)}${formula.operator}${side(formula.right)}`;
 };

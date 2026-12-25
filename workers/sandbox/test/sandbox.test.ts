@@ -113,6 +113,51 @@ describe('the process of the engine', { concurrent: true }, () => {
   );
 });
 
+describe('the reply of the engine', { timeout: SLOW, concurrent: true }, () => {
+  const file64 = (name: string, base64 = 'eA==') => ({ name, base64 });
+  const completed = (...files: unknown[]) => ({ status: 'completed', output: 'done', files });
+  const answer = (reply: unknown, ending = 'clean', signal = never) =>
+    runSource(JSON.stringify({ reply, ending }), [], signal, {
+      ...SHORT,
+      engine: engine('replying'),
+    });
+
+  it('counts when the process ends without a fault', async () => {
+    expect(await answer(completed(file64('a.txt'), file64('b.txt', '')))).toEqual({
+      status: 'completed',
+      output: 'done',
+      files: [file('a.txt', 'x'), file('b.txt', '')],
+    });
+  });
+
+  it.each(['fault', 'abort'])('is an error when the process ends with: %s', async (ending) => {
+    expect(await answer(completed(file64('a.txt')), ending)).toEqual({
+      status: 'failed',
+      reason: 'error',
+      output: '',
+    });
+    const failure = { status: 'failed', reason: 'memory', output: '' };
+    expect(reasonOf(await answer(failure, ending))).toBe('error');
+    expect(reasonOf(await answer(failure))).toBe('memory');
+  });
+
+  it('does not hide that the time was over or that the caller stopped', async () => {
+    expect(reasonOf(await answer(completed(), 'hang'))).toBe('time');
+    const signal = AbortSignal.timeout(1_000);
+    expect(reasonOf(await answer(completed(), 'hang', signal))).toBe('cancelled');
+  });
+
+  it.each([
+    ['the same name twice', [file64('a.txt'), file64('a.txt')]],
+    ['signs that are not base64', [file64('a.txt', 'e A==')]],
+    ['no padding', [file64('a.txt', 'eA')]],
+    ['bits that are not used', [file64('a.txt', 'eB==')]],
+    ['the other alphabet', [file64('a.txt', '_-8=')]],
+  ])('is an error with %s', async (_name, files) => {
+    expect(reasonOf(await answer(completed(...files)))).toBe('error');
+  });
+});
+
 describe('limits', { timeout: SLOW, concurrent: true }, () => {
   it.each([
     ['a loop', 'print("before"); for (;;);'],

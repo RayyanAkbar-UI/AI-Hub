@@ -52,6 +52,8 @@ const aggregate = (name: 'SUM' | 'AVERAGE' | 'MIN' | 'MAX' | 'COUNT', lastRow: n
   type: 'formula',
   formula: { type: 'aggregate', function: name, column: 0, firstRow: 0, lastRow },
 });
+/** How a formula names a cell, so that text in it is a fault also after a later change. */
+const guarded = (name: string): string => `IF(ISTEXT(${name}),#VALUE!,${name})`;
 const workbook = (rows: Cells): DocumentPlan => ({
   format: 'xlsx',
   title: 'Buku',
@@ -241,6 +243,57 @@ describe('text that looks like something else', () => {
     expect(isQuoted.slice(0, 4)).toEqual(['1', '1', '1', '1']);
   });
 
+  it('stays text in the headers of Excel and of the data of a chart in PowerPoint', async () => {
+    const headers = ['=1+1', '+1', '-1', '@SUM(A1)', 'Plain'];
+    const quoted = ['1', '1', '1', '1', undefined];
+    const looksOf = (parts: ReadonlyMap<string, string>, folder: string, row: string) => {
+      const formats = findAll(xmlOf(parts, `${folder}xl/styles.xml`), 'cellXfs')[0]?.children;
+      return findAll(xmlOf(parts, `${folder}xl/worksheets/sheet1.xml`), 'c')
+        .filter(({ attributes }) => attributes.r?.replace(/^[A-Z]+/, '') === row)
+        .map((cell) => {
+          const look = formats?.[Number(cell.attributes.s)]?.attributes;
+          return [textOf(cell), look?.quotePrefix, look?.fontId, look?.fillId];
+        });
+    };
+    const book = await render({
+      format: 'xlsx',
+      title: 'x',
+      sheets: [
+        {
+          name: 'x',
+          columns: headers.map((header) => ({ header, format: 'general' })),
+          rows: [[...headers.slice(0, 3), ' =1', 'Plain'].map(text)],
+        },
+      ],
+    });
+    // The bold white font on the dark fill of a header stays.
+    expect(looksOf(partsOf(book), '', '2')).toEqual(
+      headers.map((header, index) => [header, quoted[index], '1', '2']),
+    );
+    expect(looksOf(partsOf(book), '', '3').map((look) => look.slice(1))).toEqual(
+      quoted.map((quote) => [quote, '0', '0']),
+    );
+
+    const deck = await render({
+      format: 'pptx',
+      title: 'x',
+      slides: [
+        {
+          layout: 'chart',
+          title: 'x',
+          chartType: 'bar',
+          labels: ['=2+2', 'Plain'],
+          series: headers.map((name) => ({ name, values: [1, 2] })),
+        },
+      ],
+    });
+    const data = 'ppt/embeddings/data1.xlsx!';
+    expect(looksOf(partsOf(deck), data, '2').slice(1)).toEqual(
+      headers.map((header, index) => [header, quoted[index], '1', '2']),
+    );
+    expect(looksOf(partsOf(deck), data, '3')[0]).toEqual(['=2+2', '1', '0', '0']);
+  });
+
   it('stays text in the names of sheets and in charts', async () => {
     const name = "It's & <b> !$A$1";
     const parts = partsOf(
@@ -416,11 +469,11 @@ describe('formulas', () => {
     expect(pair('B5')).toEqual(['COUNT(A3:A6)', '2']);
     expect(pair('B6')).toEqual(['MIN(A3:A6)', '4']);
     expect(pair('B7')).toEqual(['MAX(A3:A7)', '46381']);
-    expect(pair('C3')).toEqual(['A3/A4', '1.5']);
-    expect(pair('C4')).toEqual(['A3-(-2)', '8']);
-    expect(pair('C5')).toEqual(['B3*2.5', '25']);
-    expect(pair('C6')).toEqual(['A6+A3', '6']);
-    expect(pair('C7')).toEqual(['A7+1', '46382']);
+    expect(pair('C3')).toEqual([`${guarded('A3')}/${guarded('A4')}`, '1.5']);
+    expect(pair('C4')).toEqual([`${guarded('A3')}-(-2)`, '8']);
+    expect(pair('C5')).toEqual([`${guarded('B3')}*2.5`, '25']);
+    expect(pair('C6')).toEqual([`${guarded('A6')}+${guarded('A3')}`, '6']);
+    expect(pair('C7')).toEqual([`${guarded('A7')}+1`, '46382']);
   });
 
   it('have a defined result for faults, which goes on to other cells', async () => {
@@ -431,17 +484,32 @@ describe('formulas', () => {
       [number(1e300), calculate(at(0, 2), '*', at(0, 2)), calculate(at(0, 2), '-', at(0, 2))],
       [{ type: 'empty' }, calculate(at(0, 0), '/', at(0, 3)), calculate(at(1, 1), '*', 0)],
     ]);
-    expect(cells.B3).toEqual({ type: 'e', formula: 'A3/0', value: '#DIV/0!' });
-    expect(cells.C3).toEqual({ type: 'e', formula: 'B3+1', value: '#DIV/0!' });
-    expect(cells.B4).toEqual({
+    expect(cells.B3).toEqual({ type: 'e', formula: `${guarded('A3')}/0`, value: '#DIV/0!' });
+    expect(cells.C3).toEqual({ type: 'e', formula: `${guarded('B3')}+1`, value: '#DIV/0!' });
+    expect(cells.B4).toEqual({ type: 'e', formula: `${guarded('A4')}+1`, value: '#VALUE!' });
+    expect(cells.B5).toEqual({
       type: 'e',
-      formula: 'IF(ISTEXT(A4),#VALUE!,A4)+1',
-      value: '#VALUE!',
+      formula: `${guarded('A5')}*${guarded('A5')}`,
+      value: '#NUM!',
     });
-    expect(cells.B5).toEqual({ type: 'e', formula: 'A5*A5', value: '#NUM!' });
     expect(cells.C5?.value).toBe('0');
     expect(cells.B6?.value).toBe('#DIV/0!');
     expect(cells.C6?.value).toBe('#VALUE!');
+  });
+
+  it('are the same whatever the cell holds, so a later change follows the same rules', async () => {
+    const results: [Cell, string][] = [
+      [number(5), '6'],
+      [text('5'), '#VALUE!'],
+      [{ type: 'empty' }, '1'],
+      [text(''), '1'],
+      [{ type: 'date', value: '2026-12-25' }, '46382'],
+      [calculate(1, '/', 0), '#DIV/0!'],
+    ];
+    for (const [cell, result] of results) {
+      const { B3 } = await cellsOf([[cell, calculate({ column: 0, row: 0 }, '+', 1)]]);
+      expect([B3?.formula, B3?.value]).toEqual([`${guarded('A3')}+1`, result]);
+    }
   });
 
   it('give an average of no numbers a fault, and the others zero', async () => {

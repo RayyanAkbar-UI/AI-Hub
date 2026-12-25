@@ -52,10 +52,17 @@ const FORMATS: readonly ColumnFormat[] = [
   'date',
 ];
 /** Numbers of the styles in `styles`. */
-const STYLE = { label: 1, header: 2, text: 3, literal: 4, firstNumber: 5 } as const;
+const STYLE = {
+  label: 1,
+  header: 2,
+  quotedHeader: 3,
+  text: 4,
+  quotedText: 5,
+  firstNumber: 6,
+} as const;
 const styleOf = (format: ColumnFormat): number => STYLE.firstNumber + FORMATS.indexOf(format);
 /** Excel would read these as a formula after a person edits the cell, so the style forbids it. */
-const LOOKS_LIKE_FORMULA = /^[=+\-@]/;
+const LOOKS_LIKE_FORMULA = /^\s*[=+\-@]/;
 
 const styles = (locale: Locale): string => {
   const font = (color: string, isBold: boolean) =>
@@ -63,12 +70,17 @@ const styles = (locale: Locale): string => {
   const wrapped = '<alignment vertical="top" wrapText="1"/>';
   const border = `<border><left/><right/><top/><bottom style="thin"><color rgb="FF${COLOR.line}"/></bottom><diagonal/></border>`;
   const line = 'borderId="1" applyBorder="1" xfId="0" applyAlignment="1"';
+  /** One style for plain text and the same one for text that looks like a formula. */
+  const textStyles = (look: string) =>
+    ['', ' quotePrefix="1"']
+      .map((quote) => `<xf numFmtId="0" ${look}${quote} ${line}>${wrapped}</xf>`)
+      .join('');
   return `${XML}<styleSheet xmlns="${MAIN}"><numFmts count="${FORMATS.length}">${FORMATS.map(
     (format, index) =>
       `<numFmt numFmtId="${164 + index}" formatCode="${escapeXml(EXCEL_FORMATS[locale][format])}"/>`,
   ).join(
     '',
-  )}</numFmts><fonts count="3">${font(COLOR.text, false)}${font(COLOR.white, true)}${font(COLOR.accent, true)}</fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF${COLOR.accent}"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>${border}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${STYLE.firstNumber + FORMATS.length}"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="1" fillId="2" ${line} applyFont="1" applyFill="1">${wrapped}</xf><xf numFmtId="0" fontId="0" fillId="0" ${line}>${wrapped}</xf><xf numFmtId="0" fontId="0" fillId="0" quotePrefix="1" ${line}>${wrapped}</xf>${FORMATS.map(
+  )}</numFmts><fonts count="3">${font(COLOR.text, false)}${font(COLOR.white, true)}${font(COLOR.accent, true)}</fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF${COLOR.accent}"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>${border}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${STYLE.firstNumber + FORMATS.length}"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>${textStyles('fontId="1" fillId="2" applyFont="1" applyFill="1"')}${textStyles('fontId="0" fillId="0"')}${FORMATS.map(
     (_, index) =>
       `<xf numFmtId="${index === 0 ? 0 : 164 + index}" fontId="0" fillId="0" applyNumberFormat="1" ${line}><alignment vertical="top"/></xf>`,
   ).join(
@@ -76,8 +88,14 @@ const styles = (locale: Locale): string => {
   )}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
 };
 
-const textCell = (name: string, value: string, style?: number): string =>
-  `<c r="${name}" s="${style ?? (LOOKS_LIKE_FORMULA.test(value) ? STYLE.literal : STYLE.text)}" t="inlineStr"><is><t xml:space="preserve">${escapeCell(value)}</t></is></c>`;
+const textStyle = (value: string, isHeader: boolean): number => {
+  const isQuoted = LOOKS_LIKE_FORMULA.test(value);
+  if (isHeader) return isQuoted ? STYLE.quotedHeader : STYLE.header;
+  return isQuoted ? STYLE.quotedText : STYLE.text;
+};
+
+const textCell = (name: string, value: string, style: number): string =>
+  `<c r="${name}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${escapeCell(value)}</t></is></c>`;
 
 const isDateCell = (cell: SheetCell | undefined): boolean => cell?.type === 'date';
 
@@ -122,7 +140,7 @@ const sheetParts = async (
   lines.push(
     `<row r="${headerRow}">${columns
       .map(({ header }, column) =>
-        textCell(`${columnName(column)}${headerRow}`, header, STYLE.header),
+        textCell(`${columnName(column)}${headerRow}`, header, textStyle(header, true)),
       )
       .join('')}</row>`,
   );
@@ -138,14 +156,14 @@ const sheetParts = async (
         value.type === 'text' ? Math.min(width, MAX_TEXT_WIDTH) : width,
       );
       if (cell.type === 'formula') {
-        const formula = `<f>${escapeXml(formulaText(cell.formula, headerRow, values))}</f>`;
+        const formula = `<f>${escapeXml(formulaText(cell.formula, headerRow))}</f>`;
         const style = styleOf(
           formatFor(format, false, value.type === 'number' ? value.value : undefined),
         );
         const isFault = value.type === 'error';
         return `<c r="${at}" s="${style}"${isFault ? ' t="e"' : ''}>${formula}<v>${value.type === 'empty' ? 0 : value.value}</v></c>`;
       }
-      if (value.type === 'text') return textCell(at, value.value);
+      if (value.type === 'text') return textCell(at, value.value, textStyle(value.value, false));
       if (value.type !== 'number') return `<c r="${at}" s="${STYLE.text}"/>`;
       const style = styleOf(formatFor(format, isDateCell(cell), value.value));
       return `<c r="${at}" s="${style}"><v>${value.value}</v></c>`;
