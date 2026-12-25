@@ -15,7 +15,6 @@ import {
   type JobStatus,
   type Locale,
   type LocalState,
-  type Message,
   type ModelDescriptor,
   type RunEvent,
   type SimulatedCredits,
@@ -49,6 +48,7 @@ import {
 } from '@ai-hub/orchestrator';
 import { createMockProvider, requireModel, type MockProviderOptions } from '@ai-hub/providers';
 import {
+  changedRequest,
   createEmptyState,
   createLocalState,
   createSampleFiles,
@@ -64,7 +64,7 @@ import {
   type AnswerPlace,
 } from './local-state.ts';
 import type { StateStore } from './state-store.ts';
-import { endOf, eventsOf, idFromRequest } from './stored-task.ts';
+import { endOf, eventsOf, idsOf, isOtherTask, type TaskIds } from './stored-task.ts';
 import type { TabSignal } from './tab-signal.ts';
 
 export const INITIAL_SIMULATED_CREDITS = simulatedCredits(1_000);
@@ -96,6 +96,7 @@ const maxCredits = ({ plan, request: { maxCharge } }: Run): number =>
 interface Start {
   readonly epoch: Uuid;
   readonly payload: string;
+  readonly ids: TaskIds;
   readonly runId: Uuid;
   /** The user message, new or already stored. */
   readonly questionId: Uuid;
@@ -335,9 +336,16 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
     }
   };
 
+  /** Another tab has stored a different task with the same `clientRequestId`. */
+  const isTaken = ({ messages }: LocalState, { ids }: Start): boolean =>
+    messages.some(
+      ({ id, runId }) =>
+        isOtherTask(id, ids.question) || (runId !== undefined && isOtherTask(runId, ids.run)),
+    );
+
   /** What the run has written so far, stored below its question. */
   const withRunAnswers = (state: LocalState, run: Run): LocalState =>
-    withAnswers(state, placeOf(run), run.record, timestamp());
+    isTaken(state, run.start) ? state : withAnswers(state, placeOf(run), run.record, timestamp());
 
   /** Also ends the step of a workflow that has asked for this run. */
   const withRunEnd = (state: LocalState, run: Run, error: AiHubError | null): LocalState =>
@@ -365,6 +373,7 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
           if (isTried && !isAsked(placeOf(run), state)) {
             throw fail('UNKNOWN_USAGE', 'The question was deleted while its answer was stored');
           }
+          if (isTaken(state, run.start)) throw changedRequest(fail);
           if (hasAnswer(state, placeOf(run)) || !isAsked(placeOf(run), state)) return state;
           if (state.simulatedCreditBalance < credits) {
             throw fail('QUOTA_EXCEEDED', 'Another tab used the remaining credits');
@@ -538,19 +547,19 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
   };
 
   /** A task that ended before this page was opened. It does not run again and costs nothing more. */
-  const replay = (run: Run, answers: readonly Message[]): void => {
+  const replay = (run: Run, { messages, citations }: LocalState): void => {
+    const answers = messages.filter(({ runId }) => runId === run.start.runId);
     const { modelId } = run.request;
     setStatus(run, 'running');
     emit(run, { kind: 'run.started', payload: { modelId, mode: 'mock' } });
-    for (const event of eventsOf(answers, run.plan)) {
+    const failure = fail('PROVIDER_FAILED', 'The simulated model failed earlier', true);
+    for (const event of eventsOf(answers, run.plan, citations, failure.data)) {
       run.record.apply(event);
       emit(run, event);
     }
-    const end = endOf(answers);
+    const end = endOf(answers, run.plan);
     if (end === 'stopped') finishCancelled(run, 'user');
-    else if (end === 'failed') {
-      finishFailed(run, fail('PROVIDER_FAILED', 'The simulated model failed earlier', true));
-    }
+    else if (end === 'failed') finishFailed(run, failure);
     // The answers are stored, so this only tells the end.
     else void complete(run);
   };
@@ -558,16 +567,28 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
   const begin = (start: Start, input: StartRunInput, request: TaskRequest): Promise<Job> =>
     enqueue(async () => {
       let conversationId = newId();
-      let answers: readonly Message[] = [];
+      /** The state with the answers of this task, if it has ended before. */
+      let ended: LocalState | undefined;
       await commit(start.epoch, (state) => {
         guard.require(request, state);
+        if (isTaken(state, start)) {
+          // The task that is stored can still be asked for.
+          starts.delete(`${start.epoch} ${request.clientRequestId}`);
+          throw changedRequest(fail);
+        }
+        // Below, only this very request is found, because its IDs follow from all of it. A task
+        // that has ended is the same one, whatever the list of models says by now.
+        const answer = state.messages.find(({ runId }) => runId === start.runId);
+        if (answer) {
+          conversationId = answer.conversationId;
+          ended = state;
+          return state;
+        }
         // An earlier attempt was stored, but its caller was told that it failed.
-        const stored = state.messages.find(({ id }) => id === start.questionId);
-        if (stored && !request.questionId) {
+        const stored = state.messages.find(({ id }) => id === start.ids.question);
+        if (stored) {
           conversationId = stored.conversationId;
-          answers = state.messages.filter(({ runId }) => runId === start.runId);
-          // A task that has ended is the same one, whatever the list of models says by now.
-          if (answers.length === 0) requireRunnable(request);
+          requireRunnable(request);
           return state;
         }
         if (start.isTried) {
@@ -628,7 +649,7 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
       estimates.delete(input.estimateId);
       runs.set(run.job.id, run);
       const queued = run.job;
-      if (answers.length > 0) replay(run, answers);
+      if (ended) replay(run, ended);
       else void execute(run);
       return queued;
     });
@@ -667,21 +688,19 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
       const request = parseRequest(input.request);
       const payload = idempotencyPayload(request);
       const key = `${input.epoch} ${request.clientRequestId}`;
+      const ids = idsOf(input.epoch, request.clientRequestId, payload);
       const start: Start = starts.get(key) ?? {
         epoch: input.epoch,
         payload,
         // All of them follow from the request, so that it finds its task again after a reload.
-        runId: idFromRequest(input.epoch, request.clientRequestId, 0),
-        questionId: request.questionId ?? request.clientRequestId,
-        answerIds: planTask(request).answers.map((_answer, index) =>
-          idFromRequest(input.epoch, request.clientRequestId, index + 1),
-        ),
+        ids,
+        runId: ids.run,
+        questionId: request.questionId ?? ids.question,
+        answerIds: planTask(request).answers.map((_answer, index) => ids.answer(index)),
         isTried: false,
         pending: undefined,
       };
-      if (start.payload !== payload) {
-        throw fail('INVALID_INPUT', 'clientRequestId was reused with a different payload');
-      }
+      if (start.payload !== payload) throw changedRequest(fail);
       starts.set(key, start);
       const existing = runs.get(start.runId);
       if (existing) {

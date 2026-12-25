@@ -15,6 +15,7 @@ import {
   type WorkflowStore,
 } from '@ai-hub/contracts';
 import type { LocalStateService } from './local-state.ts';
+import { isQuestionOf } from './stored-task.ts';
 
 type Fail = LocalStateService<LocalState>['fail'];
 
@@ -167,14 +168,17 @@ export const withoutRunsOf = (
   { workflowRuns, messages }: LocalState,
   deleted: ReadonlySet<Uuid>,
 ): WorkflowRun[] => {
-  // The first question has the ID of its request. Its run may not know the conversation yet.
-  const questions = new Set(
-    messages.filter((message) => deleted.has(message.conversationId)).map(({ id }) => id),
+  // The ID of a question names its request. Its run may not know the conversation yet.
+  const questions = messages.filter(
+    ({ role, conversationId }) => role === 'user' && deleted.has(conversationId),
   );
   return workflowRuns.filter(
     ({ conversationId, steps }) =>
       !(conversationId !== null && deleted.has(conversationId)) &&
-      !steps.some(({ request }) => request && questions.has(request.clientRequestId)),
+      !steps.some(
+        ({ request }) =>
+          request && questions.some(({ id }) => isQuestionOf(id, request.clientRequestId)),
+      ),
   );
 };
 

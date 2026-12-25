@@ -118,6 +118,13 @@ export const withoutConversations = <S extends LocalState>(
   };
 };
 
+/** A `clientRequestId` names one task for ever, so another one with the same ID is refused. */
+export const changedRequest = (fail: LocalStateService<LocalState>['fail']): AiHubError =>
+  new AiHubError({
+    ...fail('INVALID_INPUT', 'clientRequestId was reused with a different payload').data,
+    details: { reason: 'request_changed' },
+  });
+
 const hasNoteConsent = ({ consents }: LocalState): boolean =>
   consents.some((c) => c.purpose === 'project_memory' && c.revokedAt === null);
 

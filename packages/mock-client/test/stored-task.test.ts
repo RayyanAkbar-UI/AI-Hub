@@ -1,10 +1,12 @@
 import {
+  CapabilitySchema,
+  isTerminalEvent,
   LocalStateSchema,
   simulatedCredits,
   UuidSchema,
   type AiHubClient,
   type LocalState,
-  type ModelDescriptor,
+  type RunEvent,
   type TaskRequest,
 } from '@ai-hub/contracts';
 import { describe, expect, it } from 'vitest';
@@ -13,17 +15,18 @@ import {
   createMockClient,
   INITIAL_SIMULATED_CREDITS,
   MOCK_RUN_COST,
+  type MockClientOptions,
   type StateStore,
 } from '../src/index.ts';
-import { idFromRequest } from '../src/stored-task.ts';
+import { idsOf, isOtherTask, isQuestionOf } from '../src/stored-task.ts';
 
-const open = (store: StateStore, models?: () => readonly ModelDescriptor[]) =>
+const open = (store: StateStore, options: Partial<MockClientOptions> = {}) =>
   createMockClient({
     store,
-    ...(models && { models }),
     pause: async () => undefined,
     wait: (_milliseconds, signal) =>
       new Promise((resolve) => signal.addEventListener('abort', () => resolve(), { once: true })),
+    ...options,
   });
 
 const task = (prompt: string, changes: Partial<TaskRequest> = {}): TaskRequest => ({
@@ -53,6 +56,13 @@ const ask = async (client: AiHubClient, request: TaskRequest) => {
 };
 const spentIn = ({ simulatedCreditBalance }: LocalState): number =>
   INITIAL_SIMULATED_CREDITS - simulatedCreditBalance;
+/** Sends a request without an estimate, as a page does that wants to find its task again. */
+const find = async (client: AiHubClient, request: TaskRequest) => {
+  const { epoch } = await client.loadState();
+  const none = crypto.randomUUID();
+  return client.startRun({ request, estimateId: none, epoch, draftEditId: none });
+};
+const CHANGED = { data: { code: 'INVALID_INPUT', details: { reason: 'request_changed' } } };
 const idsIn = ({ messages }: LocalState): string[] => messages.map(({ id }) => id);
 
 describe('the IDs that follow from a request', () => {
@@ -62,13 +72,26 @@ describe('the IDs that follow from a request', () => {
     for (let count = 0; count < 500; count += 1) {
       const [epoch, request] = [crypto.randomUUID(), crypto.randomUUID()];
       random.add(epoch).add(request);
-      for (let index = 0; index < 8; index += 1) {
-        const id = idFromRequest(epoch, request, index);
+      const listOf = (inEpoch: string, payload: string) => {
+        const { question, run, answer } = idsOf(inEpoch, request, payload);
+        return [question, run, ...[0, 1, 2, 3, 4, 5].map(answer)];
+      };
+      const ids = listOf(epoch, 'payload');
+      expect(listOf(epoch, 'payload')).toEqual(ids);
+      const [reset, changed] = [
+        listOf(crypto.randomUUID(), 'payload'),
+        listOf(epoch, 'another payload'),
+      ];
+      expect(isQuestionOf(ids[0] ?? '', request)).toBe(true);
+      expect(isQuestionOf(request, request)).toBe(true);
+      expect(isQuestionOf(epoch, request)).toBe(false);
+      for (const [index, id] of ids.entries()) {
         expect(UuidSchema.safeParse(id).success).toBe(true);
         // A random ID has version 4, so none of these can ever meet one.
         expect(id.charAt(14)).toBe('8');
-        expect(idFromRequest(epoch, request, index)).toBe(id);
-        expect(idFromRequest(crypto.randomUUID(), request, index)).not.toBe(id);
+        expect(reset[index]).not.toBe(id);
+        expect(isOtherTask(changed[index] ?? '', id)).toBe(true);
+        expect(ids.some((other) => isOtherTask(other, id))).toBe(false);
         seen.add(id);
       }
     }
@@ -125,7 +148,7 @@ describe('ordinary questions with such IDs', () => {
     const stored = await store.read();
 
     // The models have been switched off since.
-    const client = open(store, () => []);
+    const client = open(store, { models: () => [] });
     const { epoch } = await client.loadState();
     const none = crypto.randomUUID();
     const found = await client.startRun({ request, estimateId: none, epoch, draftEditId: none });
@@ -183,6 +206,187 @@ describe('ordinary questions with such IDs', () => {
     expect(state.messages).toHaveLength(5);
     expect(new Set(idsIn(state)).size).toBe(5);
     expect(spentIn(state)).toBe(3 * MOCK_RUN_COST);
+  });
+});
+
+describe('a request ID that is used again for something else', () => {
+  const changes: readonly Partial<TaskRequest>[] = [
+    { prompt: 'Something else' },
+    { modelId: 'mock-model-b' },
+    { taskType: 'council' },
+    { reviewModelId: 'mock-model-b' },
+    { maxCharge: { kind: 'simulated', simulatedCredits: simulatedCredits(99) } },
+  ];
+
+  it('is refused by another tab after the task has ended', async () => {
+    const store = createMemoryStateStore();
+    const request = task('Once');
+    const job = await ask(open(store), request);
+    const stored = await store.read();
+    for (const change of changes) {
+      const client = open(store);
+      const changed = { ...request, ...change };
+      await expect(find(client, changed)).rejects.toMatchObject(CHANGED);
+      // Also with an estimate of its own.
+      await expect(start(client, changed)).rejects.toMatchObject(CHANGED);
+      // The task itself can still be found by the same page.
+      expect((await find(client, request)).id).toBe(job.id);
+    }
+    expect(await store.read()).toEqual(stored);
+  });
+
+  it('is refused by another tab while the task runs', async () => {
+    const store = createMemoryStateStore();
+    const request = task('Once');
+    const gate = Promise.withResolvers<undefined>();
+    const first = open(store, { pause: () => gate.promise });
+    const job = await start(first, request);
+    const stored = await store.read();
+    for (const change of changes) {
+      await expect(start(open(store), { ...request, ...change })).rejects.toMatchObject(CHANGED);
+    }
+    expect(await store.read()).toEqual(stored);
+    gate.resolve(undefined);
+    for await (const _event of first.subscribe(job.id));
+    const state = await first.loadState();
+    expect(state.messages).toHaveLength(2);
+    expect(spentIn(state)).toBe(MOCK_RUN_COST);
+  });
+
+  it('is refused after a crash before the first answer, and the task itself goes on', async () => {
+    const store = createMemoryStateStore();
+    const request = task('Once');
+    await start(open(store, { pause: () => new Promise(() => undefined) }), request);
+    const client = open(store);
+    await expect(find(client, { ...request, modelId: 'mock-model-b' })).rejects.toMatchObject(
+      CHANGED,
+    );
+    const job = await find(client, request);
+    for await (const _event of client.subscribe(job.id));
+    const state = await client.loadState();
+    expect(state.messages.map(({ modelId }) => modelId)).toEqual([null, 'mock-model-a']);
+    expect(spentIn(state)).toBe(MOCK_RUN_COST);
+  });
+
+  it('is stored and paid once if a question is answered again in two tabs', async () => {
+    const store = createMemoryStateStore();
+    const writer = open(store);
+    const { conversationId } = await ask(writer, task('First'));
+    const questionId = (await writer.loadState()).messages[0]?.id ?? '';
+    const again = task('First', { conversationId: conversationId ?? '', questionId });
+    // Nothing is stored of a repeated answer until it ends, so both can begin.
+    const gate = Promise.withResolvers<undefined>();
+    const slow = open(store, { pause: () => gate.promise });
+    const late = await start(slow, { ...again, modelId: 'mock-model-b' });
+    const job = await ask(open(store), again);
+    expect(job.status).toBe('completed');
+    const stored = await store.read();
+    gate.resolve(undefined);
+    for await (const _event of slow.subscribe(late.id));
+    expect(await slow.getJob(late.id)).toMatchObject({ status: 'failed', error: CHANGED.data });
+    expect(await slow.costOf(late.id)).toEqual({ kind: 'simulated', simulatedCredits: 0 });
+    expect(await store.read()).toEqual(stored);
+    expect(spentIn(await writer.loadState())).toBe(2 * MOCK_RUN_COST);
+    // The answer itself is found again.
+    expect((await find(open(store), again)).id).toBe(job.id);
+    expect(await store.read()).toEqual(stored);
+  });
+});
+
+describe('a task that did not go well, found again after a reload', () => {
+  const compare = {
+    taskType: 'compare',
+    additionalModelIds: ['mock-model-b'],
+  } satisfies Partial<TaskRequest>;
+  const review = { reviewModelId: 'mock-model-b' } satisfies Partial<TaskRequest>;
+  /** The end of every answer, and of the task, without the reasons. */
+  const endsOf = (events: readonly RunEvent[]) =>
+    events.flatMap((event): object[] => {
+      const { kind, payload } = event;
+      if (kind === 'answer.started') return [];
+      if (kind === 'answer.completed') return [{ kind, ...payload }];
+      if (kind === 'answer.failed') return [{ kind, messageId: payload.messageId }];
+      if (kind === 'usage.reported') return [{ kind, charge: payload.usage.totalCharge }];
+      if (kind === 'run.completed') return [{ kind, ...payload }];
+      return isTerminalEvent(event) ? [{ kind }] : [];
+    });
+  const startedIn = (events: readonly RunEvent[]) =>
+    events.flatMap(({ kind, payload }) => (kind === 'answer.started' ? [payload] : []));
+  const sorted = (list: ReturnType<typeof endsOf>) =>
+    list.toSorted((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
+
+  it.each([
+    ['a comparison with a failed answer', compare, ['mock-model-b'], 'completed'],
+    ['a comparison whose first answer failed', compare, ['mock-model-a'], 'completed'],
+    ['a comparison without any answer', compare, ['mock-model-a', 'mock-model-b'], 'failed'],
+    ['a council without its critique', { taskType: 'council' }, ['critique'], 'completed'],
+    ['a council without its synthesis', { taskType: 'council' }, ['synthesis'], 'completed'],
+    ['a council without its draft', { taskType: 'council' }, ['draft'], 'failed'],
+    ['an answer without its review', review, ['review'], 'completed'],
+    ['a review without its answer', review, ['mock-model-a'], 'failed'],
+    ['one failed answer', {}, ['mock-model-a'], 'failed'],
+  ] as const)('ends in the same way: %s', async (_name, changes, broken, status) => {
+    const store = createMemoryStateStore();
+    const request = task('Once', changes);
+    const before = open(store, {
+      scenario: ({ modelId }, stage) =>
+        broken.some((name) => name === (stage ?? modelId)) ? 'provider_error' : 'normal',
+    });
+    const job = await ask(before, request);
+    expect(job.status).toBe(status);
+    const events = await Array.fromAsync(before.subscribe(job.id));
+    const stored = await store.read();
+
+    const client = open(store);
+    const found = await find(client, request);
+    const replayed = await Array.fromAsync(client.subscribe(found.id));
+    expect(startedIn(replayed)).toEqual(startedIn(events));
+    expect(sorted(endsOf(replayed))).toEqual(sorted(endsOf(events)));
+    const after = await client.getJob(found.id);
+    expect(after).toMatchObject({ id: job.id, status, resultRefs: job.resultRefs });
+    expect(await client.costOf(job.id)).toEqual(await before.costOf(job.id));
+    expect(await store.read()).toEqual(stored);
+  });
+
+  it('was stopped between two answers, and is not called complete', async () => {
+    const store = createMemoryStateStore();
+    const request = task('Once', { taskType: 'council' });
+    const before = open(store);
+    const job = await start(before, request);
+    for await (const { kind } of before.subscribe(job.id)) {
+      if (kind === 'answer.completed') await before.cancel(job.id);
+    }
+    const stored = await store.read();
+    const client = open(store);
+    const found = await find(client, request);
+    const kinds = (await Array.fromAsync(client.subscribe(found.id))).map(({ kind }) => kind);
+    expect(kinds.at(-1)).toBe('run.cancelled');
+    expect(await client.costOf(found.id)).toEqual({ kind: 'simulated', simulatedCredits: 0 });
+    expect(await store.read()).toEqual(stored);
+  });
+
+  it.each([
+    ['a file', { taskType: 'create', outputFormat: 'docx' }, 'artifact.ready'],
+    ['sources', { taskType: 'research', demoSample: 'coffee_habits' }, 'citation.added'],
+  ] as const)('still names %s', async (_name, changes, kind) => {
+    const store = createMemoryStateStore();
+    const allowedCapabilities = CapabilitySchema.options;
+    const request = task('Once', {
+      ...changes,
+      toolPolicy: { allowedCapabilities: [...allowedCapabilities], requireApproval: true },
+    });
+    const before = open(store);
+    const job = await ask(before, request);
+    const payloads = async (client: AiHubClient) =>
+      (await Array.fromAsync(client.subscribe(job.id)))
+        .filter((event) => event.kind === kind)
+        .map(({ payload }) => payload);
+    const expected = await payloads(before);
+    expect(expected.length).toBeGreaterThan(0);
+    const client = open(store);
+    const found = await find(client, request);
+    expect(await payloads(client)).toEqual(expected);
+    expect((await client.getJob(found.id)).resultRefs).toEqual(job.resultRefs);
   });
 });
 

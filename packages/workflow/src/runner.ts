@@ -374,7 +374,15 @@ export const createWorkflowRunner = (options: WorkflowRunnerOptions): WorkflowRu
       if (own.taskId === undefined) {
         const isNew = unsent === request.clientRequestId;
         unsent = undefined;
-        const task = await startTask(step, request, run, state, isNew);
+        const task = await startTask(step, request, run, state, isNew).catch(
+          async (error: unknown) => {
+            // A tab without a lock may have ended this step meanwhile. The next round reads it.
+            const now = refusalIn(error) === 'JOB_CANCELLED' ? await read(input) : undefined;
+            if (!now || now.run?.revision === run.revision) throw error;
+            return undefined;
+          },
+        );
+        if (!task) continue;
         if (task instanceof NotStarted) {
           // The service had this task, and now it does not know it.
           const isLost = current.runId !== null;

@@ -18,9 +18,10 @@ ADR-019 fixes what a workflow is and what a stored run may look like. It leaves 
 
 ### The same request finds the same task
 
-- The stored question has the ID of its request. In the demo, the IDs of the task and its answers follow from the request and the epoch as well. So a request that is sent again after a reload never adds a second question, a second answer or a second charge, also from two tabs without a lock.
+- On the page of the local server, the stored question has the ID of its request. In the demo, the IDs of the question, the task and its answers follow from the request and the epoch. So a request that is sent again after a reload never adds a second question, a second answer or a second charge, also from two tabs without a lock.
 - After a reload, the runner first sends the stored request with an estimate that does not exist. A service that has the task returns it. One that does not have it refuses, and only then does the runner ask for a new estimate and start.
-- In the demo, a task ends with its page. If its answers are stored, it is shown as it ended. If not, it had cost nothing, and it is done again.
+- A request ID names one task for ever. In the demo, the first half of each of these IDs follows from the request ID, and the second half from everything that was asked. So the stored messages alone tell that a request has changed, without a new field. Both clients refuse a changed request with `INVALID_INPUT` and `details.reason = "request_changed"`, in every tab and also after a reload, and nothing of the stored task changes. The local server compares it as well, as before.
+- In the demo, a task ends with its page. If its answers are stored, it is shown as it ended: each answer complete, failed or stopped, with its files and sources, and with the cost that was booked. A task that was stopped between two answers is not called complete. Why an answer failed is not stored, so its error is the general `PROVIDER_FAILED`. If no answer is stored, the task had cost nothing, and it is done again.
 - The page of the local server leaves the open tasks of a workflow to the tab that carries the workflow on. `restore` does not touch them.
 
 ### Before every start

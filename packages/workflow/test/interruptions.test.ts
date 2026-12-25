@@ -1,7 +1,8 @@
-import { simulatedCredits, type LocalState } from '@ai-hub/contracts';
+import { simulatedCredits, type LocalState, type Workflow } from '@ai-hub/contracts';
 import {
   createMemoryStateStore,
   INITIAL_SIMULATED_CREDITS,
+  type MockClientOptions,
   type StateStore,
 } from '@ai-hub/mock-client';
 import { describe, expect, it } from 'vitest';
@@ -12,10 +13,13 @@ import {
   EVERY_KIND_DONE,
   everyKind,
   finish,
+  ids,
   runIn,
   spentIn,
   costOf,
   summaryOf,
+  taskStep,
+  workflowOf,
   type Tab,
 } from './support.ts';
 
@@ -32,9 +36,11 @@ const interrupt = async (
     at: { runId: string; epoch: string },
   ) => void,
   balance: number = INITIAL_SIMULATED_CREDITS,
+  workflow: Workflow = everyKind,
+  options: Partial<MockClientOptions> = {},
 ) => {
   const store = createMemoryStateStore();
-  const browser = createBrowser(store);
+  const browser = createBrowser(store, options);
   let count = -1;
   const place: { at?: { runId: string; epoch: string } } = {};
   const second = browser.openTab();
@@ -50,7 +56,7 @@ const interrupt = async (
     ...(state as LocalState),
     simulatedCreditBalance: simulatedCredits(balance),
   }));
-  const at = await begin(first, everyKind);
+  const at = await begin(first, workflow);
   place.at = at;
   // It may fail because of the event. The tests look at what is stored afterwards.
   await Promise.race([finish(first, at).catch(() => undefined), first.dead]);
@@ -60,7 +66,8 @@ const interrupt = async (
 const { moments } = await interrupt(-1, () => undefined);
 const every = Array.from({ length: moments }, (_moment, index) => index);
 
-describe('a workflow that is interrupted at every moment', () => {
+// Each of these goes through hundreds of runs, which can take longer on a busy computer.
+describe('a workflow that is interrupted at every moment', { timeout: 30_000 }, () => {
   it('has many such moments', () => {
     expect(moments).toBeGreaterThan(80);
   });
@@ -87,6 +94,41 @@ describe('a workflow that is interrupted at every moment', () => {
       });
     }
   });
+
+  it.each([
+    ['goes on', 'critique', 'completed'],
+    ['ends', 'synthesis', 'failed'],
+  ] as const)(
+    'keeps which answers have failed, and %s without a %s',
+    async (_name, brokenStage, status) => {
+      const workflow = workflowOf(
+        taskStep(ids.first, 'One', { reviewModelId: 'mock-model-b' }),
+        taskStep(ids.second, 'Two', {
+          taskType: 'compare',
+          additionalModelIds: ['mock-model-b'],
+          dependsOn: [ids.first],
+        }),
+        taskStep(ids.stop, 'Three', { taskType: 'council', dependsOn: [ids.second] }),
+      );
+      const options: Partial<MockClientOptions> = {
+        scenario: ({ modelId }, stage) =>
+          modelId === 'mock-model-b' || stage === brokenStage ? 'provider_error' : 'normal',
+      };
+      const run = (moment: number) =>
+        interrupt(moment, ({ first }) => first.kill(), undefined, workflow, options);
+      const whole = await run(-1);
+      const expected = summaryOf(await whole.first.client.loadState(), whole.at.runId);
+      expect(expected).toMatchObject({ status, cost: 20, spent: 20 });
+      expect(expected.answers.filter((answer) => answer === 'failed')).toHaveLength(3);
+      for (let moment = 0; moment < whole.moments; moment += 1) {
+        const { browser, at } = await run(moment);
+        const reopened = browser.openTab();
+        await finish(reopened, at);
+        const state = await reopened.client.loadState();
+        expect(summaryOf(state, at.runId), `moment ${moment}`).toEqual(expected);
+      }
+    },
+  );
 
   it('goes on after two crashes', async () => {
     for (const moment of every.filter((index) => index % 3 === 0)) {

@@ -29,6 +29,7 @@ import {
 } from '@ai-hub/contracts';
 import { resolveResponseLanguage } from '@ai-hub/i18n';
 import {
+  changedRequest,
   createEmptyState,
   createLocalState,
   createSampleFiles,
@@ -822,11 +823,22 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     await library.ready;
     await enqueue(() => local.requireEpoch(epoch));
     const { clientRequestId } = request;
+    const payload = idempotencyPayload(request);
+    /** The server refuses a changed request too, but only after it was noted as an open run here. */
+    const requireSame = ({ request: earlier }: OpenRun): void => {
+      if (earlier.clientRequestId === clientRequestId && idempotencyPayload(earlier) !== payload) {
+        throw changedRequest(fail);
+      }
+    };
     // This page has the run already, from an earlier start that could not tell its end.
     const known = [...runs.values()].find(
       (run) => run.epoch === epoch && run.open.request.clientRequestId === clientRequestId,
     );
-    if (known) return toJob(await repeat(() => getJob(known.open.runId), START_ATTEMPTS), known);
+    if (known) {
+      requireSame(known.open);
+      return toJob(await repeat(() => getJob(known.open.runId), START_ATTEMPTS), known);
+    }
+    latest?.runs.forEach(requireSame);
     // A start whose fate is unknown comes first. If the server has it and it was this same task,
     // the person has only pressed the button again. The same request also finds a run that began
     // before this page was loaded. What a workflow has sent is left to the tab that carries it on.
@@ -849,6 +861,14 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     };
     // It may be free again in a moment, so nothing is known about the request itself.
     if (!(await hold(clientRequestId))) throw fail('INVALID_INPUT', 'This request is in use', true);
+    try {
+      // Nobody else can add an open run with this ID as long as this tab has the lock.
+      await enqueue(() => local.requireEpoch(epoch));
+      latest?.runs.forEach(requireSame);
+    } catch (error) {
+      release(clientRequestId);
+      throw error;
+    }
     const faults: unknown[] = [];
     let job: Job;
     try {
@@ -1076,7 +1096,7 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
       const known = starts.get(key);
       if (known) {
         if (known.payload === payload) return known.job;
-        throw fail('INVALID_INPUT', 'clientRequestId was reused with a different payload');
+        throw changedRequest(fail);
       }
       const job = told(begin(input, request));
       starts.set(key, { payload, job });
