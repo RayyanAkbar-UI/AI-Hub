@@ -12,7 +12,7 @@ import {
   test,
   type Locale,
 } from './fixtures.ts';
-import { addProject, allow, FILE, fill, saveNote, tabTo, wordsOf } from './library.ts';
+import { addProject, allow, FILE, fill, NOTE, saveNote, tabTo, wordsOf } from './library.ts';
 
 type Format = 'docx' | 'xlsx' | 'pptx' | 'pdf';
 
@@ -64,7 +64,8 @@ for (const locale of ['id', 'en'] as const) {
     // The task uses the note and the file.
     await page.getByRole('checkbox', { name: t('context.useProject') }).check();
     await page.getByRole('checkbox', { name: FILE.name }).check();
-    const answer = await create(page, locale, 'docx');
+    const answer = await create(page, locale, 'docx', 'Buat laporan kopi susu');
+    await expect(answer).toContainText(t('context.note', { text: NOTE }));
     await expect(answer).toContainText(t('context.file', { name: FILE.name }));
     await expect(answer.locator('.artifact')).toHaveCount(1);
     await expect(answer.locator('.artifact')).toContainText(t('format.docx'));

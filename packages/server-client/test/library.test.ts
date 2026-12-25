@@ -6,7 +6,7 @@ import {
   type TaskRequest,
   type Uuid,
 } from '@ai-hub/contracts';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createTestServer, type TestServer } from '../../../apps/api/test/support.ts';
 import { canRunPostgres } from '../../storage/test/cluster.ts';
@@ -245,19 +245,38 @@ describe.skipIf(!canRunPostgres)('projects, notes and files on the server', () =
     expect(storedBytes).toBeGreaterThan(artifacts[0]?.sizeBytes ?? Infinity);
     expect(client.space.get()).toEqual({ usedBytes: storedBytes, limitBytes: maxStoredBytes });
 
-    const { bytes, artifact } = await client.files.downloadArtifact(id);
-    expect(artifact).toEqual(artifacts[0]);
-    expect(createHash('sha256').update(bytes).digest('hex')).toBe(artifact.sha256);
-    profile.fail(/^GET \/artifacts\/.*\/preview$/, 'lost', 1);
-    const preview = await client.files.previewArtifact(id);
-    expect(preview.sections.length).toBeGreaterThan(0);
-
     await client.files.deleteArtifact({ id, epoch });
     expect((await client.loadState()).artifacts).toEqual([]);
     expect(client.space.get()?.usedBytes).toBe(0);
-    const gone = { data: { code: 'INVALID_INPUT' } };
-    await expect(client.files.previewArtifact(id)).rejects.toMatchObject(gone);
-    await expect(client.files.downloadArtifact(id)).rejects.toMatchObject(gone);
+  });
+
+  it('give a created file and its preview, also after a lost answer', async () => {
+    const { profile, client } = await enter();
+    const { id: runId } = await begin(
+      client,
+      task('Laporan', {
+        taskType: 'create',
+        outputFormat: 'pdf',
+        toolPolicy: { allowedCapabilities: ['tools'], requireApproval: true },
+      }),
+    );
+    await collect(client, runId);
+    await client.refreshLibrary();
+    const [artifact] = (await client.loadState()).artifacts;
+    const id = artifact?.id ?? '';
+    expect(artifact?.extension).toBe('pdf');
+    expect((await client.files.downloadArtifact(id)).artifact).toEqual(artifact);
+
+    profile.fail(/^GET \/artifacts\/.*\/preview$/, 'lost', 2);
+    const { sections, isPartial } = await client.files.previewArtifact(id);
+    expect([sections[0]?.title, isPartial]).toEqual(['Contoh laporan penjualan bulanan', false]);
+
+    await client.files.deleteArtifact({ id, epoch: (await client.loadState()).epoch });
+    for (const unknown of [id, randomUUID(), '../me']) {
+      await expect(client.files.previewArtifact(unknown)).rejects.toMatchObject({
+        data: { code: 'INVALID_INPUT' },
+      });
+    }
   });
 
   it('give no file to a page whose session ended while it was on its way', async () => {
