@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { ArtifactReference } from '../src/ArtifactTile.tsx';
 import { CreatedFiles, CreationRules } from '../src/CreatedFile.tsx';
 import { FilesContext, type Files } from '../src/files.ts';
-import { checkRoom } from '../src/memory.ts';
+import { checkRoom, formatSize } from '../src/memory.ts';
 import { noticeText } from '../src/notice-text.ts';
 import { PreferencesProvider, type PreferenceStores } from '../src/preferences.tsx';
 import { PreviewContent, withLevels } from '../src/Preview.tsx';
@@ -114,6 +114,23 @@ describe.each(['id', 'en'] as const)('created files in %s', (locale) => {
     expect(unsure.split(t('context.unconfirmed'))).toHaveLength(3);
     expect(unsure).not.toContain(t('context.noteGone'));
     expect(unsure).not.toContain(t('context.fileGone'));
+  });
+
+  it('leave their name, size and fingerprint behind, and the question before a deletion says so', () => {
+    const kept = {
+      id: /Nama, ukuran, dan sidik digital berkas tetap tersimpan .* sampai akun dihapus\./,
+      en: /name, size and digital fingerprint of the file stay .* until the account is deleted\./,
+    };
+    expect(t('created.deleteBody')).toMatch(kept[locale]);
+  });
+
+  it('have the same word for their size as the samples', () => {
+    const words = { id: ['1 byte', '47 byte'], en: ['1 byte', '47 bytes'] };
+    const sizes = [1, 47];
+    expect(sizes.map((bytes) => formatSize(locale, bytes))).toEqual(words[locale]);
+    expect(sizes.map((bytes) => t('artifact.meta', { extension: 'CSV', bytes }))).toEqual(
+      words[locale].map((size) => `CSV · ${size}`),
+    );
   });
 
   it('are listed with the newest first, and never in the demo', () => {

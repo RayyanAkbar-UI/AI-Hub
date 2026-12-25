@@ -584,7 +584,7 @@ export const en = {
   'created.deleted': 'This file was deleted.',
   'created.unconfirmed': 'This file is not loaded yet. The page is asking the server for it.',
   'created.deleteBody':
-    'The file will be deleted from the server. The answer stays and says that the file was deleted. This cannot be undone.',
+    'The file will be deleted from the server. The answer stays and says that the file was deleted. The name, size and digital fingerprint of the file stay in the record of the task until the account is deleted. This cannot be undone.',
   'created.stay':
     'Files that tasks have created stay. You can delete them on the Create document page.',
   'created.previewLoading': 'Loading the preview…',
