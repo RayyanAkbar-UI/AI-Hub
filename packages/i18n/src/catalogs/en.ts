@@ -162,6 +162,7 @@ export const en = {
   'council.draft': 'Draft',
   'council.critique': 'Critique',
   'council.synthesis': 'Synthesis',
+  'council.review': 'Review by another model',
 
   'history.title': 'Conversation',
   'empty.history': 'No conversations yet.',

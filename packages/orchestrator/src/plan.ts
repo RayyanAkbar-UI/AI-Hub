@@ -142,6 +142,9 @@ export const capabilitiesOf = (request: TaskRequest): readonly Capability[] => {
   return flow ? ['text', flow.capability] : ['text'];
 };
 
+/** In the contract since 2.7.0 and built in P4-01. Until then nobody gets a task that ignores them. */
+const NOT_BUILT = ['reviewModelId', 'routePreference', 'instructionId', 'isTemporary'] as const;
+
 export type PriceOf = ModelSelection['priceOf'];
 
 /**
@@ -154,6 +157,8 @@ export const planTask = (
 ): TaskPlan => {
   const { mode, taskType } = request;
   const flow = flowOf(request);
+  const notBuilt = NOT_BUILT.find((field) => request[field] !== undefined);
+  if (notBuilt) throw refuse(`"${notBuilt}" is not available yet`);
   // The tool steps are simulated, and a council needs instructions that only its script has.
   if (mode !== 'mock' && (flow || taskType === 'council')) {
     throw refuse(`"${taskType}" exists only in mock mode`);

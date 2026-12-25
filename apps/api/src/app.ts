@@ -140,6 +140,8 @@ const toLibrary = (ownerId: Uuid, stored: StoredLibrary): Library => {
       createdAt: createdAt.toISOString(),
       updatedAt: updatedAt.toISOString(),
     })),
+    // Stored from P4-01 on.
+    instructions: [],
     files: stored.files.map(({ createdAt, ...file }) => ({
       ...file,
       createdAt: createdAt.toISOString(),
@@ -396,7 +398,10 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
     const account = await requireAccount(c);
     const { entries } = await readCredits(pool, account.id);
     const { library, contentOf } = await readLibraryContents(pool, account.id);
-    const { projects, notes, memoryConsents, files, artifacts } = toLibrary(account.id, library);
+    const { projects, notes, instructions, memoryConsents, files, artifacts } = toLibrary(
+      account.id,
+      library,
+    );
     const contentBase64 = ({ id }: { readonly id: Uuid }): string =>
       contentOf.get(id)?.toString('base64') ?? '';
     const data: AccountExport = {
@@ -411,6 +416,7 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
       projects,
       notes,
       memoryConsents,
+      instructions,
       files: files.map((file) => ({ file, contentBase64: contentBase64(file) })),
       artifacts: artifacts.map((artifact) => ({
         artifact,

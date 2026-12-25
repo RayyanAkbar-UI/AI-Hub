@@ -4,6 +4,7 @@ import {
   CitationSchema,
   ConsentRecordSchema,
   ConversationSchema,
+  InstructionListSchema,
   MessageSchema,
   NoteSchema,
   ProjectSchema,
@@ -15,7 +16,8 @@ import { ErrorSchema } from './errors.ts';
 import { StoredFileSchema } from './files.ts';
 import { JobSchema, RunEventSchema } from './jobs.ts';
 import { LanguagePreferenceSchema } from './locale.ts';
-import { ModelDescriptorSchema } from './models.ts';
+import { SelectionHandoffSchema, SelectionReceivedSchema } from './handoff.ts';
+import { ModelDescriptorSchema, ModelSuggestionSchema } from './models.ts';
 import { ChargeSchema } from './money.ts';
 import { CONTRACT_VERSION, RunModeSchema } from './primitives.ts';
 import {
@@ -34,13 +36,16 @@ import {
   ModelListSchema,
   PauseRequestSchema,
   RedeemInviteRequestSchema,
+  SaveInstructionRequestSchema,
   SaveNoteRequestSchema,
   SetMemoryConsentRequestSchema,
   SignInRequestSchema,
+  SuggestModelRequestSchema,
   UploadFileRequestSchema,
 } from './server.ts';
 import { LocalStateSchema } from './state.ts';
 import { EstimateSchema, TaskRequestSchema, UsageSchema } from './tasks.ts';
+import { WorkflowRunSchema, WorkflowSchema } from './workflows.ts';
 
 const schemas = {
   RunMode: RunModeSchema,
@@ -86,6 +91,14 @@ const schemas = {
   UploadFileRequest: UploadFileRequestSchema,
   DeleteItemRequest: DeleteItemRequestSchema,
   SetMemoryConsentRequest: SetMemoryConsentRequestSchema,
+  SuggestModelRequest: SuggestModelRequestSchema,
+  ModelSuggestion: ModelSuggestionSchema,
+  InstructionList: InstructionListSchema,
+  SaveInstructionRequest: SaveInstructionRequestSchema,
+  Workflow: WorkflowSchema,
+  WorkflowRun: WorkflowRunSchema,
+  SelectionHandoff: SelectionHandoffSchema,
+  SelectionReceived: SelectionReceivedSchema,
 };
 
 /**
@@ -96,6 +109,7 @@ const crossFieldRules = {
   ModelDescriptor: [
     'unavailableReason is null exactly when enabled is true',
     'an enabled live model has a priceVersion',
+    'answerCharge is simulated exactly when mode is mock',
   ],
   TaskRequest: [
     'maxCharge is simulated exactly when mode is mock',
@@ -104,6 +118,8 @@ const crossFieldRules = {
     'questionId needs a conversationId',
     'additionalModelIds is only for compare, with different models, and for council',
     'outputFormat is only for create (docx, xlsx, pptx, pdf) and studio (image, video)',
+    'reviewModelId is only for ask and differs from modelId',
+    'isTemporary is only for ask, compare and council, without project, notes, files and instructions',
   ],
   Estimate: [
     'worstCaseCharge is simulated exactly when mode is mock',
@@ -133,6 +149,21 @@ const crossFieldRules = {
   UsedContextList: ['usedChars together are at most 12000', 'every sourceId is listed once'],
   Message: ['usedContext follows the rules of UsedContextList'],
   RunEvent: ['items of context.used follow the rules of UsedContextList'],
+  ModelSuggestion: ['modelId and answerCharge are null exactly when reason starts with none'],
+  InstructionList: ['at most one has isDefault'],
+  Workflow: [
+    'step IDs differ, dependsOn names other steps of the workflow once each, and no steps wait for each other',
+    'a step_result names a task in dependsOn that is not a comparison',
+    'models, review and format of a step follow the rules of TaskRequest, and a comparison has at least two models',
+    'the text parts of one prompt together have at most 8000 characters',
+  ],
+  WorkflowRun: [
+    'workflow follows the rules of Workflow, and request those of TaskRequest',
+    'steps are those of the workflow in its order',
+    'finishedAt is null exactly while status is running or waiting_approval',
+    'every charge has the kind of maxCharge, and every request a mode that fits it',
+  ],
+  SelectionHandoff: ['source.url has no query and no fragment'],
   CreditStatement: ['balance.available is granted minus reserved minus settled'],
 } satisfies Partial<Record<keyof typeof schemas, readonly string[]>>;
 

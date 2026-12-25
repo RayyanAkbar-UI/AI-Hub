@@ -86,6 +86,9 @@ describe('upgrade from version 1', () => {
       files: [],
       artifacts: [],
       memoryRevision: 0,
+      instructions: [],
+      workflows: [],
+      workflowRuns: [],
       draft: { ...versionOne.draft, editId: state.draft.editId },
     });
   });

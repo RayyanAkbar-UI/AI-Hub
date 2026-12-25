@@ -1,0 +1,16 @@
+{
+  "name": "@ai-hub/workflow",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@ai-hub/contracts": "workspace:*"
+  }
+}

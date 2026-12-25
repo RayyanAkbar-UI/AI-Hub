@@ -19,6 +19,7 @@ import { createTroubledEngine } from './troubled-engine.ts';
 const libraryWith = (memoryRevision: number): Library => ({
   projects: [],
   notes: [],
+  instructions: [],
   files: [],
   artifacts: [],
   memoryConsents: [],

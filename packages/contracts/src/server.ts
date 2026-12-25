@@ -2,6 +2,8 @@ import { z } from 'zod';
 import {
   ArtifactSchema,
   ConsentRecordSchema,
+  InstructionListSchema,
+  InstructionSchema,
   NoteSchema,
   ProjectSchema,
   StoredConsentSchema,
@@ -9,7 +11,7 @@ import {
 import { FileNameSchema, MAX_UPLOAD_BYTES, StoredFileSchema } from './files.ts';
 import { JobSchema, RunEventSchema } from './jobs.ts';
 import { LocaleSchema } from './locale.ts';
-import { ModelDescriptorSchema, UnavailableReasonSchema } from './models.ts';
+import { ModelDescriptorSchema, RoutePreferenceSchema, UnavailableReasonSchema } from './models.ts';
 import { SimulatedCreditsSchema } from './money.ts';
 import {
   CountSchema,
@@ -18,7 +20,7 @@ import {
   TimestampSchema,
   UuidSchema,
 } from './primitives.ts';
-import { TaskRequestSchema } from './tasks.ts';
+import { OutputFormatSchema, TaskRequestSchema, TaskTypeSchema } from './tasks.ts';
 
 /* Bodies of the local server's /api/v1. Estimates, jobs and run events keep their own schemas. */
 
@@ -34,6 +36,16 @@ export const ModelListSchema = z.strictObject({
   ),
 });
 export type ModelList = z.infer<typeof ModelListSchema>;
+
+/** POST /models/suggestion. Answers with a `ModelSuggestion` and stores nothing. */
+export const SuggestModelRequestSchema = z.strictObject({
+  preference: RoutePreferenceSchema,
+  mode: RunModeSchema,
+  taskType: TaskTypeSchema,
+  outputFormat: OutputFormatSchema.optional(),
+  maxOutputTokens: TaskRequestSchema.shape.maxOutputTokens,
+});
+export type SuggestModelRequest = z.infer<typeof SuggestModelRequestSchema>;
 
 /** 256 random bits in base64url. Shown once and stored only as a hash. */
 export const InviteTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
@@ -143,6 +155,8 @@ export type DecideActionRequest = z.infer<typeof DecideActionRequestSchema>;
 export const LibrarySchema = z.strictObject({
   projects: z.array(ProjectSchema),
   notes: z.array(NoteSchema),
+  /** Came with contract 2.7.0. */
+  instructions: InstructionListSchema.default([]),
   files: z.array(StoredFileSchema),
   artifacts: z.array(ArtifactSchema),
   /** Every decision about `project_memory`. At most one is not revoked. */
@@ -169,6 +183,16 @@ export const SaveNoteRequestSchema = z.strictObject({
 });
 export type SaveNoteRequest = z.infer<typeof SaveNoteRequestSchema>;
 
+/** PUT /instructions/:id. Adds the instructions or replaces them. A new default ends the old one. */
+export const SaveInstructionRequestSchema = z.strictObject({
+  title: InstructionSchema.shape.title,
+  text: InstructionSchema.shape.text,
+  isDefault: z.boolean(),
+  memoryRevision: MemoryRevisionSchema,
+  epoch: UuidSchema,
+});
+export type SaveInstructionRequest = z.infer<typeof SaveInstructionRequestSchema>;
+
 /** The size after decoding, known without decoding. */
 const bytesOfBase64 = (encoded: string): number =>
   (encoded.length / 4) * 3 - (/={0,2}$/.exec(encoded)?.[0].length ?? 0);
@@ -189,7 +213,7 @@ export const UploadFileRequestSchema = z.strictObject({
 });
 export type UploadFileRequest = z.infer<typeof UploadFileRequestSchema>;
 
-/** The body of every DELETE below /projects, /files and /artifacts. */
+/** The body of every DELETE below /projects, /files, /artifacts and /instructions. */
 export const DeleteItemRequestSchema = z.strictObject({ epoch: UuidSchema });
 export type DeleteItemRequest = z.infer<typeof DeleteItemRequestSchema>;
 
@@ -219,6 +243,8 @@ export const AccountExportSchema = z.strictObject({
   projects: z.array(ProjectSchema).default([]),
   notes: z.array(NoteSchema).default([]),
   memoryConsents: z.array(StoredConsentSchema).default([]),
+  /** Came with contract 2.7.0. */
+  instructions: InstructionListSchema.default([]),
   /** With their content, so that the export is complete on its own. */
   files: z.array(z.strictObject({ file: StoredFileSchema, contentBase64: z.base64() })).default([]),
   artifacts: z

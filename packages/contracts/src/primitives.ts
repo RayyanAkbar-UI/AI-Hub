@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /** Raise this for every contract change. ADR-007 says which part to raise. */
-export const CONTRACT_VERSION = '2.6.0';
+export const CONTRACT_VERSION = '2.7.0';
 
 export const UuidSchema = z.uuid();
 export type Uuid = z.infer<typeof UuidSchema>;
@@ -44,6 +44,10 @@ export type Capability = z.infer<typeof CapabilitySchema>;
 /** The part an answer plays in an AI Council. */
 export const CouncilStageSchema = z.enum(['draft', 'critique', 'synthesis']);
 export type CouncilStage = z.infer<typeof CouncilStageSchema>;
+
+/** A council, or the review of one answer by another model (contract 2.7.0). */
+export const AnswerStageSchema = z.enum([...CouncilStageSchema.options, 'review']);
+export type AnswerStage = z.infer<typeof AnswerStageSchema>;
 
 /** Model IDs are opaque strings. Real IDs come from provider metadata only. */
 export const ModelIdSchema = z.string().min(1).max(200);

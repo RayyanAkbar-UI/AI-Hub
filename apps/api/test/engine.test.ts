@@ -165,6 +165,10 @@ describe('the quote of the engine', () => {
     ['one model to compare', task('Halo', { taskType: 'compare' }), 'INVALID_INPUT'],
     ['a tool nobody allowed', task('Halo', { taskType: 'agent' }), 'CAPABILITY_UNAVAILABLE'],
     ['an unknown file', task('Halo', { attachmentIds: [randomUUID()] }), 'INVALID_INPUT'],
+    ['a review', task('Halo', { reviewModelId: 'mock-model-b' }), 'CAPABILITY_UNAVAILABLE'],
+    ['a preference', task('Halo', { routePreference: 'economy' }), 'CAPABILITY_UNAVAILABLE'],
+    ['instructions', task('Halo', { instructionId: randomUUID() }), 'CAPABILITY_UNAVAILABLE'],
+    ['a temporary chat', task('Halo', { isTemporary: true }), 'CAPABILITY_UNAVAILABLE'],
     ['too long an answer', task('Halo', { maxOutputTokens: 2_000 }), 'INVALID_INPUT'],
   ] as const)('refuses %s', async (_name, request, code) => {
     await expect(engine.quote(request)).rejects.toMatchObject({ data: { code } });

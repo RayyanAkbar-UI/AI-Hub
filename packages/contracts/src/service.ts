@@ -1,12 +1,14 @@
-import type { Artifact, ConsentPurpose, Project } from './content.ts';
+import type { Artifact, ConsentPurpose, Instruction, Project } from './content.ts';
 import type { ArtifactPreview } from './documents.ts';
 import type { StoredFile } from './files.ts';
 import type { Job, RunEvent } from './jobs.ts';
 import type { Locale } from './locale.ts';
-import type { ModelDescriptor } from './models.ts';
+import type { ModelDescriptor, ModelSuggestion } from './models.ts';
 import type { RunMode, Uuid } from './primitives.ts';
+import type { SuggestModelRequest } from './server.ts';
 import type { Draft, LocalState } from './state.ts';
 import type { Estimate, TaskRequest, Usage } from './tasks.ts';
+import type { Workflow, WorkflowRun } from './workflows.ts';
 
 /**
  * `epoch` and `memoryRevision` are always those of the state that was on the screen when the person
@@ -117,6 +119,34 @@ export interface FileStore {
   deleteArtifact(input: DeleteInput): Promise<void>;
 }
 
+export interface SaveInstructionInput extends Pick<
+  Instruction,
+  'id' | 'title' | 'text' | 'isDefault'
+> {
+  readonly memoryRevision?: number;
+  readonly epoch: Uuid;
+}
+
+/** Needs the `project_memory` consent, like a note. Withdrawing it deletes all instructions. */
+export interface InstructionStore {
+  /** Adds the instructions, or replaces them. */
+  save(input: SaveInstructionInput): Promise<void>;
+  delete(input: DeleteInput): Promise<void>;
+}
+
+/** Stores workflows and their runs. It starts nothing: `packages/workflow` does that. */
+export interface WorkflowStore {
+  save(input: { readonly workflow: Workflow; readonly epoch: Uuid }): Promise<void>;
+  delete(input: DeleteInput): Promise<void>;
+  /**
+   * Adds a run with revision 1, or replaces the revision before this one. Anything else throws
+   * INVALID_INPUT with `details.reason = "revision_changed"`, so two tabs never carry on one run.
+   */
+  saveRun(input: { readonly run: WorkflowRun; readonly epoch: Uuid }): Promise<void>;
+  /** Only a finished one. Its conversation stays. */
+  deleteRun(input: DeleteInput): Promise<void>;
+}
+
 /**
  * The only surface the interface may depend on. The mock client implements it in
  * process. Later local and live clients implement the same methods over HTTP.
@@ -129,6 +159,11 @@ export interface AiHubClient {
   readonly mode: RunMode;
   /** Absent if this client cannot store files. The interface then offers no upload. */
   readonly files?: FileStore;
+  /** Absent if this client cannot do it yet. The interface then does not offer it. */
+  readonly instructions?: InstructionStore;
+  readonly workflows?: WorkflowStore;
+  /** Suggests a model and starts nothing. Absent if this client has no suggestions yet. */
+  suggestModel?(input: SuggestModelRequest): Promise<ModelSuggestion>;
   listModels(): Promise<readonly ModelDescriptor[]>;
   estimate(input: EstimateInput): Promise<Estimate>;
   /**
@@ -162,7 +197,7 @@ export interface AiHubClient {
    * a charge, also in other tabs.
    */
   deleteConversation(input: DeleteInput): Promise<void>;
-  /** Withdrawing `project_memory` also deletes every note and uploaded file, in the same write. */
+  /** Withdrawing `project_memory` also deletes every note, uploaded file and instruction, in the same write. */
   setConsent(input: SetConsentInput): Promise<void>;
   /** The interface takes state only from here. The current state follows at once. */
   subscribeState(listener: StateListener): () => void;
