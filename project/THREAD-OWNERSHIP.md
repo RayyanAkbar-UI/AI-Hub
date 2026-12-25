@@ -45,3 +45,16 @@ P1-04, approved by COORD on 2026-12-23. Not a founder approval.
 | `tests/e2e/verification.spec.ts` (random use of three tabs) | A reset step first waits until the button is unlocked in its tab, because the app locks it during a task and a slow machine then reset nothing. No check is removed or weakened. |
 | `apps/web-demo/e2e/`: `openView` in `fixtures.ts`, used by `layout.spec.ts` and `layout-checks.ts` | Opens each view with a new page load and waits for the stored data, because a check could still read the view before. `workspace.spec.ts` covers the way between views without a reload, now also in English. |
 | `apps/web-demo/e2e/language.spec.ts` (draft after a reload) | Waits until the draft is in the database before the reload. Every check stays. |
+
+Phase 3, approved by COORD on 2026-12-25. Not founder approvals.
+
+| Task | File | Approved change |
+|---|---|---|
+| P3-01 | lockfile, license inventory, two texts in both catalogs, records rows | The five packages of ADR-016, their texts, the records of P3-00 and ADR-015 |
+| P3-01 | `apps/api/test/support.ts` | One prompt more gets 60 seconds in the stand-in engine, because the waiting run of `other-person.test.ts` ended too early on a slow computer |
+| P3-02 | `tests/integration/other-person.test.ts` | Ten new routes and the new tables. No check is removed. |
+| P3-03, step A | `packages/i18n/src/params.ts` | Entries for new keys only |
+| P3-03, step A | `packages/mock-client/src/local-state.ts` | `export` in front of `withoutConversations` |
+| P3-03, step B | `packages/contracts` | Contract 2.6.0, exactly as written in the handover |
+| P3-03, step B | both catalogs, `apps/api/package.json`, lockfile, `tests/integration/other-person.test.ts` | Two keys for the preview, one workspace link, one new route. No check is removed. |
+| P3-03, step C | ADR-013, ADR-014 or ADR-015, ADR-017, ADR-018, `docs/decisions/README.md`, `planning/TASKS.csv` | Records of the merge of PR 36 and the changed consent text |

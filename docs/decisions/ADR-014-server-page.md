@@ -1,7 +1,7 @@
 # ADR-014 — Page for the local server
 
 Date: 2026-12-24
-Status: accepted by Rayyan on 2026-12-24, with the merge of P2-03, step C (PR 26). The changed deletion and its limit for older browser profiles: accepted on 2026-12-24 (UTC), with the merge of PR 28. The parts about projects, notes, files and memory (P3-03, step A): accepted on 2026-12-25, with the merge of PR 35. The part about created files and the changed consent of an account (P3-03, step C): proposed, Rayyan decides with that merge.
+Status: accepted by Rayyan on 2026-12-24, with the merge of P2-03, step C (PR 26). The changed deletion and its limit for older browser profiles: accepted on 2026-12-24 (UTC), with the merge of PR 28. The parts about projects, notes, files and memory (P3-03, step A): accepted on 2026-12-25, with the merge of PR 35. The part about created files and the changed consent of an account (P3-03, step C): accepted on 2026-12-25, with the merge of PR 37. That covers the consent text `local-server-3` and that existing test accounts are not asked again.
 Owner: UX (P2-03, step C), reviewed by the Coordinator and QA
 
 [ADR-015](ADR-015-files-projects-memory.md) moved projects, notes and the memory consent of this page from the browser to the local server and added uploads. [ADR-017](ADR-017-library-storage.md) describes how the server stores them, and this record how the page works with them.

@@ -1,6 +1,7 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import { deleteData, expect, openApp, runTask, startTask, status, test } from './support.ts';
 import {
+  allMessages,
   credits,
   expectDefaults,
   expectEmpty,
@@ -122,6 +123,10 @@ test('a tab that the browser froze during its task stores and charges nothing af
       setInterval(() => { ticks += 1; }, 10);
       document.addEventListener('freeze', () => { frozen += 1; });
     `);
+    // A start before the cost is on the screen only shows the cost and asks for a second press.
+    await expect
+      .poll(() => sleeping.texts('.composer .estimate'))
+      .toEqual([expect.stringMatching(/\d/)]);
     await sleeping.type('Tugas beku');
     await sleeping.press('form button[type=submit]');
     await expect.poll(() => sleeping.texts('.message-user .message-text')).toEqual(['Tugas beku']);
@@ -422,6 +427,42 @@ for (const signal of ['on', 'off'] as const) {
     });
   }
 }
+
+test('two tabs that continue one conversation at once keep both questions as versions', async ({
+  context,
+}) => {
+  // Without the signal, no tab learns in time what the other one asks.
+  await switchSignalOff(context);
+  const first = await context.newPage();
+  await openApp(first);
+  await runTask(first, 'Pertanyaan bersama');
+  const second = await context.newPage();
+  await openApp(second);
+  await second.locator('.rail .conversation-list a').click();
+  await expect(allMessages(second)).toHaveCount(2);
+  const asked = [
+    [first, 'Lanjutan pertama'],
+    [second, 'Lanjutan kedua'],
+  ] as const;
+  for (const [tab, text] of asked) {
+    await prompt(tab).fill(text);
+    await expect(tab.locator('.composer .estimate')).toContainText(/\d/);
+  }
+  for (const [tab] of asked) await prompt(tab).press('Enter');
+  for (const tab of [first, second]) await expect(status(tab)).toHaveText(COMPLETED);
+
+  for (const tab of [first, second]) {
+    await tab.reload();
+    await expect(prompt(tab)).toBeVisible();
+    const { state } = await readDatabase(tab);
+    expect(state.messages).toHaveLength(6);
+    expect(state.conversations).toHaveLength(1);
+    await tab.locator('.rail .conversation-list a').click();
+    await expect(tab.getByRole('group', { name: 'Versi pertanyaan' })).toContainText('dari 2');
+    await expectStoredConversations(tab);
+    await expect(credits(tab)).toHaveText('985 kredit demo');
+  }
+});
 
 /* QA-07 for answers with several parts. A single answer is covered in the web demo's own tests. */
 const STOPPED = {
