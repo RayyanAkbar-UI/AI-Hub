@@ -37,8 +37,8 @@ describe('Design System v1.1 sources', () => {
     }
   });
 
-  it('uses tokens instead of raw colors in the app', () => {
-    const source = new URL('apps/web-demo/src/', root);
+  it.each(['web-demo', 'extension'])('uses tokens instead of raw colors in %s', (app) => {
+    const source = new URL(`apps/${app}/src/`, root);
     const offenders = readdirSync(source).filter((file) =>
       /#[0-9a-f]{3,8}\b|\b(?:rgb|hsl|oklch)a?\(/i.test(readFileSync(new URL(file, source), 'utf8')),
     );
