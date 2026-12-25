@@ -58,3 +58,14 @@ Phase 3, approved by COORD on 2026-12-25. Not founder approvals.
 | P3-03, step B | `packages/contracts` | Contract 2.6.0, exactly as written in the handover |
 | P3-03, step B | both catalogs, `apps/api/package.json`, lockfile, `tests/integration/other-person.test.ts` | Two keys for the preview, one workspace link, one new route. No check is removed. |
 | P3-03, step C | ADR-013, ADR-014 or ADR-015, ADR-017, ADR-018, `docs/decisions/README.md`, `planning/TASKS.csv` | Records of the merge of PR 36 and the changed consent text |
+
+Phase 4, approved by COORD on 2026-12-25. Not founder approvals.
+
+| Task | File | Approved change |
+|---|---|---|
+| P4-02 | `packages/contracts` | Contract 2.8.0: `cleanSelection`, its rule in `SelectionHandoff`, `SELECTION_STATE_ATTRIBUTE` |
+| P4-02 | both catalogs, `packages/i18n/src/params.ts` | The texts of the extension and its receiver |
+| P4-02 | `apps/web-demo/playwright.config.ts` | The project `extension`, and its build before the tests |
+| P4-02 | `apps/web-demo/src`: `App.tsx`, `extension.ts`, `server-main.tsx` | The place of the receiver on the server page |
+| P4-02 | `scripts/licenses.ts` | The extension counts as shipped |
+| P4-02 | `packages/ui/test/design-system.test.ts` | The test against raw colors also reads the extension. No check is removed. |

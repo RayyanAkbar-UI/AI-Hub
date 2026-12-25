@@ -30,6 +30,7 @@ After an approved change, raise `CONTRACT_VERSION`, run `pnpm contracts:write` a
 | 2.5.0 | Plans of documents, stored files, the library of projects and notes on the local server, and the event `context.used`, for Phase 3. [ADR-015](ADR-015-files-projects-memory.md) lists them. |
 | 2.6.0 | `ArtifactPreview`, `GET /artifacts/:id/preview` and `FileStore.previewArtifact`, for P3-03, see below. No existing field changed. |
 | 2.7.0 | Suggested models, the review of an answer, instructions, temporary chats, workflows and the handover from the browser extension, for Phase 4. [ADR-019](ADR-019-models-workflows-extension.md) lists them. |
+| 2.8.0 | `cleanSelection`: the text and the title of a `SelectionHandoff` have no hidden or direction characters and no space at their ends, for P4-02. `SELECTION_STATE_ATTRIBUTE`: the page of AI Hub says whether it takes a selection. [ADR-021](ADR-021-browser-extension.md) has the reasons. |
 
 ### Error codes of 2.2.0
 

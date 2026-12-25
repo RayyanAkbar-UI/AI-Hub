@@ -597,6 +597,76 @@ export const id = {
   'created.sheets': 'Lembar',
   'created.slides': 'Slide',
 
+  'extension.description':
+    'Mengirim teks yang Anda pilih di sebuah halaman ke AI Hub di komputer ini.',
+  'extension.title': 'Kirim teks ke AI Hub',
+  'extension.reading': 'Membaca teks yang dipilih…',
+  'extension.textTitle': 'Teks yang akan dikirim',
+  'extension.count': 'Jumlah karakter: {count, number}',
+  'extension.removed':
+    'Karakter tak terlihat yang dibuang: {count, number}. Yang dikirim persis seperti teks di atas.',
+  'extension.addSource': 'Sertakan judul dan alamat halaman',
+  'extension.sourceNote':
+    'Alamat dikirim tanpa nama pengguna, kata sandi, dan bagian setelah ? atau #.',
+  'extension.nothingStarts': 'AI Hub hanya menampilkan teks ini. Tidak ada tugas yang dimulai.',
+  'extension.send': 'Kirim ke AI Hub',
+  'extension.sending': 'Mengirim ke AI Hub…',
+  'extension.sent': 'AI Hub sudah menampilkan teks itu.',
+  'extension.openHub': 'Buka AI Hub',
+  'extension.noSelection':
+    'Belum ada teks yang dipilih. Pilih teks di halaman, lalu klik tombol AI Hub lagi. Teks dalam gambar dan berkas PDF tidak dapat dibaca.',
+  'extension.tooLong':
+    'Teks yang dipilih terlalu panjang: {count, number} karakter, sedangkan batasnya {limit, number}. Tidak ada yang dipotong atau dikirim. Pilih bagian yang lebih pendek, lalu klik tombol AI Hub lagi.',
+  'extension.protected':
+    'Chrome tidak mengizinkan ekstensi membaca halaman ini. Salin teksnya, lalu tempelkan sendiri di AI Hub.',
+  'extension.password':
+    'Kolom kata sandi tidak pernah dibaca. Pilih teks lain di halaman, lalu klik tombol AI Hub lagi.',
+  'extension.frame':
+    'Kursor Anda ada di bagian halaman yang berasal dari situs lain. Chrome tidak mengizinkan ekstensi membacanya. Salin teksnya, lalu tempelkan sendiri di AI Hub.',
+  'extension.notRunning':
+    'AI Hub tidak menjawab di port {port}. Jalankan server lokal AI Hub, lalu coba lagi.',
+  'extension.signedOut':
+    'Belum ada yang masuk ke AI Hub, jadi teks tidak dikirim. Buka AI Hub dan masuk, lalu ulangi dari halaman ini.',
+  'extension.noAnswer':
+    'AI Hub belum memastikan bahwa teks diterima. Buka AI Hub untuk memeriksanya.',
+  'extension.notReady':
+    'Halaman di port {port} belum siap menerima teks. Teks tidak dikirim. Buka halaman itu untuk memeriksanya.',
+  'extension.needsAccess':
+    'Chrome belum mengizinkan ekstensi ini membuka AI Hub di komputer ini. Anda hanya perlu mengizinkannya sekali.',
+  'extension.allow': 'Atur izin',
+  'extension.accessTitle': 'Izinkan akses ke AI Hub',
+  'extension.accessBody':
+    'Chrome akan bertanya apakah ekstensi ini boleh membaca dan mengubah data Anda di 127.0.0.1. Itu alamat komputer Anda sendiri, tempat AI Hub berjalan.',
+  'extension.accessScope':
+    'Izin Chrome berlaku untuk semua port di alamat itu. Ekstensi ini hanya membuka port AI Hub.',
+  'extension.accessAsk': 'Lanjutkan ke pertanyaan Chrome',
+  'extension.accessDenied':
+    'Izin tidak diberikan, jadi teks tidak dapat dikirim ke AI Hub. Tidak ada yang berubah. Anda dapat mencoba lagi kapan saja.',
+  'extension.accessGranted':
+    'Izin diberikan. Kembali ke halaman tadi, lalu klik tombol AI Hub lagi.',
+  'extension.accessClose': 'Tutup halaman ini',
+  'extension.port': 'Port AI Hub',
+  'extension.portHint': 'Biasanya 8787. Ubah hanya jika server lokal Anda memakai port lain.',
+  'extension.portInvalid': 'Tulis angka dari 1 sampai 65535.',
+  'extension.portSave': 'Simpan port',
+  'extension.portSaved': 'Port disimpan.',
+  'extension.notSaved': 'Pilihan ini tidak dapat disimpan.',
+  'selection.title': 'Teks dari ekstensi peramban',
+  'selection.outside':
+    'Teks ini berasal dari luar AI Hub. Periksa isinya sebelum memakainya. Tidak ada tugas yang dimulai.',
+  'selection.source': 'Halaman asal menurut ekstensi',
+  'selection.noSource': 'Halaman asal tidak disertakan.',
+  'selection.hasText': 'Anda sudah menulis instruksi. Pilih apa yang terjadi dengan tulisan Anda.',
+  'selection.use': 'Masukkan ke instruksi',
+  'selection.add': 'Tambahkan di bawah tulisan saya',
+  'selection.replace': 'Ganti tulisan saya',
+  'selection.dismiss': 'Buang teks ini',
+  'selection.tooLong':
+    'Bersama tulisan Anda, instruksi akan melebihi {limit, number} karakter. Pendekkan tulisan Anda, atau ganti dengan teks ini.',
+  'selection.used': 'Teks sudah ada di instruksi. Tugas belum dijalankan.',
+  'selection.dismissed': 'Teks dari ekstensi dibuang.',
+  'selection.replaced': 'Teks ini menggantikan teks sebelumnya yang belum Anda pakai.',
+
   'error.title': 'Terjadi masalah',
   'error.invalidInput': 'Permintaan tidak valid. Periksa isian Anda, lalu coba lagi.',
   'error.notSignedIn': 'Anda belum masuk atau sesi Anda telah berakhir. Masuk untuk melanjutkan.',
