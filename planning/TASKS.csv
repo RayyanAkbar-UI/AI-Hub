@@ -18,9 +18,9 @@ P2-02,P2,5-7,BACK,P2-00,Auth/invite local DB and atomic simulated ledger,apps/ap
 P2-03,P2,7-8,UX,P2-01;P2-02,Functional chat and credits UI,apps/desktop; apps/web-demo,History restart; branches; model unavailable; credit simulator and modes,ACCEPTED
 P2-04,P2,8,QA,P2-03,G2 regression,tests/integration; tests/e2e; docs/reviews,G2 tests incl real transactional DB locally,ACCEPTED
 P3-00,P3,9,COORD,P2-04,Preparation: contract 2.5.0 for documents files projects and memory; ADR-015; empty worker packages; CI for phase/p3; last P2 records,packages/contracts; apps/api (export only); packages/mock-client (empty lists only); workers; docs; planning; CI branch list,Contracts tested; unsafe plans and uploads refused; no behavior of the demo or server changes; no new npm package,ACCEPTED
-P3-01,P3,9-11,ART,P3-00,Document renderers and restricted local code proof,workers/artifacts; workers/sandbox,Valid DOCX XLSX PPTX PDF; input checks; no host access; test fixtures,IN_REVIEW
-P3-02,P3,9-11,BACK,P3-00,File project memory data lifecycle,apps/api; packages/storage; db/migrations,Owner isolation; consent; bounded retrieval; export/delete,PLANNED
-P3-03,P3,11-12,UX,P3-01;P3-02,Artifact and project screens,apps/desktop; apps/web-demo,Preview/download; scoped memory; deletion; clear limits,PLANNED
+P3-01,P3,9-11,ART,P3-00,Document renderers and restricted local code proof,workers/artifacts; workers/sandbox,Valid DOCX XLSX PPTX PDF; input checks; no host access; test fixtures,ACCEPTED
+P3-02,P3,9-11,BACK,P3-00,File project memory data lifecycle,apps/api; packages/storage; db/migrations,Owner isolation; consent; bounded retrieval; export/delete,ACCEPTED
+P3-03,P3,11-12,UX,P3-01;P3-02,Artifact and project screens,apps/desktop; apps/web-demo,Preview/download; scoped memory; deletion; clear limits,IN_PROGRESS
 P3-04,P3,12,QA,P3-03,G3 artifact and security check,tests/integration; tests/e2e; docs/reviews,Files open/render; injections; memory scope; sandbox limitations,PLANNED
 P4-01,P4,13-14,CORE,P3-04,Arena Council router and QA orchestration,packages/providers; packages/orchestrator,Bounded multi-call budgets; visible failure; independent outputs; no downgrade,PLANNED
 P4-02,P4,13-14,EXT,P3-04,Chrome dev-mode extension,apps/extension,Minimal permissions; page selection consent; Indonesian default and English switch/catalogs; mock only,PLANNED

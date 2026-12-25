@@ -326,7 +326,7 @@ export const id = {
   'server.gateTitle': 'Masuk ke AI Hub',
   'server.gateIntro': 'Halaman ini berasal dari server lokal AI Hub di komputer ini.',
   'server.gateStorage':
-    'Percakapan tetap tersimpan di peramban ini setelah Anda keluar, dan tidak dienkripsi. Orang lain yang memakai peramban ini mungkin dapat membacanya, walaupun halaman ini tidak menampilkannya.',
+    'Percakapan tetap tersimpan di peramban ini setelah Anda keluar, dan tidak dienkripsi. Orang lain yang memakai peramban ini mungkin dapat membacanya, walaupun halaman ini tidak menampilkannya. Proyek, catatan, dan berkas disimpan di server lokal.',
   'server.signInTitle': 'Sudah punya akun',
   'server.inviteTitle': 'Punya undangan',
   'server.invite': 'Kode undangan',
@@ -340,7 +340,7 @@ export const id = {
     'Paling sedikit 12 karakter. Jangan gunakan kata sandi dari layanan lain. Kata sandi yang lupa tidak dapat dipulihkan.',
   'server.consentTitle': 'Data Anda di server ini',
   'server.consentBody':
-    'Server menyimpan nama samaran, alamat email contoh, persetujuan ini, jawaban simulasi, dan catatan kredit. Instruksi Anda dikirim ke server untuk dijalankan, tetapi tidak disimpan di sana. Anda dapat mengekspor dan menghapus data Anda kapan saja.',
+    'Server menyimpan nama samaran, alamat email contoh, persetujuan ini, proyek Anda, jawaban simulasi, dan catatan kredit. Catatan proyek dan berkas hanya disimpan setelah Anda menyetujuinya secara terpisah. Instruksi Anda dikirim ke server untuk dijalankan, tetapi tidak disimpan di sana. Anda dapat mengekspor dan menghapus data Anda kapan saja.',
   'server.consentAgree': 'Saya setuju dan hanya akan memakai data contoh.',
   'server.redeem': 'Buat akun',
   'server.signIn': 'Masuk',
@@ -369,7 +369,7 @@ export const id = {
     'Coba masuk dengan akun itu. Jika berhasil, akun belum dihapus dan Anda dapat menghapusnya lagi. Jika tidak, Anda dapat menghapus datanya hanya dari peramban ini.',
   'server.localAsk': 'Hapus data akun itu dari peramban ini?',
   'server.localWhat':
-    'Percakapan, proyek, dan catatan akun itu hanya tersimpan di peramban ini dan akan hilang. Akun di server tidak ikut dihapus. Tindakan ini tidak dapat dibatalkan.',
+    'Percakapan dan draf akun itu hanya tersimpan di peramban ini dan akan hilang. Akun di server beserta proyek, catatan, dan berkasnya tidak ikut dihapus. Tindakan ini tidak dapat dibatalkan.',
   'server.localFailed':
     'Data belum dapat dihapus. Tutup tab AI Hub yang lain, pastikan server berjalan, lalu coba lagi.',
   'server.localOnlyDeleted':
@@ -431,16 +431,16 @@ export const id = {
   'server.signOutBody': 'Tugas yang sedang berjalan tetap diselesaikan di server.',
   'server.exportTitle': 'Ekspor data Anda',
   'server.exportBody':
-    'Satu berkas JSON berisi data akun di server dan percakapan, proyek, serta catatan di peramban ini. Berkas itu tidak dienkripsi.',
+    'Satu berkas JSON berisi data akun di server, termasuk proyek, catatan, dan isi semua berkas yang disimpan, serta percakapan di peramban ini. Berkas itu tidak dienkripsi.',
   'server.exportAction': 'Unduh data saya',
   'server.exportDone': 'Data Anda telah diunduh.',
   'server.deleteTitle': 'Hapus akun',
   'server.deleteIntro':
-    'Akun dihapus dari server. Setelah server memastikannya, data akun ini dihapus dari peramban ini. Data di peramban lain tidak ikut terhapus.',
+    'Akun dihapus dari server beserta proyek, catatan, dan berkasnya. Setelah server memastikannya, data akun ini dihapus dari peramban ini. Data di peramban lain tidak ikut terhapus.',
   'server.deleteAction': 'Hapus akun saya',
   'server.deleteAsk': 'Hapus akun ini?',
   'server.deleteWhat':
-    'Nama, alamat email, kata sandi, sesi, jawaban di server, serta percakapan, proyek, dan catatan di peramban ini akan dihapus. Anda tidak dapat masuk lagi. Tindakan ini tidak dapat dibatalkan.',
+    'Nama, alamat email, kata sandi, sesi, jawaban, proyek, catatan, dan berkas di server, serta percakapan di peramban ini akan dihapus. Anda tidak dapat masuk lagi. Tindakan ini tidak dapat dibatalkan.',
   'server.deleteKept':
     'Server tetap menyimpan catatan kredit, versi, bahasa, dan waktu persetujuan, serta catatan bahwa akun dihapus. Semuanya hanya memakai nomor acak akun. Tanda bahwa undangan sudah dipakai dan penghitung percobaan masuk juga tetap ada.',
   'server.deleteRunning':
@@ -450,13 +450,13 @@ export const id = {
   'server.deleteNotNoted':
     'Belum ada yang dihapus. Peramban ini tidak dapat menyimpan data sekarang, jadi penghapusan yang terputus tidak dapat dilanjutkan nanti. Izinkan halaman ini menyimpan data atau kosongkan ruang penyimpanan, lalu coba lagi.',
   'server.aboutStorage':
-    'Percakapan, draf, proyek, catatan, dan preferensi akun ini disimpan di peramban ini tanpa enkripsi, juga setelah Anda keluar. Server lokal di komputer ini menyimpan akun, jawaban, dan kredit. Tidak ada yang dikirim ke internet.',
+    'Percakapan, draf, dan preferensi akun ini disimpan di peramban ini tanpa enkripsi, juga setelah Anda keluar. Server lokal di komputer ini menyimpan akun, proyek, catatan, berkas, jawaban, dan kredit. Tidak ada yang dikirim ke internet.',
   'server.dataTitle': 'Data tersimpan di komputer ini',
   'server.dataDelete': 'Di halaman Akun, Anda dapat mengekspor semua data dan menghapus akun.',
   'server.resetAction': 'Hapus data di peramban ini',
   'server.resetTitle': 'Hapus data di peramban ini?',
   'server.resetBody':
-    'Percakapan, draf, proyek, catatan, dan persetujuan catatan akun ini di peramban ini akan dihapus. Akun, jawaban di server, dan kredit tetap ada sampai akun dihapus. Bahasa kembali ke Bahasa Indonesia, tema kembali ke gelap, dan pengenalan ditampilkan lagi. Tindakan ini tidak dapat dibatalkan.',
+    'Percakapan dan draf akun ini di peramban ini akan dihapus. Akun, proyek, catatan, berkas, jawaban di server, dan kredit tetap ada. Bahasa kembali ke Bahasa Indonesia, tema kembali ke gelap, dan pengenalan ditampilkan lagi. Tindakan ini tidak dapat dibatalkan.',
   'server.resetDone': 'Data di peramban ini telah dihapus.',
   'server.resetElsewhere': 'Data di peramban ini telah dihapus di tab lain.',
   'server.resetElsewhereStopped':
@@ -464,9 +464,105 @@ export const id = {
   'server.stateReset': 'Data di peramban ini telah dihapus. Jalankan tugas lagi.',
   'server.historyDelete':
     'Semua pesan di dalamnya akan dihapus dari peramban ini. Tugas yang sedang berjalan di percakapan ini akan dihentikan. Salinan jawaban di server tetap ada sampai akun dihapus. Tindakan ini tidak dapat dibatalkan.',
-  'server.projectDelete':
-    'Catatan dan percakapan di dalamnya juga akan dihapus dari peramban ini. Tugas yang sedang berjalan di proyek ini akan dihentikan. Salinan jawaban di server tetap ada sampai akun dihapus. Tindakan ini tidak dapat dibatalkan.',
   'server.conversationsIntro': 'Semua percakapan akun ini di peramban ini.',
+
+  'memory.title': 'Catatan dan berkas proyek',
+  'memory.askTitle': 'Simpan catatan dan berkas proyek?',
+  'memory.what':
+    'Jika Anda setuju, server lokal di komputer ini menyimpan catatan yang Anda tulis dan berkas yang Anda unggah ke proyek. Tidak ada yang dikirim ke internet.',
+  'memory.use':
+    'Sebuah tugas hanya membacanya jika Anda memilihnya untuk tugas itu. Setiap jawaban menunjukkan apa yang dipakai.',
+  'memory.change':
+    'Anda dapat mencabut persetujuan ini kapan saja di proyek atau di Pengaturan. Semua catatan dan berkas yang diunggah lalu dihapus dari server.',
+  'memory.allow': 'Setuju dan simpan',
+  'memory.declined':
+    'Tidak ada yang disimpan. Isian Anda masih ada, dan Anda tetap dapat memakai proyek ini.',
+  'memory.statusOn': 'Anda menyetujui penyimpanan catatan dan berkas proyek pada {time}.',
+  'memory.statusOff':
+    'Belum ada persetujuan untuk menyimpan catatan dan berkas proyek. Persetujuan diminta saat Anda pertama kali menyimpan catatan atau mengunggah berkas.',
+  'memory.withdrawTitle': 'Cabut persetujuan untuk semua proyek?',
+  'memory.withdrawBody':
+    'Yang dihapus dari server, di semua proyek: {notes, plural, other {{notes, number} catatan}} dan {files, plural, other {{files, number} berkas yang diunggah}}. Tugas yang sedang memakainya akan dihentikan. Tindakan ini tidak dapat dibatalkan.',
+  'memory.withdrawConfirm': 'Cabut dan hapus semuanya',
+  'memory.withdrawn':
+    'Persetujuan dicabut. Semua catatan dan berkas yang diunggah telah dihapus dari server.',
+  'memory.answersStay':
+    'Jawaban yang mengulang sesuatu dari catatan atau berkas tetap ada di percakapan sampai Anda menghapus percakapan itu. Salinan jawaban di server tetap ada sampai akun dihapus.',
+  'memory.changed':
+    'Persetujuan untuk catatan dan berkas proyek telah berubah di tempat lain, jadi tindakan ini tidak dijalankan. Isian Anda masih ada. Periksa persetujuan di proyek, lalu coba lagi.',
+  'memory.choiceLost':
+    'Catatan, berkas, atau persetujuan proyek telah berubah. Pilih lagi apa yang boleh dipakai sebelum menjalankan tugas.',
+  'memory.space': 'Berkas Anda memakai {used} dari {limit}.',
+  'memory.itemGone':
+    'Data ini sudah tidak ada atau telah berubah di tempat lain. Halaman ini sekarang menampilkan keadaan terbaru.',
+  'memory.projectLimit':
+    'Jumlah proyek sudah mencapai batas. Hapus proyek yang tidak diperlukan, lalu coba lagi.',
+  'memory.noteLimit':
+    'Jumlah catatan sudah mencapai batas. Catatan Anda belum disimpan. Hapus catatan lain, lalu coba lagi.',
+  'memory.noteDelete':
+    'Catatan ini akan dihapus dari server. Tugas yang sedang memakainya akan dihentikan. Tindakan ini tidak dapat dibatalkan.',
+  'memory.projectDelete':
+    'Yang dihapus bersama proyek ini: {notes, plural, other {{notes, number} catatan}} dan {files, plural, other {{files, number} berkas}} dari server, serta {conversations, plural, other {{conversations, number} percakapan}} dari peramban ini.',
+  'memory.projectDeleteMore':
+    'Tugas yang sedang berjalan di proyek ini akan dihentikan. Percakapan di peramban lain tetap ada, tetapi tanpa proyek. Salinan jawaban di server tetap ada sampai akun dihapus. Tindakan ini tidak dapat dibatalkan.',
+  'memory.deletionWaiting':
+    'Penghapusan proyek “{name}” belum selesai karena server belum menjawab. Penghapusan dilanjutkan sendiri, juga setelah halaman ini dibuka lagi.',
+  'memory.deletionWaitingHere':
+    'Penghapusan sebuah proyek belum selesai. Penghapusan dilanjutkan sendiri, juga setelah halaman ini dibuka lagi.',
+  'memory.deletionRefused':
+    'Server tidak menghapus proyek “{name}”. Proyek dan percakapannya masih ada.',
+  'file.title': 'Berkas proyek',
+  'file.empty': 'Belum ada berkas.',
+  'file.rules':
+    'Berkas teks saja: .txt, .md, atau .csv dengan UTF-8. Paling besar {size} untuk setiap berkas dan paling banyak {count, number} berkas untuk setiap proyek.',
+  'file.choose': 'Pilih berkas',
+  'file.drop': 'Anda juga dapat menyeret berkas ke kotak ini.',
+  'file.sending': 'Mengunggah {name}…',
+  'file.result':
+    '{stored, plural, other {{stored, number} berkas}} disimpan, {failed, number} tidak disimpan.',
+  'file.waiting': 'Menunggu',
+  'file.uploading': 'Sedang diunggah',
+  'file.stored': 'Disimpan',
+  'file.unsentTitle': 'Unggahan',
+  'file.retry': 'Coba unggah lagi: {name}',
+  'file.retryShort': 'Coba lagi',
+  'file.dismiss': 'Hilangkan dari daftar unggahan: {name}',
+  'file.meta': '{kind} · {size} · {time}',
+  'file.download': 'Unduh berkas: {name}',
+  'file.delete': 'Hapus berkas: {name}',
+  'file.deleteTitle': 'Hapus berkas ini?',
+  'file.deleteBody':
+    'Berkas “{name}” akan dihapus dari server. Tugas yang sedang memakainya akan dihentikan. Tindakan ini tidak dapat dibatalkan.',
+  'file.deleteConfirm': 'Hapus berkas',
+  'file.deleted': 'Berkas telah dihapus.',
+  'file.wrongKind': 'Jenis berkas ini tidak dapat diunggah. Pilih berkas .txt, .md, atau .csv.',
+  'file.wrongName':
+    'Nama berkas ini tidak dapat dipakai. Ganti namanya tanpa tanda / \\ : * ? " < > | dan paling banyak 150 karakter.',
+  'file.tooLarge': 'Berkas ini terlalu besar. Paling besar {size}.',
+  'file.noContent': 'Berkas ini kosong.',
+  'file.notText':
+    'Isi berkas ini bukan teks UTF-8. Simpan ulang sebagai teks UTF-8, lalu coba lagi.',
+  'file.unreadable': 'Peramban tidak dapat membaca berkas ini. Pilih berkasnya lagi.',
+  'file.noRoom': 'Ruang penyimpanan tidak cukup. Hapus berkas lain, lalu coba lagi.',
+  'file.tooMany':
+    'Proyek ini sudah berisi {count, number} berkas, yaitu batasnya. Hapus berkas lain, lalu coba lagi.',
+  'file.noConsent':
+    'Berkas belum disimpan karena Anda belum menyetujui penyimpanan. Coba lagi untuk melihat pertanyaannya.',
+  'file.refused':
+    'Server tidak menerima berkas ini. Proyek ini mungkin sudah dihapus di tempat lain.',
+  'context.choose': 'Berkas proyek untuk tugas ini',
+  'context.limit':
+    'Paling banyak {count, number} berkas. Dari berkas yang panjang, hanya sebagian yang dipakai.',
+  'context.useProject': 'Cari di catatan dan berkas proyek',
+  'context.title': 'Dipakai dari proyek',
+  'context.none': 'Tidak ada catatan atau berkas proyek yang dipakai.',
+  'context.note': 'Catatan: {text}',
+  'context.file': 'Berkas: {name}',
+  'context.partial': 'hanya sebagian',
+  'context.noteGone': 'Catatan yang sudah dihapus',
+  'context.fileGone': 'Berkas yang sudah dihapus',
+  'context.attachedGone': 'Lampiran: berkas yang sudah dihapus',
+  'server.projectsIntro': 'Kelompokkan percakapan, catatan, dan berkas yang saling berkaitan.',
 
   'error.title': 'Terjadi masalah',
   'error.invalidInput': 'Permintaan tidak valid. Periksa isian Anda, lalu coba lagi.',

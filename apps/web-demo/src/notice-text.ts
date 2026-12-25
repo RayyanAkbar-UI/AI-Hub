@@ -5,6 +5,9 @@ export const isErrorNotice = (notice: Notice | null): boolean =>
   notice?.kind === 'error' ||
   notice?.kind === 'empty_prompt' ||
   notice?.kind === 'not_started' ||
+  notice?.kind === 'project_limit' ||
+  notice?.kind === 'note_limit' ||
+  notice?.kind === 'item_gone' ||
   (notice?.kind === 'ended' &&
     (typeof notice.ending === 'object' || notice.ending === 'not_stored'));
 
@@ -89,6 +92,14 @@ export const noticeText = (t: Translate, notice: Notice): string => {
       return t('note.deleted');
     case 'consent_withdrawn':
       return t('consent.withdrawn');
+    case 'file_deleted':
+      return t('file.deleted');
+    case 'project_limit':
+      return t('memory.projectLimit');
+    case 'note_limit':
+      return t('memory.noteLimit');
+    case 'item_gone':
+      return t('memory.itemGone');
     case 'error':
       if (notice.code === 'storage') return t('error.storage');
       if (notice.code === 'unexpected') return t('error.unexpected');

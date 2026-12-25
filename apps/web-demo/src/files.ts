@@ -1,4 +1,4 @@
-import type { Artifact, ArtifactDownload, Uuid } from '@ai-hub/contracts';
+import type { Artifact, ArtifactDownload, StoredFile, Uuid } from '@ai-hub/contracts';
 import { createContext, use } from 'react';
 
 /** Sample files and what can be done with them, for every place that shows one. */
@@ -6,6 +6,8 @@ export interface Files {
   readonly samples: readonly Artifact[];
   readonly download: (artifact: Artifact) => Promise<void>;
   readonly read: (id: Uuid) => Promise<ArtifactDownload>;
+  /** Files that the person has uploaded. Absent if the client cannot store any. */
+  readonly stored?: readonly StoredFile[] | undefined;
 }
 
 export const FilesContext = createContext<Files | null>(null);

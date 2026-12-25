@@ -1,7 +1,5 @@
 import type { LocalState } from '@ai-hub/contracts';
-import { formatTimestamp } from '@ai-hub/i18n';
-import { useState } from 'react';
-import { ConfirmDialog } from './Modal.tsx';
+import { MemoryConsent } from './MemoryConsent.tsx';
 import { usePreferences } from './preferences.tsx';
 import { navigate } from './route.ts';
 import { LanguageChoice, ThemeChoice } from './Segmented.tsx';
@@ -14,11 +12,7 @@ export const SettingsPage = ({
   readonly state: LocalState;
   readonly workspace: Workspace;
 }) => {
-  const { t, locale, setIntro } = usePreferences();
-  const [withdrawing, setWithdrawing] = useState(false);
-  const consent = state.consents.find(
-    ({ purpose, revokedAt }) => purpose === 'project_memory' && revokedAt === null,
-  );
+  const { t, setIntro } = usePreferences();
   return (
     <>
       <h1 tabIndex={-1}>{t('nav.settings')}</h1>
@@ -60,37 +54,8 @@ export const SettingsPage = ({
 
       <section className="panel" aria-labelledby="consent-title">
         <h2 id="consent-title">{t('consent.title')}</h2>
-        <p>
-          {consent
-            ? t('consent.memoryStatusOn', { time: formatTimestamp(locale, consent.grantedAt) })
-            : t('consent.memoryStatusOff')}
-        </p>
-        {consent && (
-          <div className="button-row">
-            <button
-              type="button"
-              className="button button-secondary"
-              onClick={() => setWithdrawing(true)}
-            >
-              {t('consent.withdraw')}
-            </button>
-          </div>
-        )}
+        <MemoryConsent state={state} workspace={workspace} />
       </section>
-
-      {withdrawing && consent && (
-        <ConfirmDialog
-          title={t('consent.withdrawTitle')}
-          body={t('consent.withdrawBody')}
-          cancel={t('reset.cancel')}
-          confirm={t('consent.withdrawConfirm')}
-          onCancel={() => setWithdrawing(false)}
-          onConfirm={() => {
-            setWithdrawing(false);
-            void workspace.withdrawConsent(locale);
-          }}
-        />
-      )}
     </>
   );
 };

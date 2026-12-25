@@ -3,8 +3,11 @@ import { MAX_NOTE_CHARS } from '@ai-hub/contracts';
 import { formatTimestamp } from '@ai-hub/i18n';
 import { ArrowLeft, Folder, SquarePen, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
-import { ConfirmDialog, Modal } from './Modal.tsx';
+import { memoryConsentOf } from './memory.ts';
+import { ConsentDialog, MemoryConsent } from './MemoryConsent.tsx';
+import { ConfirmDialog } from './Modal.tsx';
 import { usePreferences } from './preferences.tsx';
+import { ProjectFiles } from './ProjectFiles.tsx';
 import { ConversationList } from './Rail.tsx';
 import { navigate, newTaskHref, routeHref } from './route.ts';
 import type { Workspace } from './use-workspace.ts';
@@ -14,6 +17,8 @@ const MAX_TITLE_CHARS = 200;
 const NewProject = ({ onCreate }: { readonly onCreate: Workspace['createProject'] }) => {
   const { t } = usePreferences();
   const [title, setTitle] = useState('');
+  // The same one for every try with this name, so that a lost answer never makes two projects.
+  const [project, setProject] = useState(() => crypto.randomUUID());
   const id = useId();
   return (
     <form
@@ -21,10 +26,10 @@ const NewProject = ({ onCreate }: { readonly onCreate: Workspace['createProject'
       aria-labelledby={`${id}-title`}
       onSubmit={(event) => {
         event.preventDefault();
-        const project = crypto.randomUUID();
         void onCreate(project, title).then((stored) => {
           if (!stored) return;
           setTitle('');
+          setProject(crypto.randomUUID());
           navigate({ view: 'projects', project });
         });
       }}
@@ -37,7 +42,10 @@ const NewProject = ({ onCreate }: { readonly onCreate: Workspace['createProject'
           value={title}
           maxLength={MAX_TITLE_CHARS}
           autoComplete="off"
-          onChange={(event) => setTitle(event.target.value)}
+          onChange={(event) => {
+            setTitle(event.target.value);
+            setProject(crypto.randomUUID());
+          }}
         />
       </label>
       <div className="button-row">
@@ -53,23 +61,30 @@ const Notes = ({
   project,
   notes,
   hasConsent,
+  memoryRevision,
   workspace,
 }: {
   readonly project: Project;
   readonly notes: readonly Note[];
   readonly hasConsent: boolean;
+  readonly memoryRevision: number;
   readonly workspace: Workspace;
 }) => {
   const { t, locale } = usePreferences();
   const [text, setText] = useState('');
+  const [noteId, setNoteId] = useState(() => crypto.randomUUID());
   const [asking, setAsking] = useState(false);
   const [deleting, setDeleting] = useState<Uuid | null>(null);
   const id = useId();
 
   const save = (agreed: boolean): void => {
     setAsking(false);
-    void workspace.saveNote(project.id, text, agreed ? locale : undefined).then((stored) => {
-      if (stored) setText('');
+    const consentLocale = agreed ? locale : undefined;
+    const note = { id: noteId, projectId: project.id, text, consentLocale, memoryRevision };
+    void workspace.saveNote(note).then((stored) => {
+      if (!stored) return;
+      setText('');
+      setNoteId(crypto.randomUUID());
     });
   };
 
@@ -124,38 +139,28 @@ const Notes = ({
       </form>
 
       {asking && (
-        <Modal
-          title={t('consent.memoryTitle')}
-          onDismiss={() => {
+        <ConsentDialog
+          canStoreFiles={workspace.canStoreFiles}
+          onAllow={() => save(true)}
+          onDecline={() => {
             setAsking(false);
             workspace.declineNote();
           }}
-          actions={
-            <>
-              <button
-                type="button"
-                className="button button-secondary"
-                onClick={() => {
-                  setAsking(false);
-                  workspace.declineNote();
-                }}
-              >
-                {t('consent.memoryDecline')}
-              </button>
-              <button type="button" className="button" onClick={() => save(true)}>
-                {t('consent.memoryAllow')}
-              </button>
-            </>
-          }
-        >
-          <p>{t('consent.memoryBody')}</p>
-          <p>{t('consent.memoryChange')}</p>
-        </Modal>
+        />
       )}
       {deleting !== null && notes.some((note) => note.id === deleting) && (
         <ConfirmDialog
           title={t('note.deleteTitle')}
-          body={t('note.deleteBody')}
+          body={
+            workspace.canStoreFiles ? (
+              <>
+                <p>{t('note.deleteBody')}</p>
+                <p>{t('memory.answersStay')}</p>
+              </>
+            ) : (
+              t('note.deleteBody')
+            )
+          }
           cancel={t('reset.cancel')}
           confirm={t('note.deleteConfirm')}
           onCancel={() => setDeleting(null)}
@@ -209,6 +214,8 @@ export const ProjectsPage = ({
   }
 
   const conversations = state.conversations.filter((item) => item.projectId === project.id);
+  const notes = state.notes.filter((note) => note.projectId === project.id);
+  const { canStoreFiles } = workspace;
   return (
     <>
       <p>
@@ -248,23 +255,51 @@ export const ProjectsPage = ({
       <Notes
         key={project.id}
         project={project}
-        notes={state.notes.filter((note) => note.projectId === project.id)}
-        hasConsent={state.consents.some(
-          ({ purpose, revokedAt }) => purpose === 'project_memory' && revokedAt === null,
-        )}
+        notes={notes}
+        hasConsent={memoryConsentOf(state, canStoreFiles) !== undefined}
+        memoryRevision={state.memoryRevision}
         workspace={workspace}
       />
+      {canStoreFiles && (
+        <>
+          <ProjectFiles
+            key={`files-${project.id}`}
+            project={project}
+            state={state}
+            workspace={workspace}
+          />
+          <section className="panel" aria-labelledby={`${id}-consent`}>
+            <h2 id={`${id}-consent`}>{t('consent.title')}</h2>
+            <MemoryConsent state={state} workspace={workspace} />
+          </section>
+        </>
+      )}
       {deleting && (
         <ConfirmDialog
           title={t('project.deleteTitle')}
-          body={t('project.deleteBody')}
+          body={
+            canStoreFiles ? (
+              <>
+                <p>
+                  {t('memory.projectDelete', {
+                    notes: notes.length,
+                    files: state.files.filter((file) => file.projectId === project.id).length,
+                    conversations: conversations.length,
+                  })}
+                </p>
+                <p>{t('memory.projectDeleteMore')}</p>
+              </>
+            ) : (
+              t('project.deleteBody')
+            )
+          }
           cancel={t('reset.cancel')}
           confirm={t('project.deleteConfirm')}
           onCancel={() => setDeleting(false)}
           onConfirm={() => {
             setDeleting(false);
-            void workspace.deleteProject(project.id).then((stored) => {
-              if (stored) navigate({ view: 'projects', project: null }, { replace: true });
+            void workspace.deleteProject(project.id).then((isGone) => {
+              if (isGone) navigate({ view: 'projects', project: null }, { replace: true });
             });
           }}
         />

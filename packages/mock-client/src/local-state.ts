@@ -93,7 +93,7 @@ const textOf = ({ contentParts }: Message): string =>
   contentParts.map((part) => (part.type === 'text' ? part.text : '')).join('');
 
 /** Also removes citations that no other message uses. */
-const withoutConversations = <S extends LocalState>(
+export const withoutConversations = <S extends LocalState>(
   state: S,
   isDeleted: (conversation: LocalState['conversations'][number]) => boolean,
 ): S => {

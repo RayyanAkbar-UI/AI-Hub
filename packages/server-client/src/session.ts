@@ -61,10 +61,14 @@ export type SessionView =
     }
   | { readonly status: 'signed_in'; readonly account: Account; readonly client: ServerClient };
 
-/** What `exportData` returns. The credits are only in the part of the server. */
+/** What the server keeps. The page shows it together with the state of the browser. */
+type FromServer =
+  'simulatedCreditBalance' | 'projects' | 'notes' | 'files' | 'artifacts' | 'memoryRevision';
+
+/** What `exportData` returns. Everything is in the part of the place that keeps it. */
 export interface FullExport {
   readonly server: AccountExport;
-  readonly browser: Omit<LocalState, 'simulatedCreditBalance'>;
+  readonly browser: Omit<LocalState, FromServer>;
 }
 
 export interface ServerSession {
@@ -469,6 +473,7 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
     leaveIfDeleted();
     void check();
     void clientOf()?.refreshCredits();
+    void clientOf()?.refreshLibrary();
   });
 
   return {
@@ -519,8 +524,17 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
           http.send('GET', '/me/data', { schema: AccountExportSchema }),
         ),
       );
-      const { simulatedCreditBalance: _balance, ...browser } = await client.loadState();
-      return { server, browser };
+      const {
+        simulatedCreditBalance: _balance,
+        projects: _projects,
+        notes: _notes,
+        files: _files,
+        artifacts: _artifacts,
+        memoryRevision: _revision,
+        ...browser
+      } = await client.loadState();
+      const consents = browser.consents.filter(({ purpose }) => purpose !== 'project_memory');
+      return { server, browser: { ...browser, consents } };
     },
 
     deleteAccount: async () => {

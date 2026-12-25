@@ -46,12 +46,14 @@ export const delayBefore = (attempt: number): number =>
   Math.min(FIRST_DELAY_MS * 2 ** (attempt - 1), LONGEST_DELAY_MS);
 
 const REQUEST_LIMIT_MS = 15_000;
+/** For a request that carries a file. */
+export const FILE_LIMIT_MS = 60_000;
 /** The server sends a sign of life every 15 seconds. */
 const SILENCE_LIMIT_MS = 40_000;
 
 export interface Http {
   readonly send: <T>(
-    method: 'GET' | 'POST' | 'DELETE',
+    method: 'GET' | 'POST' | 'PUT' | 'DELETE',
     path: string,
     options?: {
       readonly body?: unknown;
@@ -59,6 +61,8 @@ export interface Http {
       readonly limitMs?: number;
     },
   ) => Promise<T>;
+  /** The bytes of a file, unless `signal` gives it up before the last one. */
+  readonly bytes: (path: string, signal: AbortSignal) => Promise<Uint8Array<ArrayBuffer>>;
   /** The events after `afterSeq`. Ends or throws when the connection does. */
   readonly events: (runId: Uuid, afterSeq: number, signal: AbortSignal) => AsyncGenerator<RunEvent>;
 }
@@ -119,6 +123,17 @@ export const createHttp = (options: {
         const parsed = schema.safeParse(await response.json());
         if (!parsed.success) throw new NoAnswerError('The server sent an unknown answer');
         return parsed.data;
+      }),
+
+    bytes: (path, signal) =>
+      reach(async () => {
+        const response = await options.fetch(`${base}${path}`, {
+          credentials: 'same-origin',
+          redirect: 'error',
+          signal: AbortSignal.any([signal, AbortSignal.timeout(FILE_LIMIT_MS)]),
+        });
+        if (!response.ok) throw await readRefusal(response);
+        return new Uint8Array(await response.arrayBuffer());
       }),
 
     events: async function* (runId, afterSeq, signal) {

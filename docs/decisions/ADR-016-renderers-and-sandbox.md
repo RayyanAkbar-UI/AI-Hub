@@ -1,7 +1,7 @@
 # ADR-016 — File renderers and isolated code
 
 Date: 2026-12-25
-Status: proposed. Rayyan decides with the merge of P3-01.
+Status: accepted by Rayyan on 2026-12-25, with the merge of P3-01 (PR 34)
 Owner: ART (P3-01), reviewed by QA
 
 ## Problem
