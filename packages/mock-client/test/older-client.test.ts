@@ -76,7 +76,15 @@ describe('data of contract 2.0.0 and 2.1.0', () => {
     expect(stored).not.toHaveProperty('notes');
 
     const state = await open(current, factory).client.loadState();
-    expect(state).toEqual({ ...(stored as object), notes: [], citations: [], consents: [] });
+    expect(state).toEqual({
+      ...(stored as object),
+      notes: [],
+      citations: [],
+      consents: [],
+      files: [],
+      artifacts: [],
+      memoryRevision: 0,
+    });
   });
 
   it('is refused by the older client once newer code has written, and stays identical', async () => {

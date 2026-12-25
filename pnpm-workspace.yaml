@@ -1,6 +1,7 @@
 packages:
   - packages/*
   - apps/*
+  - workers/*
 
 # Exact versions only, and nothing published in the last seven days.
 savePrefix: ''

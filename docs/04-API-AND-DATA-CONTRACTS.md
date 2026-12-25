@@ -31,7 +31,10 @@ All adapters implement declared supported subset; unsupported returns typed erro
 | POST /auth/sign-in; POST /auth/sign-out | rate limited; session cookie |
 | POST /auth/invite/redeem | single-use hashed invite, rate limited, expiry |
 | GET /me | account status, consent, mode, credits |
-| GET/POST /projects; GET/PATCH/DELETE /projects/:id | owner scope, validated resources |
+| GET /library | projects, notes, file list and memory consent of the person, without file content |
+| POST /projects; DELETE /projects/:id | owner scope, IDs chosen by the page |
+| PUT/DELETE /projects/:id/notes/:noteId | owner scope, needs the memory consent |
+| PUT /consents/project-memory | grant or withdraw; withdrawing deletes notes and uploads |
 | GET/POST /conversations; GET/DELETE /conversations/:id | pagination, owner checks |
 | POST /estimates | capability + budget evaluation; version/expiry |
 | POST /runs | validates estimate and idempotency key, atomically reserves before queued |
@@ -39,9 +42,9 @@ All adapters implement declared supported subset; unsupported returns typed erro
 | GET /runs/:id/events | SSE authenticated, event sequence and reconnect last ID, redacted in logs |
 | POST /runs/:id/cancel | idempotent, may not refund provider charge |
 | POST /runs/:id/decision | approve or deny one action of a run, owner only, before it expires |
-| POST /files | bounded multipart upload, validate content/type/hash/storage ownership |
-| GET /files/:id/download | authorized short-lived controlled download |
-| DELETE /files/:id | delete reference and underlying data per retention policy |
+| POST /projects/:id/files | bounded upload as JSON with Base64 (ADR-015); the server decides type, size and hash |
+| GET /files/:id/download; GET /artifacts/:id/download | owner only, always sent as a download |
+| DELETE /files/:id; DELETE /artifacts/:id | deletes the entry and its bytes together |
 | GET /credits | ledger balances, reservations, transaction history |
 | POST /feedback | voluntary rating/text, separate analytics consent |
 | GET/DELETE /me/data | data export / deletion workflow with verified user |

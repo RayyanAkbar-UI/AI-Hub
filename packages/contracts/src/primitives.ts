@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /** Raise this for every contract change. ADR-007 says which part to raise. */
-export const CONTRACT_VERSION = '2.4.0';
+export const CONTRACT_VERSION = '2.5.0';
 
 export const UuidSchema = z.uuid();
 export type Uuid = z.infer<typeof UuidSchema>;
@@ -13,6 +13,14 @@ export type Timestamp = z.infer<typeof TimestampSchema>;
 export const Sha256Schema = z.string().regex(/^[0-9a-f]{64}$/);
 
 export const CountSchema = z.int().nonnegative();
+
+/**
+ * Rises by one with every change of the memory consent. Whoever adds, allows
+ * or uses something names the revision that was on the screen when the person acted, and nobody on
+ * the way replaces it by a newer one. So a late request from before a withdrawal restores and uses
+ * nothing, also if the person has consented again since.
+ */
+export const MemoryRevisionSchema = CountSchema;
 
 export const RunModeSchema = z.enum(['mock', 'local', 'live']);
 export type RunMode = z.infer<typeof RunModeSchema>;

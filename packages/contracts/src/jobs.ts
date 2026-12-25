@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ArtifactSchema, CitationSchema } from './content.ts';
+import { ArtifactSchema, CitationSchema, UsedContextListSchema } from './content.ts';
 import { ErrorSchema } from './errors.ts';
 import { ChargeSchema } from './money.ts';
 import {
@@ -89,6 +89,15 @@ export const RunEventSchema = z.discriminatedUnion('kind', [
     ...envelope,
     kind: z.literal('run.started'),
     payload: z.strictObject({ modelId: ModelIdSchema, mode: RunModeSchema }),
+  }),
+  /**
+   * Sent once, before the first answer, by a task with `memoryScope: 'project'` or with uploaded
+   * files attached. An empty list means that nothing in the project fits.
+   */
+  z.strictObject({
+    ...envelope,
+    kind: z.literal('context.used'),
+    payload: z.strictObject({ items: UsedContextListSchema }),
   }),
   z.strictObject({
     ...envelope,

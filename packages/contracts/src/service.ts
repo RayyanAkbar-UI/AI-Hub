@@ -1,4 +1,5 @@
 import type { Artifact, ConsentPurpose, Project } from './content.ts';
+import type { StoredFile } from './files.ts';
 import type { Job, RunEvent } from './jobs.ts';
 import type { Locale } from './locale.ts';
 import type { ModelDescriptor } from './models.ts';
@@ -6,7 +7,12 @@ import type { RunMode, Uuid } from './primitives.ts';
 import type { Draft, LocalState } from './state.ts';
 import type { Estimate, TaskRequest, Usage } from './tasks.ts';
 
-/** `epoch` is always the epoch of the state that was on the screen when the person acted. */
+/**
+ * `epoch` and `memoryRevision` are always those of the state that was on the screen when the person
+ * acted. A client passes them on or refuses the call. It never fills in or raises a revision, also
+ * not when it repeats a call. The demo has no server and ignores the revision. A client with
+ * `files` refuses a call that needs one and has none with FORBIDDEN.
+ */
 export interface EstimateInput {
   readonly request: TaskRequest;
   readonly epoch: Uuid;
@@ -45,6 +51,7 @@ export interface SaveNoteInput {
   readonly id: Uuid;
   readonly projectId: Uuid;
   readonly text: string;
+  readonly memoryRevision?: number;
   readonly epoch: Uuid;
 }
 
@@ -59,6 +66,8 @@ export interface SetConsentInput {
   readonly consentVersion: string;
   /** Language on the screen when the person decided. */
   readonly displayedLocale: Locale;
+  /** Only for `project_memory`. */
+  readonly memoryRevision?: number;
   readonly epoch: Uuid;
 }
 
@@ -80,6 +89,31 @@ export interface ArtifactDownload {
   readonly bytes: Uint8Array<ArrayBuffer>;
 }
 
+export interface UploadFileInput {
+  readonly id: Uuid;
+  readonly projectId: Uuid;
+  readonly name: string;
+  readonly bytes: Uint8Array<ArrayBuffer>;
+  readonly memoryRevision: number;
+  readonly epoch: Uuid;
+}
+
+export interface FileDownload {
+  readonly file: StoredFile;
+  readonly bytes: Uint8Array<ArrayBuffer>;
+}
+
+/** Files of the person. All calls check that the file belongs to them. */
+export interface FileStore {
+  /** FORBIDDEN without an active `project_memory` consent. Repeating the call changes nothing. */
+  upload(input: UploadFileInput): Promise<StoredFile>;
+  delete(input: DeleteInput): Promise<void>;
+  download(fileId: Uuid): Promise<FileDownload>;
+  /** A file that a task created. */
+  downloadArtifact(artifactId: Uuid): Promise<ArtifactDownload>;
+  deleteArtifact(input: DeleteInput): Promise<void>;
+}
+
 /**
  * The only surface the interface may depend on. The mock client implements it in
  * process. Later local and live clients implement the same methods over HTTP.
@@ -90,6 +124,8 @@ export interface ArtifactDownload {
  */
 export interface AiHubClient {
   readonly mode: RunMode;
+  /** Absent if this client cannot store files. The interface then offers no upload. */
+  readonly files?: FileStore;
   listModels(): Promise<readonly ModelDescriptor[]>;
   estimate(input: EstimateInput): Promise<Estimate>;
   /**
@@ -113,7 +149,7 @@ export interface AiHubClient {
   loadState(): Promise<LocalState>;
   saveDraft(input: SaveDraftInput): Promise<void>;
   createProject(input: CreateProjectInput): Promise<Project>;
-  /** Also deletes the notes and conversations of the project. */
+  /** Also deletes the notes, files and conversations of the project. */
   deleteProject(input: DeleteInput): Promise<void>;
   /** Adds the note, or replaces its text. FORBIDDEN without an active `project_memory` consent. */
   saveNote(input: SaveNoteInput): Promise<void>;
@@ -123,7 +159,7 @@ export interface AiHubClient {
    * a charge, also in other tabs.
    */
   deleteConversation(input: DeleteInput): Promise<void>;
-  /** Withdrawing `project_memory` also deletes every note, in the same write. */
+  /** Withdrawing `project_memory` also deletes every note and uploaded file, in the same write. */
   setConsent(input: SetConsentInput): Promise<void>;
   /** The interface takes state only from here. The current state follows at once. */
   subscribeState(listener: StateListener): () => void;

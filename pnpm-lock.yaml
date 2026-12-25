@@ -185,6 +185,9 @@ importers:
 
   .:
     devDependencies:
+      '@ai-hub/artifacts':
+        specifier: workspace:*
+        version: link:workers/artifacts
       '@ai-hub/config':
         specifier: workspace:*
         version: link:packages/config
@@ -206,6 +209,9 @@ importers:
       '@ai-hub/providers':
         specifier: workspace:*
         version: link:packages/providers
+      '@ai-hub/sandbox':
+        specifier: workspace:*
+        version: link:workers/sandbox
       '@ai-hub/server-client':
         specifier: workspace:*
         version: link:packages/server-client
@@ -487,6 +493,14 @@ importers:
       '@fontsource-variable/space-grotesk':
         specifier: 5.3.1
         version: 5.3.1
+
+  workers/artifacts:
+    dependencies:
+      '@ai-hub/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+
+  workers/sandbox: {}
 
 packages:
 

@@ -82,6 +82,9 @@ export const createEmptyState = (newId: () => Uuid): LocalState => ({
   notes: [],
   citations: [],
   consents: [],
+  files: [],
+  artifacts: [],
+  memoryRevision: 0,
   draft: { text: '', taskType: 'ask', modelId: null, editId: newId() },
   simulatedCreditBalance: simulatedCredits(0),
 });

@@ -8,8 +8,11 @@ import {
   NoteSchema,
   ProjectSchema,
   StoredConsentSchema,
+  UsedContextListSchema,
 } from './content.ts';
+import { DocumentPlanSchema, RenderRequestSchema } from './documents.ts';
 import { ErrorSchema } from './errors.ts';
+import { StoredFileSchema } from './files.ts';
 import { JobSchema, RunEventSchema } from './jobs.ts';
 import { LanguagePreferenceSchema } from './locale.ts';
 import { ModelDescriptorSchema } from './models.ts';
@@ -22,13 +25,19 @@ import {
   CreatedInviteSchema,
   CreateEstimateRequestSchema,
   CreateInviteRequestSchema,
+  CreateProjectRequestSchema,
   CreateRunRequestSchema,
   CreditStatementSchema,
   DecideActionRequestSchema,
+  DeleteItemRequestSchema,
+  LibrarySchema,
   ModelListSchema,
   PauseRequestSchema,
   RedeemInviteRequestSchema,
+  SaveNoteRequestSchema,
+  SetMemoryConsentRequestSchema,
   SignInRequestSchema,
+  UploadFileRequestSchema,
 } from './server.ts';
 import { LocalStateSchema } from './state.ts';
 import { EstimateSchema, TaskRequestSchema, UsageSchema } from './tasks.ts';
@@ -66,6 +75,16 @@ const schemas = {
   CreatedInvite: CreatedInviteSchema,
   PauseRequest: PauseRequestSchema,
   BetaSpend: BetaSpendSchema,
+  UsedContextList: UsedContextListSchema,
+  StoredFile: StoredFileSchema,
+  DocumentPlan: DocumentPlanSchema,
+  RenderRequest: RenderRequestSchema,
+  Library: LibrarySchema,
+  CreateProjectRequest: CreateProjectRequestSchema,
+  SaveNoteRequest: SaveNoteRequestSchema,
+  UploadFileRequest: UploadFileRequestSchema,
+  DeleteItemRequest: DeleteItemRequestSchema,
+  SetMemoryConsentRequest: SetMemoryConsentRequestSchema,
 };
 
 /**
@@ -93,6 +112,22 @@ const crossFieldRules = {
   Job: ['finishedAt is set exactly when status is completed, failed or cancelled'],
   CreateEstimateRequest: ['request follows the rules of TaskRequest, and its mode is mock'],
   CreateRunRequest: ['request follows the rules of TaskRequest, and its mode is mock'],
+  DocumentPlan: [
+    'text has no control characters, except line breaks and tabs where several lines are allowed',
+    'every row has one cell for each column, and every series one value for each label',
+    'formulas and charts use only cells that exist in their sheet',
+    'a pie chart has one series, and sheet names differ',
+    'all text together and all cells together stay within DOCUMENT_LIMITS',
+  ],
+  RenderRequest: ['plan follows the rules of DocumentPlan'],
+  StoredFile: ['displayName has no control characters and no dot or space at its end'],
+  UploadFileRequest: [
+    'name follows the rule of StoredFile.displayName',
+    'the decoded content has at most MAX_UPLOAD_BYTES (1048576) bytes',
+  ],
+  UsedContextList: ['usedChars together are at most 12000', 'every sourceId is listed once'],
+  Message: ['usedContext follows the rules of UsedContextList'],
+  RunEvent: ['items of context.used follow the rules of UsedContextList'],
   CreditStatement: ['balance.available is granted minus reserved minus settled'],
 } satisfies Partial<Record<keyof typeof schemas, readonly string[]>>;
 
