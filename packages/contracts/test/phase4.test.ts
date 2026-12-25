@@ -449,6 +449,93 @@ describe('a run of a workflow', () => {
     expect(fits({ ...inChat, steps: [doing, early, step(3)] })).toBe(false);
   });
 
+  describe('with steps that do not need each other', () => {
+    // They run as 2 (a stop), 1, 4, 3, which is not how they are stored.
+    const ask = (n: number, dependsOn: string[] = []) =>
+      task(n, { dependsOn, prompt: [{ type: 'text', text: 'Halo' }] });
+    const free = workflow([ask(4, [uuid(1)]), approval(2, []), ask(1), ask(3)]);
+    const order = orderSteps(free.steps)?.map(({ id }) => id) ?? [];
+    const asked = (n: number, isFirst: boolean): TaskRequest => ({
+      ...request,
+      clientRequestId: uuid(n + 10),
+      prompt: 'Halo',
+      ...(isFirst ? {} : { conversationId: chat }),
+    });
+    /** The statuses in the order in which the steps run. */
+    const at4 = (status: WorkflowRun['status'], ...statuses: StepRun['status'][]): WorkflowRun => {
+      let hasAsked = false;
+      const states = new Map(
+        order.map((id, index) => {
+          const state = statuses[index] ?? 'pending';
+          const n = Number(id.slice(-3));
+          const plain = step(n, {
+            status: state,
+            errorCode: state === 'failed' ? 'PROVIDER_FAILED' : null,
+          });
+          const isTask = free.steps.some((item) => item.id === id && item.kind === 'task');
+          if (!isTask || !['running', 'completed'].includes(state)) return [id, plain];
+          const sent = asked(n, !hasAsked);
+          hasAsked = true;
+          return [id, state === 'completed' ? done(n, sent) : { ...plain, request: sent }];
+        }),
+      );
+      const isOpen = status === 'running' || status === 'waiting_approval';
+      return make({
+        workflow: free,
+        input: '',
+        maxCharge: credits(20),
+        status,
+        conversationId: [...states.values()].some(({ runId }) => runId !== null) ? chat : null,
+        finishedAt: isOpen ? null : at,
+        steps: free.steps.map(({ id }) => states.get(id) ?? step(0)),
+      });
+    };
+    const isRun = (...input: Parameters<typeof at4>) => accepts(WorkflowRunSchema, at4(...input));
+
+    it('runs them one after the other in their fixed order', () => {
+      expect(order).toEqual([uuid(2), uuid(1), uuid(4), uuid(3)]);
+      expect(isRun('running')).toBe(true);
+      expect(isRun('waiting_approval', 'waiting_approval')).toBe(true);
+      expect(isRun('running', 'completed', 'running')).toBe(true);
+      expect(isRun('running', 'completed', 'completed')).toBe(true);
+      expect(isRun('running', 'completed', 'completed', 'running')).toBe(true);
+      expect(isRun('completed', 'completed', 'completed', 'completed', 'completed')).toBe(true);
+
+      expect(isRun('running', 'completed', 'pending', 'running')).toBe(false);
+      expect(isRun('running', 'completed', 'pending', 'completed')).toBe(false);
+      expect(isRun('running', 'completed', 'running', 'completed')).toBe(false);
+      expect(isRun('running', 'completed', 'running', 'running')).toBe(false);
+    });
+
+    it('begins nothing behind a stop where nobody has decided', () => {
+      expect(isRun('running', 'pending', 'running')).toBe(false);
+      expect(isRun('running', 'pending', 'completed')).toBe(false);
+      expect(isRun('waiting_approval', 'waiting_approval', 'running')).toBe(false);
+      expect(isRun('waiting_approval', 'waiting_approval', 'completed')).toBe(false);
+    });
+
+    it('skips everything after a failure or an end', () => {
+      expect(isRun('failed', 'completed', 'failed', 'skipped', 'skipped')).toBe(true);
+      expect(isRun('cancelled', 'completed', 'cancelled', 'skipped', 'skipped')).toBe(true);
+      expect(isRun('cancelled', 'skipped', 'skipped', 'skipped', 'skipped')).toBe(true);
+
+      for (const status of ['failed', 'cancelled'] as const) {
+        expect(isRun(status, 'completed', status, 'completed', 'skipped')).toBe(false);
+        expect(isRun(status, 'completed', status, 'skipped', 'completed')).toBe(false);
+        expect(isRun(status, 'completed', 'skipped', status, 'skipped')).toBe(false);
+        expect(isRun(status, 'completed', status, 'skipped', 'pending')).toBe(false);
+      }
+    });
+
+    it('goes past a stop only through the decision', () => {
+      const stopped = { ...at4('waiting_approval', 'waiting_approval'), revision: 2 };
+      expect(isNextWorkflowRun(at4('running'), stopped)).toBe(true);
+      const decided = { ...at4('running', 'completed', 'running'), revision: 3 };
+      expect(isNextWorkflowRun(stopped, decided)).toBe(true);
+      expect(isNextWorkflowRun(at4('running'), { ...decided, revision: 2 })).toBe(false);
+    });
+  });
+
   it('stays within what was accepted, for each step and together', () => {
     const steps = [...both, step(3)];
     expect(fits({ ...inChat, steps, maxCharge: credits(9) })).toBe(false);

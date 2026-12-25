@@ -334,33 +334,36 @@ const faultOfStepRun = (state: StepRun, step: WorkflowStep, run: RunParts): stri
   return undefined;
 };
 
-/** Which steps fit to the status of the whole run. */
-const fitsStatus = (status: WorkflowRunStatus, steps: readonly StepRun[]): boolean => {
-  const count = (...wanted: StepStatus[]): number =>
-    steps.filter((step) => wanted.includes(step.status)).length;
-  switch (status) {
-    case 'running':
-      return (
-        count('completed') < steps.length &&
-        count('running') <= 1 &&
-        count('running', 'pending', 'completed') === steps.length
-      );
-    case 'waiting_approval':
-      return (
-        count('waiting_approval') === 1 &&
-        count('waiting_approval', 'pending', 'completed') === steps.length
-      );
-    case 'completed':
-      return count('completed') === steps.length;
-    case 'failed':
-      return count('failed') === 1 && count('failed', 'completed', 'skipped') === steps.length;
-    case 'cancelled':
-      return (
-        count('cancelled') <= 1 &&
-        count('completed') < steps.length &&
-        count('cancelled', 'completed', 'skipped') === steps.length
-      );
+/**
+ * Where a run stands: the first step that is not completed, and what every step after it must be.
+ * A completed run has no such step.
+ */
+const POSITIONS: Readonly<
+  Record<
+    Exclude<WorkflowRunStatus, 'completed'>,
+    { readonly current: readonly StepStatus[]; readonly later: StepStatus }
+  >
+> = {
+  // Pending for the moment between two steps.
+  running: { current: ['running', 'pending'], later: 'pending' },
+  waiting_approval: { current: ['waiting_approval'], later: 'pending' },
+  failed: { current: ['failed'], later: 'skipped' },
+  // Skipped if the person ended the run between two steps or at a stop.
+  cancelled: { current: ['cancelled', 'skipped'], later: 'skipped' },
+};
+
+/** Steps run one after the other in the order of `orderSteps`, also if they do not need each other. */
+const fitsOrder = (status: WorkflowRunStatus, inOrder: readonly StepStatus[]): boolean => {
+  const position = inOrder.findIndex((step) => step !== 'completed');
+  const current = inOrder[position];
+  if (status === 'completed' || current === undefined) {
+    return status === 'completed' && current === undefined;
   }
+  const allowed = POSITIONS[status];
+  return (
+    allowed.current.includes(current) &&
+    inOrder.slice(position + 1).every((step) => step === allowed.later)
+  );
 };
 
 interface RunParts {
@@ -397,12 +400,11 @@ const faultOfRun = (run: RunParts): string | undefined => {
     const state = stateOf.get(step.id);
     const fault = state && faultOfStepRun(state, step, run);
     if (fault) return fault;
-    const hasBegun = state && state.status !== 'pending' && state.status !== 'skipped';
-    if (hasBegun && step.dependsOn.some((id) => stateOf.get(id)?.status !== 'completed')) {
-      return 'A step begins only after the steps it waits for';
-    }
   }
-  if (!fitsStatus(status, steps)) return 'The status does not fit the steps';
+  // Every step comes after those it waits for, so this covers `dependsOn` as well.
+  const inOrder = (orderSteps(workflow.steps) ?? []).flatMap(({ id }) => stateOf.get(id) ?? []);
+  const statuses = inOrder.map((state) => state.status);
+  if (!fitsOrder(status, statuses)) return 'The steps do not run in their order';
 
   const spent = steps.reduce(
     (sum, { charge, request }) =>
@@ -417,9 +419,7 @@ const faultOfRun = (run: RunParts): string | undefined => {
   if (new Set(ids).size !== ids.length) return 'Every request, task and answer has its own ID';
 
   // The first task begins the conversation, and every later one names it.
-  const requests = (orderSteps(workflow.steps) ?? []).flatMap(
-    ({ id }) => stateOf.get(id)?.request ?? [],
-  );
+  const requests = inOrder.flatMap(({ request }) => request ?? []);
   const isOneConversation = requests.every((request, index) =>
     index === 0 ? !request.conversationId : request.conversationId === conversationId,
   );
@@ -475,7 +475,8 @@ const STEP_TRANSITIONS: Readonly<Record<StepStatus, readonly StepStatus[]>> = {
 /**
  * Whether `next` may be stored after `stored`, or as a new run if there is none. Both have to be
  * valid runs. What the person has accepted, and every request and result that is stored, stays as
- * it is. This is a check of the data. Whether an amount may be spent is decided by the service.
+ * it is. Valid runs keep the order of the steps, and no step skips a status, so a person decides at
+ * every stop before anything after it begins. This is a check of the data. Whether an amount may be spent is decided by the service.
  */
 export const isNextWorkflowRun = (stored: WorkflowRun | null, next: WorkflowRun): boolean => {
   if (!stored) {
