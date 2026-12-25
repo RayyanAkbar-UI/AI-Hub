@@ -89,8 +89,11 @@ fn close_when_saved(window: &WebviewWindow) {
     if page == Some(Page::Unsaved) {
         let _ = window.eval("dispatchEvent(new Event('ai-hub:close-refused'))");
         window.state::<IsClosing>().0.store(false, Ordering::SeqCst);
-    } else {
-        let _ = window.destroy();
+    } else if window.destroy().is_err() {
+        // This thread reaches the window through a hidden window of the program. A tool such as
+        // taskkill can close that one instead of the visible one. Nothing but ending the program
+        // is left then. The page could not be asked, but it had the 3 seconds to store the text.
+        window.app_handle().exit(0);
     }
 }
 
