@@ -65,7 +65,15 @@ import {
   type AnswerPlace,
 } from './local-state.ts';
 import type { StateStore } from './state-store.ts';
-import { endOf, eventsOf, idsOf, isOtherTask, missingEvents, type TaskIds } from './stored-task.ts';
+import {
+  endOf,
+  eventsOf,
+  idsOf,
+  isOtherTask,
+  missingEvents,
+  type TaskIds,
+  withoutCompletion,
+} from './stored-task.ts';
 import type { TabSignal } from './tab-signal.ts';
 
 export const INITIAL_SIMULATED_CREDITS = simulatedCredits(1_000);
@@ -344,14 +352,21 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
         isOtherTask(id, ids.question) || (runId !== undefined && isOtherTask(runId, ids.run)),
     );
 
-  /** What the run has written so far, stored below its question. */
-  const withRunAnswers = (state: LocalState, run: Run): LocalState =>
-    isTaken(state, run.start) ? state : withAnswers(state, placeOf(run), run.record, timestamp());
+  /** What the run has written, stored below its question. */
+  const withRunAnswers = (
+    state: LocalState,
+    run: Run,
+    record: Pick<TaskRecord, 'answers' | 'citations'>,
+  ): LocalState =>
+    isTaken(state, run.start) ? state : withAnswers(state, placeOf(run), record, timestamp());
 
-  /** Also ends the step of a workflow that has asked for this run. */
+  /** For every end but the completion. Also ends the step of a workflow that has asked for it. */
   const withRunEnd = (state: LocalState, run: Run, error: AiHubError | null): LocalState =>
     withEndedStep(
-      withRunAnswers(state, run),
+      withRunAnswers(state, run, {
+        ...run.record,
+        answers: () => withoutCompletion(run.record.answers(), run.plan),
+      }),
       {
         clientRequestId: run.request.clientRequestId,
         runId: run.start.runId,
@@ -408,12 +423,21 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
     return hasAnswer(state, placeOf(run)) || (step !== undefined && step.status !== 'running');
   };
 
+  /**
+   * The same for a stop. If another tab has ended the step without knowing its cost, it has left the
+   * task to the tab that works on it, which still stores what there is of the text.
+   */
+  const hasFinalEnd = (state: LocalState, run: Run): boolean =>
+    hasStoredEnd(state, run) &&
+    (hasAnswer(state, placeOf(run)) || stepOf(state, run.request.clientRequestId)?.charge !== null);
+
   /** Ends the run as it is stored, with the cost that was booked then. Writes nothing. */
   const adopt = (run: Run, state: LocalState, ownError?: AiHubError): void => {
     if (isFinished(run)) return;
     const { plan, start, locale, request } = run;
     const answers = state.messages.filter(({ runId }) => runId === start.runId);
-    // A task that was stopped before its first word is only known to its workflow.
+    // A task that was stopped before its first word is only known to its workflow. Otherwise the
+    // answers count: a step can also fail because its completed and paid task has no result.
     const step = answers.length === 0 ? stepOf(state, request.clientRequestId) : undefined;
     const failure =
       ownError ??
@@ -463,7 +487,7 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
           isTried = true;
           run.booked = null;
           return {
-            ...withRunAnswers(state, run),
+            ...withRunAnswers(state, run, run.record),
             simulatedCreditBalance: subtractSimulatedCredits(state.simulatedCreditBalance, credits),
           };
         });
@@ -497,7 +521,7 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
       let winner: LocalState | undefined;
       try {
         await commit(run.start.epoch, (state) => {
-          if (!hasAnswer(state, placeOf(run))) return withRunEnd(state, run, null);
+          if (!hasFinalEnd(state, run)) return withRunEnd(state, run, null);
           winner = state;
           return state;
         });

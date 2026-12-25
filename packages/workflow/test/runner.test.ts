@@ -668,9 +668,12 @@ describe('a task that ends without any text', () => {
 describe('several tabs', () => {
   const single = workflowOf(taskStep(ids.first, 'One'));
   /** Two tabs that work on the task of the first step, while nobody carries on the run. */
-  const twoAttempts = async () => {
+  const twoAttempts = async (
+    workflow = single,
+    options: Parameters<typeof createBrowser>[1] = {},
+  ) => {
     const store = createMemoryStateStore();
-    const browser = createBrowser(store);
+    const browser = createBrowser(store, options);
     // It is gone right after its step has asked for the task.
     const author = browser.openTab({
       change: (client) => ({
@@ -681,7 +684,7 @@ describe('several tabs', () => {
         },
       }),
     });
-    const at = await begin(author, single);
+    const at = await begin(author, workflow);
     void author.runner.carryOn(at);
     await author.dead;
     const { steps } = runIn((await store.read()) as LocalState, at.runId);
@@ -716,6 +719,19 @@ describe('several tabs', () => {
         },
         stop: async () => {
           await client.cancel(job.id);
+          return endOf();
+        },
+        /** Stops in the moment between the last answer and the completion. */
+        stopAfter: async (answers: number) => {
+          let ended = 0;
+          gate.resolve(undefined);
+          for await (const { kind } of client.subscribe(job.id)) {
+            if (kind === 'answer.completed') ended += 1;
+            if (ended === answers) {
+              await client.cancel(job.id);
+              break;
+            }
+          }
           return endOf();
         },
       };
@@ -802,6 +818,81 @@ describe('several tabs', () => {
     await Promise.all(tabs.map((tab) => finish(tab, at)));
     const state = await first.client.loadState();
     expect(summaryOf(state, at.runId)).toEqual(EVERY_KIND_DONE);
+  });
+
+  it('pay nothing for a comparison that is stopped right after its last answer', async () => {
+    const step = taskStep(ids.first, 'One', {
+      taskType: 'compare',
+      additionalModelIds: ['mock-model-b'],
+    });
+    const { store, browser, at, attempt } = await twoAttempts(workflowOf(step));
+    const [first, second] = [await attempt(), await attempt()];
+    expect(await first.stopAfter(2)).toEqual(['run.cancelled', 'cancelled']);
+    const stored = await store.read();
+    expect(await second.complete()).toEqual(['run.cancelled', 'cancelled']);
+    expect(await store.read()).toEqual(stored);
+    const reopened = browser.openTab();
+    await finish(reopened, at);
+    const state = await reopened.client.loadState();
+    expect(runIn(state, at.runId)).toMatchObject({
+      status: 'cancelled',
+      steps: [{ status: 'cancelled', charge: credits(0) }],
+    });
+    expect(spentIn(state)).toBe(0);
+  });
+
+  it('change nothing with a late stop after a stop before the first word', async () => {
+    const { store, at, attempt } = await twoAttempts();
+    const [first, second] = [await attempt(false), await attempt()];
+    expect(await first.stop()).toEqual(['run.cancelled', 'cancelled']);
+    const stored = await store.read();
+    expect(await second.stop()).toEqual(['run.cancelled', 'cancelled']);
+    expect(await store.read()).toEqual(stored);
+    expect(spentIn(stored as LocalState)).toBe(0);
+    expect(costOf(runIn(stored as LocalState, at.runId))).toBe(0);
+  });
+
+  it('keep the text of a task whose step was ended without knowing its cost', async () => {
+    const { store, browser, at, attempt } = await twoAttempts();
+    const working = await attempt();
+    const { client } = browser.openTab();
+    const run = runIn(await client.loadState(), at.runId);
+    // As a tab does that cannot ask the one that works on the task.
+    const now = new Date().toISOString();
+    await client.workflows?.saveRun({
+      run: {
+        ...run,
+        status: 'cancelled',
+        steps: run.steps.map((step) => ({ ...step, status: 'cancelled' })),
+        revision: run.revision + 1,
+        updatedAt: now,
+        finishedAt: now,
+      },
+      epoch: at.epoch,
+    });
+    expect(await working.stop()).toEqual(['run.cancelled', 'cancelled']);
+    const { messages, workflowRuns } = (await store.read()) as LocalState;
+    expect(messages.map(({ ending }) => ending)).toEqual([undefined, 'stopped']);
+    expect(workflowRuns).toMatchObject([{ status: 'cancelled', steps: [{ charge: null }] }]);
+  });
+
+  it('tell that a paid council has no result, also if its step has failed by then', async () => {
+    const council = workflowOf(taskStep(ids.first, 'One', { taskType: 'council' }));
+    const { store, browser, at, attempt } = await twoAttempts(council, {
+      scenario: (_request, stage) => (stage === 'synthesis' ? 'provider_error' : 'normal'),
+    });
+    const [first, second] = [await attempt(), await attempt()];
+    expect(await first.complete()).toEqual(['run.completed', 'completed']);
+    await finish(browser.openTab(), at);
+    const stored = await store.read();
+    expect(runIn(stored as LocalState, at.runId)).toMatchObject({
+      status: 'failed',
+      steps: [{ status: 'failed', charge: credits(10) }],
+    });
+    // The answers say what became of the task, and the step only what the workflow made of it.
+    expect(await second.complete()).toEqual(['run.completed', 'completed']);
+    expect(await store.read()).toEqual(stored);
+    expect(spentIn(stored as LocalState)).toBe(10);
   });
 
   it('take only one of two decisions', async () => {

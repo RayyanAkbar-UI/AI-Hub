@@ -466,6 +466,52 @@ describe('one task in two tabs that would end differently', () => {
     expect(await store.read()).toEqual(stored);
   });
 
+  it.each([
+    ['a comparison', compare, 2],
+    ['a comparison with a failed answer', compare, 2, 'mock-model-b'],
+    ['a council', { taskType: 'council' }, 3],
+    ['an answer with a review', { reviewModelId: 'mock-model-b' }, 2],
+  ] as const)(
+    'cost nothing if one is stopped right after its last answer: %s',
+    async (_name, changes, count, broken?: string) => {
+      const store = createMemoryStateStore();
+      const request = task('Once', changes as Partial<TaskRequest>);
+      const scenario = ({ modelId }: TaskRequest) =>
+        modelId === broken ? 'provider_error' : 'normal';
+      const gate = Promise.withResolvers<undefined>();
+      const late = open(store, { scenario, pause: () => gate.promise });
+      await start(late, request);
+      const first = open(store, { scenario });
+      const { id } = await start(first, request);
+      let ended = 0;
+      for await (const { kind } of first.subscribe(id)) {
+        if (kind === 'answer.completed' || kind === 'answer.failed') ended += 1;
+        if (ended === count) {
+          await first.cancel(id);
+          break;
+        }
+      }
+      const stored = await store.read();
+      const { messages } = await first.loadState();
+      const endings = messages.slice(1).map(({ ending }) => ending);
+      expect(endings).toHaveLength(count);
+      expect(endings.filter((ending) => ending === 'stopped')).toHaveLength(1);
+
+      gate.resolve(undefined);
+      const reopened = open(store);
+      await find(reopened, request);
+      for (const client of [first, late, reopened]) {
+        const kinds = (await Array.fromAsync(client.subscribe(id))).map(({ kind }) => kind);
+        expect(kinds.at(-1)).toBe('run.cancelled');
+        expect(kinds).not.toContain('usage.reported');
+        expect((await client.getJob(id)).status).toBe('cancelled');
+        expect(await client.costOf(id)).toEqual({ kind: 'simulated', simulatedCredits: 0 });
+        expect(spentIn(await client.loadState())).toBe(0);
+      }
+      expect(await store.read()).toEqual(stored);
+    },
+  );
+
   it('shows the rest of the answer that another tab has completed', async () => {
     const store = createMemoryStateStore();
     const request = task('Once');

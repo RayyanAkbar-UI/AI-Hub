@@ -77,12 +77,30 @@ export const isQuestionOf = (question: Uuid, clientRequestId: Uuid): boolean =>
 
 export type StoredEnd = 'completed' | 'failed' | 'stopped';
 
+type Ending = Pick<Message, 'ending'>;
+
 /** How a task has ended whose answers are stored. */
-export const endOf = (answers: readonly Message[], plan: TaskPlan): StoredEnd => {
+export const endOf = (answers: readonly Ending[], plan: TaskPlan): StoredEnd => {
   if (answers.some(({ ending }) => ending === 'stopped')) return 'stopped';
   if (answers.every(({ ending }) => ending === 'failed')) return 'failed';
   // A complete task has begun every answer. This one was stopped between two of them.
   return answers.length < plan.answers.length ? 'stopped' : 'completed';
+};
+
+/**
+ * The answers of a task that ends without its completion, and so without a charge. It can end in the
+ * moment after its last answer. Then this answer is stored as stopped, because otherwise the stored
+ * answers would tell of a task that is complete and paid.
+ */
+export const withoutCompletion = <A extends Ending>(
+  answers: readonly A[],
+  plan: TaskPlan,
+): readonly A[] => {
+  if (endOf(answers, plan) !== 'completed') return answers;
+  const last = answers.findLastIndex(({ ending }) => ending === undefined);
+  return answers.map((answer, index) =>
+    index === last ? { ...answer, ending: 'stopped' } : answer,
+  );
 };
 
 /**
