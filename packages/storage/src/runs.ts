@@ -158,6 +158,8 @@ export interface NewRun {
   readonly taskType: TaskType;
   /** Checked again, because the consent or the files may have changed since the estimate. */
   readonly context?: ContextNeed | undefined;
+  /** Why the task may not begin any more. Thrown unless this request has created a run before. */
+  readonly refusal?: Error | undefined;
 }
 
 /**
@@ -193,6 +195,7 @@ export const reserveRun = (
         isNew: false,
       };
     }
+    if (run.refusal) throw run.refusal;
     if (run.context) await requireContext(client, ownerId, run.context);
 
     const { rows: estimates } = await client.query<{

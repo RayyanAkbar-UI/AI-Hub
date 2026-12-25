@@ -2,10 +2,12 @@ export { simulatedCharge } from './charge.ts';
 export {
   capabilitiesOf,
   estimateTask,
+  modelIdsOf,
   planTask,
   SILENCE_LIMIT_SECONDS,
   type PlannedAnswer,
   type PriceOf,
+  type TaskKind,
   type TaskPlan,
   type ToolFlow,
 } from './plan.ts';
@@ -16,6 +18,7 @@ export {
   type EventBody,
   type RunTaskOptions,
 } from './run-task.ts';
-export { createTaskRecord, type RecordedAnswer, type TaskRecord } from './record.ts';
+export { createTaskRecord, mainAnswer, type RecordedAnswer, type TaskRecord } from './record.ts';
 export { selectModels } from './select-models.ts';
+export { requireSuggested, suggestFor } from './suggest.ts';
 export { totalSeconds } from './time-limit.ts';

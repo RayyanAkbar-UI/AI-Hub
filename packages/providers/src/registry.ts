@@ -9,7 +9,7 @@ import {
   type UnavailableReason,
   type Uuid,
 } from '@ai-hub/contracts';
-import { KNOWN_PRICES, type AnswerPrice } from './prices.ts';
+import { KNOWN_PRICES, type AnswerPrice, type PriceList } from './prices.ts';
 import { createFail, type Fail, type ModelProvider } from './provider.ts';
 
 /** What a task needs from every model it names. */
@@ -91,7 +91,7 @@ export interface ModelRegistryOptions {
   readonly sources: readonly ModelSource[];
   /** Mock alone unless told otherwise. Live is not a choice, whatever a caller passes. */
   readonly modes?: readonly Exclude<RunMode, 'live'>[];
-  readonly prices?: readonly AnswerPrice[];
+  readonly prices?: readonly PriceList[];
   readonly newId?: () => Uuid;
 }
 
@@ -107,10 +107,22 @@ export const createModelRegistry = (options: ModelRegistryOptions): ModelRegistr
   const modes = new Set<RunMode>(options.modes ?? ['mock']);
   modes.delete('live');
 
-  const priceOf = ({ mode, priceVersion }: ModelDescriptor): AnswerPrice | undefined =>
-    prices.find(
-      (price) => price.priceVersion === priceVersion && chargeMatchesMode(mode, price.charge),
-    );
+  const priceOf = ({ id, mode, priceVersion }: ModelDescriptor): AnswerPrice | undefined => {
+    const list = prices.find((item) => item.priceVersion === priceVersion);
+    const charge = list?.chargeOf(id);
+    return list && charge && chargeMatchesMode(mode, charge)
+      ? { priceVersion: list.priceVersion, charge }
+      : undefined;
+  };
+
+  /** What the list of models says an answer costs is always what is charged for it. */
+  const withPrice = (listed: ModelDescriptor): ModelDescriptor => {
+    const { answerCharge: _claimed, ...model } = listed;
+    const price = priceOf(model);
+    if (price) return { ...model, answerCharge: price.charge };
+    // An unknown price is not a price of zero.
+    return model.enabled ? switchOff(model, 'missing_price') : model;
+  };
 
   const readSource = async (source: ModelSource) => {
     const { name, mode, provider } = source;
@@ -129,11 +141,7 @@ export const createModelRegistry = (options: ModelRegistryOptions): ModelRegistr
       return {
         source,
         status: status(isOn ? null : 'mode_disabled'),
-        models: models.map((model) => {
-          if (!isOn) return switchOff(model, 'mode_disabled');
-          // An unknown price is not a price of zero.
-          return model.enabled && !priceOf(model) ? switchOff(model, 'missing_price') : model;
-        }),
+        models: models.map((model) => withPrice(isOn ? model : switchOff(model, 'mode_disabled'))),
       };
     } catch (error) {
       if (!isOn) return { source, status: status('mode_disabled'), models: [] };

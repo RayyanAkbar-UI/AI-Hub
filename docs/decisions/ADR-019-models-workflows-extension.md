@@ -1,7 +1,7 @@
 # ADR-019 — Several models, instructions, temporary chat, workflows and the browser extension
 
 Date: 2026-12-25
-Status: proposed. Rayyan decides with the merge of P4-00.
+Status: accepted by Rayyan on 2026-12-25, with the merge of P4-00 (PR 40)
 Owner: Coordinator (P4-00), reviewed by QA
 
 ## Problem

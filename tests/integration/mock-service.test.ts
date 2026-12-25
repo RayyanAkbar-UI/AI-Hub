@@ -177,7 +177,7 @@ describe('output limit of a model (QA-09)', () => {
     const client = createClient();
     const { epoch } = await client.loadState();
     const models = await client.listModels();
-    expect(models).toHaveLength(2);
+    expect(models).toHaveLength(4);
     for (const { id: modelId, maxOutputTokens: limit } of models) {
       for (const [maxOutputTokens, expected] of [
         [limit, 'no error'],

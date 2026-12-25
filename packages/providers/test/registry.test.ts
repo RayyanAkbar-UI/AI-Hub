@@ -78,6 +78,8 @@ describe('the model registry', () => {
     expect(models.map(({ id, enabled }) => [id, enabled])).toEqual([
       ['mock-model-a', true],
       ['mock-model-b', true],
+      ['mock-model-c', true],
+      ['mock-model-d', true],
     ]);
     expect(sources).toEqual([
       { name: 'AI Hub Mock', mode: 'mock', unavailableReason: null },
@@ -92,7 +94,7 @@ describe('the model registry', () => {
     const registry = createModelRegistry({
       sources: [live],
       modes: ['live'] as readonly RunMode[] as readonly 'mock'[],
-      prices: [{ priceVersion: 'x', charge: LOCAL_ANSWER_PRICE.charge }],
+      prices: [{ priceVersion: 'x', chargeOf: () => LOCAL_ANSWER_PRICE.charge }],
     });
     expect((await registry.read()).sources[0]?.unavailableReason).toBe('mode_disabled');
     expect(await failureOf(registry.select(needs({ mode: 'live' })))).toEqual({
@@ -104,7 +106,7 @@ describe('the model registry', () => {
   it('shows the known models of a mode that is switched off', async () => {
     const registry = createModelRegistry({ sources: [mockSource], modes: ['local'] });
     const { models } = await registry.read();
-    expect(models).toHaveLength(2);
+    expect(models).toHaveLength(4);
     for (const model of models) {
       expect(model).toMatchObject({ enabled: false, unavailableReason: 'mode_disabled' });
     }
@@ -125,6 +127,33 @@ describe('the model registry', () => {
     });
   });
 
+  it('shows the price that it charges, whatever a source says', async () => {
+    const claimed = { kind: 'simulated', simulatedCredits: simulatedCredits(1) } as const;
+    const models = (await mock.listModels()).map((model) => ({ ...model, answerCharge: claimed }));
+    const source: ModelSource = {
+      ...mockSource,
+      provider: { ...mock, listModels: async () => models },
+    };
+    const registry = createModelRegistry({ sources: [source] });
+    const { models: shown } = await registry.read();
+    expect(shown.map(({ answerCharge }) => answerCharge)).toMatchObject(
+      [5, 5, 2, 12].map((credits) => ({ simulatedCredits: credits })),
+    );
+    for (const { id, answerCharge } of shown) {
+      const selection = await registry.select(needs({ mode: 'mock', modelIds: [id] }));
+      expect(selection.priceOf(id).charge).toEqual(answerCharge);
+    }
+  });
+
+  it('switches off a simulated model that the price list does not name', async () => {
+    const [model] = await mock.listModels();
+    const listModels = async () => (model ? [{ ...model, id: 'mock-model-x' }] : []);
+    const source: ModelSource = { ...mockSource, provider: { ...mock, listModels } };
+    const { models } = await createModelRegistry({ sources: [source] }).read();
+    expect(models).toMatchObject([{ enabled: false, unavailableReason: 'missing_price' }]);
+    expect(models[0]).not.toHaveProperty('answerCharge');
+  });
+
   it.each([
     ['CAPABILITY_UNAVAILABLE', 'not_installed'],
     ['PROVIDER_TIMEOUT', 'not_verified'],
@@ -135,7 +164,7 @@ describe('the model registry', () => {
     });
     const registry = createModelRegistry({ sources: [mockSource, broken], ...both });
     const { models, sources } = await registry.read();
-    expect(models).toHaveLength(2);
+    expect(models).toHaveLength(4);
     expect(sources[1]?.unavailableReason).toBe(reason);
     expect(await failureOf(registry.select(needs()))).toEqual({ code: 'CAPABILITY_UNAVAILABLE' });
   });

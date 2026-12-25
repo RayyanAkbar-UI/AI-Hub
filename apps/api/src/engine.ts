@@ -12,10 +12,13 @@ import { resolveResponseLanguage } from '@ai-hub/i18n';
 import {
   createTaskRecord,
   estimateTask,
+  mainAnswer,
   planTask,
+  requireSuggested,
   runTask,
   selectModels,
   simulatedCharge,
+  suggestFor,
   totalSeconds,
   type TaskPlan,
 } from '@ai-hub/orchestrator';
@@ -128,6 +131,12 @@ export const createEngine = (options: EngineOptions = {}): RunExecutor => {
     sources: [{ name: 'AI Hub Mock', mode: 'mock', provider, hasFixedList: true }],
   });
 
+  /** Most tasks name a model that the person chose, and then there is nothing to ask for. */
+  const checkSuggestion = async (request: TaskRequest): Promise<void> => {
+    if (request.routePreference === undefined) return;
+    requireSuggested((await registry.read()).models, request);
+  };
+
   const prepare = async (
     request: TaskRequest,
   ): Promise<{ readonly plan: TaskPlan; readonly selection: ModelSelection }> => {
@@ -143,7 +152,11 @@ export const createEngine = (options: EngineOptions = {}): RunExecutor => {
       return { models: [...models], sources: [...sources] };
     },
 
+    suggestModel: async (input) => suggestFor((await registry.read()).models, input),
+    requireSuggested: checkSuggestion,
+
     quote: async (request) => {
+      await checkSuggestion(request);
       const { plan, selection } = await prepare(request);
       // The server gives the estimate its own ID, epoch and time.
       const context = { estimateId: '', epoch: '', expiresAt: '' };
@@ -251,13 +264,8 @@ export const createEngine = (options: EngineOptions = {}): RunExecutor => {
       // A file that is stored belongs to the person, so a stop comes too late for the task.
       if (signal.aborted && !file.isStored) return { status: 'cancelled', usage: usage() };
       record.finish('completed');
-      const answers = record.answers();
-      // A comparison has no main answer, and neither has a council without a synthesis.
-      const main =
-        answers.length === 1 && plan.answers.length === 1
-          ? answers[0]
-          : answers.find(({ stage, ending }) => stage === 'synthesis' && !ending);
-      return { status: 'completed', messageId: main?.id ?? null, usage: usage() };
+      const messageId = mainAnswer(plan, record.answers())?.id ?? null;
+      return { status: 'completed', messageId, usage: usage() };
     },
   };
 };

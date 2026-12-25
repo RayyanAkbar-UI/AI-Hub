@@ -108,6 +108,78 @@ describe.skipIf(!canRunPostgres)('the client of the local server', () => {
     expect(await client.creditsOf(id)).toEqual({ used: 15, released: 0, held: 0 });
   });
 
+  it('stores a review next to the answer it checks, with the credits of both', async () => {
+    const { client } = await enter();
+    const { id } = await begin(client, task('Halo', { reviewModelId: 'mock-model-c' }));
+    const events = await collect(client, id);
+    const { messages } = await client.loadState();
+    expect(messages.slice(1).map(({ modelId, stage, ending }) => [modelId, stage, ending])).toEqual(
+      [
+        ['mock-model-a', undefined, undefined],
+        ['mock-model-c', 'review', undefined],
+      ],
+    );
+    expect(events.at(-1)).toMatchObject({ payload: { messageId: messages[1]?.id } });
+    expect(await client.creditsOf(id)).toEqual({ used: 7, released: 0, held: 0 });
+  });
+
+  it.each([
+    ['after its first word', 'hang@review'],
+    ['before its first word', 'silent@review'],
+  ])('stores a review that is stopped %s, and says what the answer cost', async (_name, prompt) => {
+    const { client } = await enter();
+    const { id } = await begin(client, task(prompt, { reviewModelId: 'mock-model-c' }));
+    const events: RunEvent[] = [];
+    const isReviewing = () =>
+      events.some((event) => event.kind === 'answer.started' && event.payload.stage === 'review');
+    for await (const event of client.subscribe(id)) {
+      const isWriting = isReviewing() && event.kind === 'text.delta';
+      events.push(event);
+      if (isWriting || (prompt === 'silent@review' && isReviewing())) break;
+    }
+    const [answerId, reviewId] = events.flatMap((event) =>
+      event.kind === 'answer.started' ? [event.payload.messageId] : [],
+    );
+    await client.cancel(id);
+    const { messages } = await client.loadState();
+    expect(messages).toHaveLength(3);
+    const [, answer, review] = messages;
+    const written = events.filter(
+      (event) => event.kind === 'text.delta' && event.payload.messageId === answerId,
+    );
+    expect(answer).toMatchObject({
+      id: answerId,
+      modelId: 'mock-model-a',
+      contentParts: [{ type: 'text', text: textIn(written) }],
+    });
+    expect(answer).not.toHaveProperty('ending');
+    expect(review).toMatchObject({
+      id: reviewId,
+      modelId: 'mock-model-c',
+      stage: 'review',
+      ending: 'stopped',
+    });
+    expect(review?.contentParts).toHaveLength(prompt === 'silent@review' ? 0 : 1);
+    expect(await client.creditsOf(id)).toEqual({ used: 5, released: 2, held: 0 });
+  });
+
+  it('asks the server for a suggestion, and passes on that it has changed', async () => {
+    const { profile, client } = await enter();
+    const wanted = {
+      preference: 'economy',
+      mode: 'mock',
+      taskType: 'ask',
+      maxOutputTokens: 100,
+    } as const;
+    profile.fail(/^POST \/models\/suggestion$/, 'unanswered');
+    expect(await client.suggestModel?.(wanted)).toMatchObject({ modelId: 'mock-model-c' });
+    const { epoch } = await client.loadState();
+    const request = task('Halo', { routePreference: 'economy' });
+    await expect(client.estimate({ request, epoch })).rejects.toMatchObject({
+      data: { code: 'INVALID_INPUT', details: { reason: 'suggestion_changed' } },
+    });
+  });
+
   describe('starts a task once', () => {
     it.each([
       ['lost', 1],

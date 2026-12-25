@@ -499,6 +499,7 @@ describe.skipIf(!canRunPostgres)('local server', () => {
       ['GET', '/me/data', 'own'],
       ['DELETE', '/me/data', 'own'],
       ['GET', '/models', 'own'],
+      ['POST', '/models/suggestion', 'own'],
       ['GET', '/credits', 'own'],
       ['POST', '/estimates', 'own'],
       ['POST', '/runs', 'own'],

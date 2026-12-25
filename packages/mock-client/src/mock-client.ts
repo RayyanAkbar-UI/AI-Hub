@@ -6,6 +6,7 @@ import {
   LocalStateSchema,
   simulatedCredits,
   subtractSimulatedCredits,
+  SuggestModelRequestSchema,
   TaskRequestSchema,
   type AiHubClient,
   type Estimate,
@@ -13,6 +14,7 @@ import {
   type JobStatus,
   type Locale,
   type LocalState,
+  type ModelDescriptor,
   type RunEvent,
   type SimulatedCredits,
   type StartRunInput,
@@ -32,11 +34,14 @@ import {
   capabilitiesOf,
   createTaskRecord,
   estimateTask,
+  mainAnswer,
+  modelIdsOf,
   planTask,
+  requireSuggested,
   runTask,
   simulatedCharge,
+  suggestFor,
   type EventBody,
-  type RecordedAnswer,
   type TaskPlan,
   type TaskRecord,
 } from '@ai-hub/orchestrator';
@@ -73,10 +78,9 @@ export interface MockClientOptions {
   /** Makes a simulated model fail, for tests. */
   readonly scenario?: MockProviderOptions['scenario'];
   readonly seed?: number;
+  /** The list of models, for tests in which it changes. */
+  readonly models?: () => readonly ModelDescriptor[];
 }
-
-const isSynthesis = ({ stage, ending }: RecordedAnswer): boolean =>
-  stage === 'synthesis' && !ending;
 
 /** What the person accepted: the estimate, which is the plan, and their own ceiling. */
 const maxCredits = ({ plan, request: { maxCharge } }: Run): number =>
@@ -157,6 +161,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
   const newId = options.newId ?? (() => crypto.randomUUID());
   const wait = options.wait ?? defaultWait;
   const pause = options.pause ?? ((signal: AbortSignal) => wait(120, signal));
+  const listModels = options.models ?? (() => mockModels);
   const provider = createMockProvider({
     now,
     newId,
@@ -247,12 +252,16 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
   const parseRequest = (input: TaskRequest): TaskRequest => {
     const parsed = TaskRequestSchema.safeParse(input);
     if (!parsed.success) throw fail('INVALID_INPUT', 'The task request is not valid');
-    const request = parsed.data;
-    if (request.mode !== 'mock') throw fail('MODE_DISABLED', 'Only mock mode exists here');
+    if (parsed.data.mode !== 'mock') throw fail('MODE_DISABLED', 'Only mock mode exists here');
+    return parsed.data;
+  };
+
+  /** Runs for the estimate and again for the start, because the models may have changed. */
+  const requireRunnable = (request: TaskRequest): void => {
+    const models = listModels();
+    requireSuggested(models, request);
     const needs = { ...request, capabilities: capabilitiesOf(request) };
-    for (const id of [request.modelId, ...(request.additionalModelIds ?? [])]) {
-      requireModel(mockModels, id, needs, fail);
-    }
+    for (const id of modelIdsOf(request)) requireModel(models, id, needs, fail);
     if (request.taskType === 'compare' && !request.additionalModelIds) {
       throw fail('INVALID_INPUT', 'A comparison needs at least two models');
     }
@@ -263,7 +272,6 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
     if (request.attachmentIds.some((id) => !sampleArtifacts.some((file) => file.id === id))) {
       throw fail('INVALID_INPUT', 'Only sample files can be attached');
     }
-    return request;
   };
 
   const requireRun = (runId: Uuid): Run => {
@@ -381,9 +389,8 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
             .map(({ id: artifactId }) => ({ type: 'artifact' as const, artifactId })),
         ],
       });
-      // A comparison has no main answer, and neither has a council without a synthesis.
-      const main = run.plan.answers.length === 1 ? answers[0] : answers.find(isSynthesis);
-      emit(run, { kind: 'run.completed', payload: { messageId: main?.id ?? null } });
+      const messageId = mainAnswer(run.plan, answers)?.id ?? null;
+      emit(run, { kind: 'run.completed', payload: { messageId } });
     });
 
   /** Keeps the partial answer without a charge. If the completion was stored first, does nothing. */
@@ -568,10 +575,18 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
   return {
     mode: 'mock',
 
-    listModels: async () => mockModels,
+    listModels: async () => listModels(),
+
+    suggestModel: async (input) => {
+      const parsed = SuggestModelRequestSchema.safeParse(input);
+      if (!parsed.success) throw fail('INVALID_INPUT', 'The question for a model is not valid');
+      if (parsed.data.mode !== 'mock') throw fail('MODE_DISABLED', 'Only mock mode exists here');
+      return suggestFor(listModels(), parsed.data);
+    },
 
     estimate: async ({ request: input, epoch }) => {
       const request = parseRequest(input);
+      requireRunnable(request);
       await enqueue(async () => {
         const state = await requireEpoch(epoch);
         requireContext(request, state, fail);
@@ -591,7 +606,11 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
       const request = parseRequest(input.request);
       const payload = idempotencyPayload(request);
       const key = `${input.epoch} ${request.clientRequestId}`;
-      const start: Start = starts.get(key) ?? {
+      const known = starts.get(key);
+      // A task that has begun is the same one, whatever the list of models says by now.
+      const hasBegun = known && (known.pending !== undefined || runs.has(known.runId));
+      if (!hasBegun) requireRunnable(request);
+      const start: Start = known ?? {
         epoch: input.epoch,
         payload,
         runId: newId(),

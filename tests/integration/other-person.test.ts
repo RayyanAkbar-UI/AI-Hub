@@ -89,6 +89,7 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
     const { project, note, file, artifact } = kept;
     const text = { text: 'x', memoryRevision: 1 };
     const upload = { id: randomUUID(), name: 'x.txt', contentBase64: 'eA==', memoryRevision: 1 };
+    const suggestion = { preference: 'economy', mode: 'mock', taskType: 'ask', maxOutputTokens: 1 };
     const consent = { granted: false, consentVersion: 'test-1', displayedLocale: 'id' };
     // Each one with the epoch of the first person, and where it names an item also with the own one.
     const changes = [epoch, own].flatMap((tried) => [
@@ -110,6 +111,7 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
       ['GET', '/me'],
       ['GET', '/me/data'],
       ['GET', '/models'],
+      ['POST', '/models/suggestion', { ...suggestion }],
       ['GET', '/credits'],
       ['POST', '/estimates', { request, epoch }],
       ['POST', '/runs', { request, estimateId, epoch }],
@@ -161,7 +163,14 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
         // An address that the second person already knows is not an answer.
         expect(text, `${method} ${path}`).not.toContain(secret);
       }
-      const isOwnData = ['/me', '/me/data', '/models', '/credits', '/library'].includes(path);
+      const isOwnData = [
+        '/me',
+        '/me/data',
+        '/models',
+        '/models/suggestion',
+        '/credits',
+        '/library',
+      ].includes(path);
       expect(response.ok, `${method} ${path}: ${response.status}`).toBe(isOwnData);
     }
     expect(await rowsOfFirst()).toBe(before);
