@@ -299,6 +299,13 @@ export const createOllamaProvider = (options: OllamaProviderOptions = {}): Model
     }
   };
 
+  /** Until it can hand over the answer of another model marked as data, it takes none. */
+  const requireNoEarlier = (call: ModelCall | undefined): void => {
+    if (call?.stage || call?.earlier?.length) {
+      throw fail('CAPABILITY_UNAVAILABLE', 'The Ollama adapter cannot work on another answer');
+    }
+  };
+
   const messagesFor = ({ prompt, language }: TaskRequest, call: ModelCall | undefined) => {
     const locale =
       call?.locale ??
@@ -352,6 +359,7 @@ export const createOllamaProvider = (options: OllamaProviderOptions = {}): Model
     yield event('run.started', { modelId: request.modelId, mode: 'local' });
     try {
       requireSupported(request);
+      requireNoEarlier(call);
       const model = await requireLocal(request.modelId, signal);
       const messages = messagesFor(request, call);
       requireSpace(messages, request, model);

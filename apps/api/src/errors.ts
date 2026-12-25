@@ -39,12 +39,14 @@ export const errorData = (
 export class Refusal extends Error {
   readonly code: ErrorCode;
   readonly status: FailureStatus;
+  readonly reason: FailureReason | undefined;
 
-  constructor(code: ErrorCode, status: FailureStatus = ANSWERS[code][0]) {
+  constructor(code: ErrorCode, status: FailureStatus = ANSWERS[code][0], reason?: FailureReason) {
     super(code);
     this.name = 'Refusal';
     this.code = code;
     this.status = status;
+    this.reason = reason;
   }
 }
 
@@ -73,6 +75,9 @@ const STORAGE: Readonly<Record<StorageRefusal, readonly [ErrorCode, FailureStatu
 export const toRefusal = (error: unknown): Refusal => {
   if (error instanceof Refusal) return error;
   if (error instanceof StorageError) return new Refusal(...STORAGE[error.refusal]);
-  if (error instanceof AiHubError) return new Refusal(error.data.code);
+  if (error instanceof AiHubError) {
+    const isChanged = error.data.details.reason === 'suggestion_changed';
+    return new Refusal(error.data.code, undefined, isChanged ? 'suggestion_changed' : undefined);
+  }
   return new Refusal('SERVER_FAILED');
 };

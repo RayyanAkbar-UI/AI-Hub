@@ -51,7 +51,7 @@ type Scenario = keyof typeof SCENARIOS;
 
 interface Subject {
   readonly mode: 'mock' | 'local';
-  readonly models: readonly [string, string];
+  readonly models: readonly [string, string, ...string[]];
   /** What one completed answer costs. */
   readonly cost: number;
   readonly open: (scenario: Scenario) => Promise<ProviderAdapter>;
@@ -81,7 +81,7 @@ const OLLAMA_BEHAVIOR: Readonly<Record<Scenario, FakeBehavior>> = {
 const adapters: Readonly<Record<string, Subject>> = {
   'the mock': {
     mode: 'mock',
-    models: ['mock-model-a', 'mock-model-b'],
+    models: ['mock-model-a', 'mock-model-b', 'mock-model-c', 'mock-model-d'],
     cost: 5,
     open: async (scenario) =>
       createMockProvider({
@@ -273,10 +273,10 @@ describe.each(Object.entries(adapters))('%s, as a provider adapter', (_name, sub
   });
 
   it('answers a comparison with both models, each under its own name', async () => {
-    const [, second] = subject.models;
+    const [first, second] = subject.models;
     const request = requestFor(subject, { taskType: 'compare', additionalModelIds: [second] });
     const run = await play(subject, await subject.open('normal'), request);
-    expect(run.answers.map(({ modelId }) => modelId)).toEqual(subject.models);
+    expect(run.answers.map(({ modelId }) => modelId)).toEqual([first, second]);
     expect(run.events.filter(({ kind }) => kind === 'answer.completed')).toHaveLength(2);
     expect(run.charged).toBe(2 * subject.cost);
   });

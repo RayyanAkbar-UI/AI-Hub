@@ -98,6 +98,14 @@ export const createTestExecutor = (): TestExecutor => {
       models: [],
       sources: [{ name: 'Stand-in', mode: 'mock', unavailableReason: 'not_installed' }],
     }),
+    suggestModel: async ({ preference }) => ({
+      preference,
+      modelId: null,
+      reason: 'none_capable',
+      answerCharge: null,
+      capableModels: 0,
+    }),
+    requireSuggested: async () => undefined,
     quote: async ({ prompt }) => ({
       worstCase: simulatedCredits(WORST_CASE),
       priceVersion: 'test-1',

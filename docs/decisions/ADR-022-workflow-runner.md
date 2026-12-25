@@ -66,7 +66,6 @@ A person has at most 30 workflows and 50 runs. A new run removes the oldest fini
 
 - If the person stops a run in a tab that does not carry it on, the cost of the running step stays open, because that tab cannot ask for it.
 - If the task was complete just before a stop, and the page closes before that is stored, the workflow goes on after the reload.
-- A step with a review needs P4-01.
 
 ## Rollback
 

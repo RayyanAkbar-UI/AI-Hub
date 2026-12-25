@@ -61,7 +61,7 @@ test('shows no text of the other language in any view', async ({ page }) => {
   await page.goto('/');
   // The same words are correct in both languages, or they are names, also of sample files.
   const shared =
-    /^(?:[\w-]+\.(?:md|docx|xlsx|pptx|pdf|png|webm)|Studio|Model|Mock Model [AB]|AI Hub|Bahasa Indonesia|English|[\W\d]*)$/;
+    /^(?:[\w-]+\.(?:md|docx|xlsx|pptx|pdf|png|webm)|Studio|Model|Mock Model [A-D]|AI Hub|Bahasa Indonesia|English|[\W\d]*)$/;
   const read = async (): Promise<string[]> => {
     const found: string[] = [];
     for (const view of VIEWS) {

@@ -4,6 +4,7 @@ import {
   UuidSchema,
   type AiHubClient,
   type LocalState,
+  type ModelDescriptor,
   type TaskRequest,
 } from '@ai-hub/contracts';
 import { describe, expect, it } from 'vitest';
@@ -16,9 +17,10 @@ import {
 } from '../src/index.ts';
 import { idFromRequest } from '../src/stored-task.ts';
 
-const open = (store: StateStore) =>
+const open = (store: StateStore, models?: () => readonly ModelDescriptor[]) =>
   createMockClient({
     store,
+    ...(models && { models }),
     pause: async () => undefined,
     wait: (_milliseconds, signal) =>
       new Promise((resolve) => signal.addEventListener('abort', () => resolve(), { once: true })),
@@ -113,6 +115,7 @@ describe('ordinary questions with such IDs', () => {
     ['one answer', {}, 1],
     ['a comparison', { taskType: 'compare', additionalModelIds: ['mock-model-b'] }, 2],
     ['a council', { taskType: 'council' }, 3],
+    ['an answer with a review', { reviewModelId: 'mock-model-b' }, 2],
   ] as const)('are found again after a reload: %s', async (_name, changes, answers) => {
     const store = createMemoryStateStore();
     const request = task('Once', changes as Partial<TaskRequest>);
@@ -121,7 +124,8 @@ describe('ordinary questions with such IDs', () => {
     const events = await Array.fromAsync(before.subscribe(job.id));
     const stored = await store.read();
 
-    const client = open(store);
+    // The models have been switched off since.
+    const client = open(store, () => []);
     const { epoch } = await client.loadState();
     const none = crypto.randomUUID();
     const found = await client.startRun({ request, estimateId: none, epoch, draftEditId: none });
@@ -141,7 +145,7 @@ describe('ordinary questions with such IDs', () => {
     // Without a stored task, the unknown estimate is refused.
     const other = task('Other');
     await expect(
-      client.startRun({ request: other, estimateId: none, epoch, draftEditId: none }),
+      open(store).startRun({ request: other, estimateId: none, epoch, draftEditId: none }),
     ).rejects.toMatchObject({ data: { code: 'INVALID_INPUT' } });
   });
 

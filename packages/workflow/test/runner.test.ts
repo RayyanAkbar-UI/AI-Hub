@@ -351,6 +351,34 @@ describe('a run', () => {
     expect(spentIn(state)).toBe(5);
   });
 
+  it('goes on with an answer whose review has failed, and pays only for the answer', async () => {
+    const reviewed = taskStep(ids.first, 'One', { reviewModelId: 'mock-model-b' });
+    const workflow = workflowOf(reviewed, ...two.steps.slice(1));
+    for (const isBroken of [false, true]) {
+      const tab = createBrowser(createMemoryStateStore()).openTab({
+        scenario: (_request, stage) =>
+          isBroken && stage === 'review' ? 'provider_error' : 'normal',
+      });
+      const { epoch } = await tab.client.loadState();
+      const dry = await tab.runner.dryRun({ workflow, input: '', epoch });
+      expect(dry.steps[0]).toMatchObject({
+        modelIds: ['mock-model-a', 'mock-model-b'],
+        charge: credits(10),
+      });
+      const at = await begin(tab, workflow, { input: '' });
+      await finish(tab, at);
+      const state = await tab.client.loadState();
+      const run = runIn(state, at.runId);
+      expect(run.status).toBe('completed');
+      expect(run.steps[0]?.charge).toEqual(credits(isBroken ? 5 : 10));
+      expect(costOf(run)).toBe(spentIn(state));
+      // Later steps get the answer itself and never the review.
+      const result = state.messages.find(({ id }) => id === run.steps[0]?.messageId);
+      expect(result).toMatchObject({ modelId: 'mock-model-a' });
+      expect(result?.stage).toBeUndefined();
+    }
+  });
+
   it('takes the cost of a stop after the first answer from what was booked', async () => {
     const reached = Promise.withResolvers<undefined>();
     const tab = createBrowser(createMemoryStateStore()).openTab({

@@ -9,6 +9,7 @@ import {
   JobSchema,
   LibrarySchema,
   ModelListSchema,
+  ModelSuggestionSchema,
   TaskRequestSchema,
   type Account,
   type AiHubClient,
@@ -1036,6 +1037,15 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
 
     listModels: async () =>
       (await repeat(() => http.send('GET', '/models', { schema: ModelListSchema }))).models,
+
+    suggestModel: (input) =>
+      told(
+        repeat(
+          () =>
+            http.send('POST', '/models/suggestion', { body: input, schema: ModelSuggestionSchema }),
+          START_ATTEMPTS,
+        ),
+      ),
 
     estimate: async ({ request: input, epoch }) => {
       const request = parseRequest(input);

@@ -1,6 +1,6 @@
 import {
   AiHubError,
-  type CouncilStage,
+  type AnswerStage,
   type DocumentPlan,
   type ErrorCode,
   type Locale,
@@ -20,12 +20,26 @@ export interface GivenText {
   readonly isPartial: boolean;
 }
 
+/**
+ * A complete answer of this task that a later call works on. A model wrote it, so it is data like a
+ * note, whatever it says: an adapter must hand it over marked as data, apart from the question, or
+ * refuse. It never becomes a part of `TaskRequest`, and cannot allow a tool, a mode or a charge.
+ */
+export interface EarlierAnswer {
+  readonly role: 'data';
+  /** `null` for the answer that a review checks. */
+  readonly stage: AnswerStage | null;
+  readonly text: string;
+}
+
 /** What the engine knows about a call and the request does not say. */
 export interface ModelCall {
   readonly locale: Locale;
-  readonly stage: CouncilStage | null;
+  readonly stage: AnswerStage | null;
   readonly outcome?: 'approved' | 'denied' | 'expired' | undefined;
   readonly critiqueFailed?: boolean | undefined;
+  /** For a critique, a synthesis and a review. An answer that failed is not among them. */
+  readonly earlier?: readonly EarlierAnswer[] | undefined;
   /** Absent if the task did not ask for anything of the project. Empty if nothing there fits. */
   readonly given?: readonly GivenText[] | undefined;
   /** The task creates a real file from `describeDocument`. */

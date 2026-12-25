@@ -121,6 +121,7 @@ const task = (prompt: string, changes: Partial<TaskRequest> = {}): TaskRequest =
   taskRequest(prompt, { modelId: MODEL_A, ...changes });
 const compare = (prompt: string): TaskRequest =>
   task(prompt, { taskType: 'compare', additionalModelIds: [MODEL_B] });
+const reviewed = (prompt: string): TaskRequest => task(prompt, { reviewModelId: MODEL_B });
 const council = (prompt: string): TaskRequest => task(prompt, { taskType: 'council' });
 const agent = (prompt: string): TaskRequest =>
   task(prompt, {
@@ -165,8 +166,7 @@ describe('the quote of the engine', () => {
     ['one model to compare', task('Halo', { taskType: 'compare' }), 'INVALID_INPUT'],
     ['a tool nobody allowed', task('Halo', { taskType: 'agent' }), 'CAPABILITY_UNAVAILABLE'],
     ['an unknown file', task('Halo', { attachmentIds: [randomUUID()] }), 'INVALID_INPUT'],
-    ['a review', task('Halo', { reviewModelId: 'mock-model-b' }), 'CAPABILITY_UNAVAILABLE'],
-    ['a preference', task('Halo', { routePreference: 'economy' }), 'CAPABILITY_UNAVAILABLE'],
+    ['an unknown reviewer', task('Halo', { reviewModelId: 'other' }), 'CAPABILITY_UNAVAILABLE'],
     ['instructions', task('Halo', { instructionId: randomUUID() }), 'CAPABILITY_UNAVAILABLE'],
     ['a temporary chat', task('Halo', { isTemporary: true }), 'CAPABILITY_UNAVAILABLE'],
     ['too long an answer', task('Halo', { maxOutputTokens: 2_000 }), 'INVALID_INPUT'],
@@ -221,7 +221,20 @@ describe.skipIf(!canRunPostgres)('the engine in the server', () => {
     expect(models.map(({ id, mode }) => [id, mode])).toEqual([
       [MODEL_A, 'mock'],
       [MODEL_B, 'mock'],
+      ['mock-model-c', 'mock'],
+      ['mock-model-d', 'mock'],
     ]);
+    // The page shows the price of a model before anybody asks for an estimate.
+    expect(models.map(({ tier, answerCharge }) => [tier, answerCharge])).toEqual(
+      (
+        [
+          ['balanced', 5],
+          ['balanced', 5],
+          ['economy', 2],
+          ['frontier', 12],
+        ] as const
+      ).map(([tier, credits]) => [tier, { kind: 'simulated', simulatedCredits: credits }]),
+    );
     expect(sources).toEqual([{ name: 'AI Hub Mock', mode: 'mock', unavailableReason: null }]);
   });
 
@@ -237,6 +250,8 @@ describe.skipIf(!canRunPostgres)('the engine in the server', () => {
         [task('ok'), 5],
         [compare('ok'), 10],
         [council('ok'), 15],
+        [reviewed('ok'), 10],
+        [task('ok', { modelId: 'mock-model-c', reviewModelId: 'mock-model-d' }), 14],
         [file, 10],
       ] as const) {
         const run = await play(request);
@@ -255,6 +270,8 @@ describe.skipIf(!canRunPostgres)('the engine in the server', () => {
       ['a council without a synthesis', council('fail@synthesis'), 'completed', 10],
       ['a council without a draft', council('fail@draft'), 'failed', 0],
       ['a comparison without any answer', compare('fail'), 'failed', 0],
+      ['an answer without its review', reviewed('fail@review'), 'completed', 5],
+      ['a review without its answer', reviewed(`fail@${MODEL_A}`), 'failed', 0],
       ['an answer that fails', task('fail'), 'failed', 0],
       ['a lost connection', task('throws'), 'failed', 0],
     ] as const)('for %s', async (_name, request, status, credits) => {
@@ -277,6 +294,7 @@ describe.skipIf(!canRunPostgres)('the engine in the server', () => {
       ['a failure and then no usage', compare(`mixed@${MODEL_B}`), 'UNKNOWN_USAGE', 10],
       ['no usage and then a failure', compare(`mixed@${MODEL_A}`), 'UNKNOWN_USAGE', 10],
       ['no usage of the critique', council('no-usage@critique'), 'UNKNOWN_USAGE', 15],
+      ['no usage of the review', reviewed('no-usage@review'), 'UNKNOWN_USAGE', 10],
     ] as const)('and keeps the reservation after %s', async (_name, request, code, held) => {
       const run = await play(request);
       expect(run.job).toMatchObject({ status: 'failed', error: { code } });
@@ -289,6 +307,51 @@ describe.skipIf(!canRunPostgres)('the engine in the server', () => {
       await eventOf(person, id, 'answer.completed');
       expect((await person.json<Job>('POST', `/runs/${id}/cancel`)).status).toBe('cancelled');
       expect(await balance(person)).toMatchObject({ reserved: 0, settled: 5 });
+    });
+  });
+
+  describe('a review', () => {
+    it('is an answer of its own, and the run names the first one', async () => {
+      const { events, job } = await play(reviewed('ok'));
+      const started = events.flatMap(({ kind, payload }) =>
+        kind === 'answer.started' ? [payload] : [],
+      );
+      expect(started).toMatchObject([
+        { modelId: MODEL_A, stage: null },
+        { modelId: MODEL_B, stage: 'review' },
+      ]);
+      expect(events.at(-1)).toMatchObject({
+        kind: 'run.completed',
+        payload: { messageId: started[0]?.messageId },
+      });
+      expect(job.resultRefs).toEqual(
+        started.map(({ messageId }) => ({ type: 'message', messageId })),
+      );
+    });
+
+    it('never begins if the answer fails', async () => {
+      const request = reviewed(`fail@${MODEL_A}`);
+      const { events } = await play(request);
+      expect(watched.cleanups.get(request.clientRequestId)).toHaveLength(1);
+      expect(events.filter(({ kind }) => kind === 'answer.started')).toHaveLength(1);
+    });
+
+    it.each([
+      ['the answer', MODEL_A, 'answer.started', 0],
+      ['the review', 'review', 'answer.completed', 5],
+    ] as const)('that is stopped during %s', async (_name, where, kind, settled) => {
+      const person = await server.addPerson(100);
+      const { id } = await start(person, reviewed(`hang@${where}`));
+      await eventOf(person, id, kind);
+      expect(await balance(person)).toMatchObject({ reserved: 10, settled: 0 });
+      expect((await person.json<Job>('POST', `/runs/${id}/cancel`)).status).toBe('cancelled');
+      expect(await balance(person)).toMatchObject({ reserved: 0, settled });
+    });
+
+    it('counts for the total time, and leaves the finished answer', async () => {
+      const run = await play(reviewed('hang@review short'));
+      expect(run.job).toMatchObject({ status: 'failed', error: { code: 'PROVIDER_TIMEOUT' } });
+      expect(run.balance).toMatchObject({ reserved: 0, settled: 5 });
     });
   });
 

@@ -10,11 +10,13 @@ export {
   KNOWN_PRICES,
   LOCAL_ANSWER_PRICE,
   MOCK_ANSWER_CREDITS,
-  MOCK_ANSWER_PRICE,
+  mockPriceOf,
   type AnswerPrice,
+  type PriceList,
 } from './prices.ts';
 export {
   createFail,
+  type EarlierAnswer,
   type Fail,
   type GivenText,
   type ModelCall,
@@ -31,3 +33,4 @@ export {
   type RegistrySnapshot,
   type SourceStatus,
 } from './registry.ts';
+export { suggestModel } from './suggestion.ts';
