@@ -32,7 +32,7 @@ The demo must also run as a downloadable Windows app, without a second interface
 
 | Action | Data |
 | --- | --- |
-| Close the window | Waits until the last edit or deletion is stored. If that takes longer than 3 seconds, the window stays open with a warning, and a second close ends the app. |
+| Close the window | Waits until the last edit or deletion is stored. If that takes longer than 3 seconds, the window stays open with a warning, and a second close ends the app. If a tool has closed the hidden helper window of the program, the app cannot ask the page. It then ends itself after the 3 seconds, without a warning. A text that is not stored by then is lost, and a deletion that is not finished by then can leave its data behind. |
 | Install over an existing version | Kept |
 | Uninstall | Kept, unless the person selects "Delete the application data" (silent: `/DELETEAPPDATA`) |
 | Install again | The kept data appears again |
