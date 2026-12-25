@@ -1,4 +1,5 @@
 import type { Artifact, ConsentPurpose, Project } from './content.ts';
+import type { ArtifactPreview } from './documents.ts';
 import type { StoredFile } from './files.ts';
 import type { Job, RunEvent } from './jobs.ts';
 import type { Locale } from './locale.ts';
@@ -111,6 +112,8 @@ export interface FileStore {
   download(fileId: Uuid): Promise<FileDownload>;
   /** A file that a task created. */
   downloadArtifact(artifactId: Uuid): Promise<ArtifactDownload>;
+  /** What such a file holds, as text. INVALID_INPUT if it does not exist for this person. */
+  previewArtifact(artifactId: Uuid): Promise<ArtifactPreview>;
   deleteArtifact(input: DeleteInput): Promise<void>;
 }
 

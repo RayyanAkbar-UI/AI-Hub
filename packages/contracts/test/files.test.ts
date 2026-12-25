@@ -1,12 +1,14 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   AccountExportSchema,
+  ArtifactPreviewSchema,
   DOCUMENT_LIMITS,
   DocumentPlanSchema,
   FileNameSchema,
   LocalStateSchema,
   MAX_CONTEXT_CHARS,
   MAX_CONTEXT_ITEMS,
+  MAX_PREVIEW_SECTIONS,
   MAX_UPLOAD_BYTES,
   MessageSchema,
   RunEventSchema,
@@ -174,6 +176,35 @@ describe('plan of a document', () => {
     expect(isPlan(withSlide({ ...chart, chartType: 'pie', series: two }))).toBe(false);
     const bullets = Array.from({ length: DOCUMENT_LIMITS.bullets + 1 }, () => 'x');
     expect(isPlan(withSlide({ layout: 'bullets', title: 'x', bullets }))).toBe(false);
+  });
+});
+
+describe('preview of a created file', () => {
+  const section = (...blocks: unknown[]) => ({ title: null, blocks });
+  const isPreview = (...sections: unknown[]) =>
+    accepts(ArtifactPreviewSchema, { sections, isPartial: false });
+
+  it('has only the kinds of blocks that a plan has', () => {
+    expect(isPreview()).toBe(true);
+    expect(isPreview({ title: 'Lembar', blocks: [] }, section(paragraph('a')))).toBe(true);
+    for (const block of [
+      { type: 'html', text: '<b>' },
+      { ...paragraph('a'), link: 'x' },
+    ]) {
+      expect(isPreview(section(block)), JSON.stringify(block)).toBe(false);
+    }
+    expect(accepts(ArtifactPreviewSchema, { sections: [] })).toBe(false);
+  });
+
+  it('has a limit for its sections and for all of its text', () => {
+    const many = (count: number) => Array.from({ length: count }, () => section(paragraph('a')));
+    expect(isPreview(...many(MAX_PREVIEW_SECTIONS))).toBe(true);
+    expect(isPreview(...many(MAX_PREVIEW_SECTIONS + 1))).toBe(false);
+    const long = Array.from({ length: DOCUMENT_LIMITS.totalChars / 10_000 }, () =>
+      paragraph('a'.repeat(10_000)),
+    );
+    expect(isPreview(section(...long))).toBe(false);
+    expect(isPreview(section(...long.slice(1)))).toBe(true);
   });
 });
 

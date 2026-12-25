@@ -1,14 +1,16 @@
-import type { RenderRequest } from '@ai-hub/contracts';
+import type { ArtifactPreview, DocumentPlan, RenderRequest } from '@ai-hub/contracts';
 import { createTranslator } from '@ai-hub/i18n';
 import { checkRequest } from './check.ts';
 import { renderDocx } from './docx.ts';
 import { RenderRefusedError } from './errors.ts';
+import { calculateSheet, type CellValue } from './formulas.ts';
 import { RENDER_LIMITS } from './limits.ts';
 import { LANGUAGE } from './locale.ts';
 import { Pace } from './pace.ts';
 import { renderPdf } from './pdf.ts';
 import { renderPptx } from './pptx.ts';
-import { renderWorkbook } from './xlsx.ts';
+import { renderPreview } from './preview.ts';
+import { renderWorkbook, withFreeNames } from './xlsx.ts';
 
 export { parseRequest } from './check.ts';
 export { type RenderRefusal, RenderRefusedError } from './errors.ts';
@@ -19,6 +21,8 @@ export interface RenderedFile {
   readonly bytes: Uint8Array<ArrayBuffer>;
   readonly mime: string;
   readonly extension: RenderRequest['plan']['format'];
+  /** What the file holds, as text (contract 2.6.0). */
+  readonly preview: ArtifactPreview;
 }
 
 /**
@@ -38,7 +42,15 @@ const MIME: Readonly<Record<RenderedFile['extension'], string>> = {
   pdf: 'application/pdf',
 };
 
-const render = ({ plan, locale, sourceMode, createdAt }: RenderRequest, pace: Pace) => {
+/** The names that the file has, so that the preview has them too. */
+const withFinalNames = (plan: DocumentPlan): DocumentPlan =>
+  plan.format === 'xlsx' ? { ...plan, sheets: withFreeNames(plan.sheets) } : plan;
+
+const render = (
+  { plan, locale, sourceMode, createdAt }: RenderRequest,
+  values: readonly CellValue[][][],
+  pace: Pace,
+) => {
   const label = sourceMode === 'mock' ? createTranslator(locale)('document.simulated') : undefined;
   const shared = { locale, createdAt, label };
   switch (plan.format) {
@@ -50,7 +62,7 @@ const render = ({ plan, locale, sourceMode, createdAt }: RenderRequest, pace: Pa
       return renderPptx({ ...shared, title: plan.title, slides: plan.slides }, pace);
     case 'xlsx':
       return renderWorkbook(
-        { ...shared, language: LANGUAGE[locale], title: plan.title, sheets: plan.sheets },
+        { ...shared, language: LANGUAGE[locale], title: plan.title, sheets: plan.sheets, values },
         pace,
       );
   }
@@ -59,11 +71,22 @@ const render = ({ plan, locale, sourceMode, createdAt }: RenderRequest, pace: Pa
 export const renderDocument: RenderDocument = async (request, signal) => {
   const pace = new Pace(signal);
   const checked = checkRequest(request);
-  const file = await render(checked, pace);
+  const plan = withFinalNames(checked.plan);
+  // Once for the file and the preview.
+  const values: CellValue[][][] = [];
+  if (plan.format === 'xlsx') {
+    for (const sheet of plan.sheets) values.push(await calculateSheet(sheet, pace));
+  }
+  const file = await render({ ...checked, plan }, values, pace);
   await pace.pause();
   if (file.length > RENDER_LIMITS.fileBytes) {
     throw new RenderRefusedError('too_large', 'The finished file is too large');
   }
-  const { format } = checked.plan;
-  return { bytes: new Uint8Array(file), mime: MIME[format], extension: format };
+  const { format } = plan;
+  return {
+    bytes: new Uint8Array(file),
+    mime: MIME[format],
+    extension: format,
+    preview: await renderPreview(plan, checked.locale, values, pace),
+  };
 };
