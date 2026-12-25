@@ -318,6 +318,8 @@ describe.skipIf(!canRunPostgres)('local server', () => {
     it('that ignore the stop end anyway, and their credits stay reserved', async () => {
       const person = await server.addPerson(100);
       const { id } = await start(person, taskRequest('ignore-stop'));
+      // Stopped before its work began, it would have used nothing, and nothing would stay reserved.
+      await expect.poll(() => server.executor.started).toContain(id);
       expect((await person.json<Job>('POST', `/runs/${id}/cancel`)).status).toBe('cancelled');
       expect((await credits(person)).balance).toMatchObject({ reserved: 10, settled: 0 });
       const before = await person.events(id);
