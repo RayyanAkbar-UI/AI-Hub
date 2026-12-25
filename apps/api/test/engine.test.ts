@@ -151,6 +151,7 @@ describe('the quote of the engine', () => {
       signal: new AbortController().signal,
       context: [],
       storeFile: () => Promise.reject(new Error('Not expected')),
+      checkRoom: () => Promise.reject(new Error('Not expected')),
       decision: async () => 'approved',
     });
     expect(await run.next()).toEqual({

@@ -41,6 +41,8 @@ After an update that brings a new file in `db/migrations`, run `setup:database` 
 
 The server stores them in the database, only for the person who added them. Notes and uploads need the memory consent and are deleted when it is withdrawn. Uploads are text files (`txt`, `md`, `csv`) of up to 1 MiB. [ADR-015](../../docs/decisions/ADR-015-files-projects-memory.md) has the rules and routes, and [ADR-017](../../docs/decisions/ADR-017-library-storage.md) the limits and the search. The page does not use these routes yet (P3-03), so its choice to use notes in a task is refused until then.
 
+A "create" task makes a real Word, Excel, PowerPoint or PDF file, always with the same prepared sample content. The file is stored after the answer, counts for the space of the person together with its preview, and costs nothing if it could not be made. [ADR-018](../../docs/decisions/ADR-018-created-files.md) has the rules. Until step C of P3-03, the page cannot download these files.
+
 ## Tests
 
 `pnpm test` starts temporary databases with the PostgreSQL 16 programs on this computer and deletes them afterwards. Without PostgreSQL, the database tests are reported as skipped, and on GitHub they fail.
