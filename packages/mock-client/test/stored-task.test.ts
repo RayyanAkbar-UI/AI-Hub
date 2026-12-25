@@ -9,7 +9,7 @@ import {
   type RunEvent,
   type TaskRequest,
 } from '@ai-hub/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   createMemoryStateStore,
   createMockClient,
@@ -387,6 +387,97 @@ describe('a task that did not go well, found again after a reload', () => {
     const found = await find(client, request);
     expect(await payloads(client)).toEqual(expected);
     expect((await client.getJob(found.id)).resultRefs).toEqual(job.resultRefs);
+  });
+});
+
+describe('one task in two tabs that would end differently', () => {
+  type End = 'completed' | 'failed' | 'stopped';
+  /** A tab that has begun to answer. `end` lets it go to its own end. */
+  const enter = async (store: StateStore, request: TaskRequest, end: End) => {
+    const gate = Promise.withResolvers<undefined>();
+    // A model that fails says nothing before.
+    const free = end === 'failed' ? 0 : 2;
+    let pauses = 0;
+    const client = open(store, {
+      pause: () => (++pauses > free ? gate.promise : Promise.resolve()),
+      scenario: ({ modelId }) =>
+        end === 'failed' && modelId === 'mock-model-a' ? 'provider_error' : 'normal',
+    });
+    const job = await start(client, request);
+    await vi.waitFor(() => expect(pauses).toBeGreaterThan(free));
+    return {
+      client,
+      id: job.id,
+      end: async () => {
+        if (end === 'stopped') await client.cancel(job.id);
+        else gate.resolve(undefined);
+        const events = await Array.fromAsync(client.subscribe(job.id));
+        const { status, resultRefs } = await client.getJob(job.id);
+        const answers = new Map(
+          events.flatMap((event) =>
+            event.kind === 'answer.completed' || event.kind === 'answer.failed'
+              ? [[event.payload.messageId, event.kind]]
+              : [],
+          ),
+        );
+        const usage = events.filter(({ kind }) => kind === 'usage.reported');
+        return {
+          last: events.at(-1)?.kind,
+          status,
+          resultRefs,
+          answers: [...answers].toSorted(),
+          usage: usage.map(
+            (event) => event.kind === 'usage.reported' && event.payload.usage.totalCharge,
+          ),
+          cost: await client.costOf(job.id),
+        };
+      },
+    };
+  };
+  const compare = { taskType: 'compare', additionalModelIds: ['mock-model-b'] } as const;
+  const ends = ['completed', 'failed', 'stopped'] as const;
+  const cases = ends.flatMap((first) => ends.map((second) => [first, second] as const));
+
+  it.each([
+    ...cases.map(([first, second]) => ['one answer', {}, first, second] as const),
+    ...cases.map(([first, second]) => ['a comparison', compare, first, second] as const),
+  ])('tell the end that was stored first: %s, %o, %s before %s', async (_name, changes, a, b) => {
+    const store = createMemoryStateStore();
+    const request = task('Once', changes as Partial<TaskRequest>);
+    const first = await enter(store, request, a);
+    const second = await enter(store, request, b);
+    expect(second.id).toBe(first.id);
+    const winner = await first.end();
+    const stored = await store.read();
+    const loser = await second.end();
+    // No event says that a single answer was stopped, and what was sent cannot be taken back.
+    expect(a === 'stopped' ? { ...loser, answers: winner.answers } : loser).toEqual(winner);
+    expect(await store.read()).toEqual(stored);
+    const cost = winner.cost?.kind === 'simulated' ? winner.cost.simulatedCredits : undefined;
+    expect(spentIn(await first.client.loadState())).toBe(cost);
+    // Also after a reload.
+    const reopened = open(store);
+    const found = await find(reopened, request);
+    expect(await reopened.getJob(found.id)).toMatchObject({
+      status: winner.status,
+      resultRefs: winner.resultRefs,
+    });
+    expect(await reopened.costOf(found.id)).toEqual(winner.cost);
+    expect(await store.read()).toEqual(stored);
+  });
+
+  it('shows the rest of the answer that another tab has completed', async () => {
+    const store = createMemoryStateStore();
+    const request = task('Once');
+    const first = await enter(store, request, 'completed');
+    const second = await enter(store, request, 'stopped');
+    await first.end();
+    await second.end();
+    const textIn = async (client: AiHubClient) =>
+      (await Array.fromAsync(client.subscribe(first.id)))
+        .map((event) => (event.kind === 'text.delta' ? event.payload.text : ''))
+        .join('');
+    expect(await textIn(second.client)).toBe(await textIn(first.client));
   });
 });
 

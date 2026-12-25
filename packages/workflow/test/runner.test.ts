@@ -8,7 +8,7 @@ import {
   type TaskRequest,
 } from '@ai-hub/contracts';
 import { createMemoryStateStore, INITIAL_SIMULATED_CREDITS } from '@ai-hub/mock-client';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createWorkflowRunner, cutLabels } from '../src/index.ts';
 import {
   approvalStep,
@@ -666,6 +666,102 @@ describe('a task that ends without any text', () => {
 });
 
 describe('several tabs', () => {
+  const single = workflowOf(taskStep(ids.first, 'One'));
+  /** Two tabs that work on the task of the first step, while nobody carries on the run. */
+  const twoAttempts = async () => {
+    const store = createMemoryStateStore();
+    const browser = createBrowser(store);
+    // It is gone right after its step has asked for the task.
+    const author = browser.openTab({
+      change: (client) => ({
+        ...client,
+        startRun: () => {
+          author.kill();
+          return new Promise(() => undefined);
+        },
+      }),
+    });
+    const at = await begin(author, single);
+    void author.runner.carryOn(at);
+    await author.dead;
+    const { steps } = runIn((await store.read()) as LocalState, at.runId);
+    const request = steps[0]?.request;
+    if (!request) throw new Error('No request');
+    const attempt = async (hasText = true) => {
+      const gate = Promise.withResolvers<undefined>();
+      let pauses = 0;
+      const { client } = browser.openTab({
+        // It hears nothing of the other tab.
+        signal: { post: () => undefined, subscribe: () => () => undefined },
+        pause: () => (++pauses > (hasText ? 2 : 0) ? gate.promise : Promise.resolve()),
+      });
+      const { epoch } = at;
+      const { estimateId } = await client.estimate({ request, epoch });
+      const job = await client.startRun({
+        request,
+        estimateId,
+        epoch,
+        draftEditId: crypto.randomUUID(),
+      });
+      await vi.waitFor(() => expect(pauses).toBeGreaterThan(hasText ? 2 : 0));
+      const endOf = async () => {
+        const events = await Array.fromAsync(client.subscribe(job.id));
+        const { status } = await client.getJob(job.id);
+        return [events.at(-1)?.kind, status];
+      };
+      return {
+        complete: () => {
+          gate.resolve(undefined);
+          return endOf();
+        },
+        stop: async () => {
+          await client.cancel(job.id);
+          return endOf();
+        },
+      };
+    };
+    return { store, browser, at, attempt };
+  };
+
+  it('keep a step open that another tab has answered, until its result is stored', async () => {
+    const { store, browser, at, attempt } = await twoAttempts();
+    const [first, second] = [await attempt(), await attempt()];
+    expect(await first.complete()).toEqual(['run.completed', 'completed']);
+    const stored = await store.read();
+    // Too late: the answer is there and paid.
+    expect(await second.stop()).toEqual(['run.completed', 'completed']);
+    expect(await store.read()).toEqual(stored);
+    expect(statusesOf(runIn(stored as LocalState, at.runId))).toEqual(['running']);
+    const reopened = browser.openTab();
+    await finish(reopened, at);
+    const state = await reopened.client.loadState();
+    expect(runIn(state, at.runId)).toMatchObject({
+      status: 'completed',
+      steps: [{ status: 'completed', charge: credits(5) }],
+    });
+    expect(spentIn(state)).toBe(5);
+  });
+
+  it.each([
+    ['with a part of the text', true],
+    ['before its first word', false],
+  ])('complete and pay nothing after a stop %s', async (_name, hasText) => {
+    const { store, browser, at, attempt } = await twoAttempts();
+    const [first, second] = [await attempt(hasText), await attempt(hasText)];
+    expect(await first.stop()).toEqual(['run.cancelled', 'cancelled']);
+    const stored = await store.read();
+    expect(await second.complete()).toEqual(['run.cancelled', 'cancelled']);
+    expect(await store.read()).toEqual(stored);
+    const reopened = browser.openTab();
+    await finish(reopened, at);
+    const state = await reopened.client.loadState();
+    expect(runIn(state, at.runId)).toMatchObject({
+      status: 'cancelled',
+      steps: [{ status: 'cancelled', charge: credits(0) }],
+    });
+    expect(spentIn(state)).toBe(0);
+  });
+
   it('let one carry on a run while the others follow', async () => {
     const browser = createBrowser(createMemoryStateStore());
     const records = [recordStarts(), recordStarts(), recordStarts()];

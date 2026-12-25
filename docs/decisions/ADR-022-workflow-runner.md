@@ -22,6 +22,7 @@ ADR-019 fixes what a workflow is and what a stored run may look like. It leaves 
 - After a reload, the runner first sends the stored request with an estimate that does not exist. A service that has the task returns it. One that does not have it refuses, and only then does the runner ask for a new estimate and start.
 - A request ID names one task for ever. In the demo, the first half of each of these IDs follows from the request ID, and the second half from everything that was asked. So the stored messages alone tell that a request has changed, without a new field. Both clients refuse a changed request with `INVALID_INPUT` and `details.reason = "request_changed"`, in every tab and also after a reload, and nothing of the stored task changes. The local server compares it as well, as before.
 - In the demo, a task ends with its page. If its answers are stored, it is shown as it ended: each answer complete, failed or stopped, with its files and sources, and with the cost that was booked. A task that was stopped between two answers is not called complete. Why an answer failed is not stored, so its error is the general `PROVIDER_FAILED`. If no answer is stored, the task had cost nothing, and it is done again.
+- Two tabs may work on the same task of the demo. The end that is stored first is the only one. Every write that ends a task looks in the same transaction whether its answers are stored or its step has ended. If so, it writes nothing, and its tab reports the stored end with the cost that was booked. So a late completion after a stop costs nothing, and a late stop or failure after a completion does not end the step.
 - The page of the local server leaves the open tasks of a workflow to the tab that carries the workflow on. `restore` does not touch them.
 
 ### Before every start
@@ -66,6 +67,8 @@ A person has at most 30 workflows and 50 runs. A new run removes the oldest fini
 ## Limits
 
 - If the person stops a run in a tab that does not carry it on, the cost of the running step stays open, because that tab cannot ask for it.
+- An ordinary question that is stopped before its first word leaves no answer, as before. If a second tab of the demo works on the very same request at that moment, it still completes and pays for it. The page never sends one request from two tabs, and a step of a workflow is not affected.
+- What a tab has already shown of a single answer is not taken back if another tab has stored the end of the task first. The stored answers and the end of the task count.
 - If the task was complete just before a stop, and the page closes before that is stored, the workflow goes on after the reload.
 
 ## Rollback

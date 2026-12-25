@@ -131,3 +131,47 @@ export const eventsOf = (
     ];
   });
 };
+
+/**
+ * What a tab has to add to the events it has sent, so that they tell the stored end of the same
+ * task. What it has sent already cannot be taken back, so text that differs stays as it is.
+ */
+export const missingEvents = (
+  sent: readonly EventBody[],
+  stored: readonly EventBody[],
+): readonly EventBody[] => {
+  /** By answer, the text that was sent and is not compared yet. */
+  const texts = new Map<Uuid, string>();
+  const ends = new Map<Uuid, EventBody['kind']>();
+  const known = new Set<Uuid>();
+  for (const { kind, payload } of sent) {
+    if (kind === 'text.delta') {
+      texts.set(payload.messageId, (texts.get(payload.messageId) ?? '') + payload.text);
+    } else if (kind === 'answer.started') known.add(payload.messageId);
+    else if (kind === 'answer.completed' || kind === 'answer.failed') {
+      ends.set(payload.messageId, kind);
+    } else if (kind === 'citation.added') known.add(payload.citation.id);
+    else if (kind === 'artifact.ready') known.add(payload.artifact.id);
+  }
+  return stored.flatMap((event): EventBody[] => {
+    const { kind, payload } = event;
+    if (kind === 'text.delta') {
+      const { messageId, text } = payload;
+      const own = texts.get(messageId) ?? '';
+      if (own.startsWith(text)) {
+        texts.set(messageId, own.slice(text.length));
+        return [];
+      }
+      if (!text.startsWith(own)) return [];
+      texts.set(messageId, '');
+      return [{ kind, payload: { messageId, text: text.slice(own.length) } }];
+    }
+    if (kind === 'answer.started') return known.has(payload.messageId) ? [] : [event];
+    if (kind === 'citation.added') return known.has(payload.citation.id) ? [] : [event];
+    if (kind === 'artifact.ready') return known.has(payload.artifact.id) ? [] : [event];
+    if (kind === 'answer.completed' || kind === 'answer.failed') {
+      return ends.get(payload.messageId) === kind ? [] : [event];
+    }
+    return [event];
+  });
+};

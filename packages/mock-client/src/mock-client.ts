@@ -58,13 +58,14 @@ import {
   isAsked,
   isStateReset,
   requireContext,
+  stepOf,
   withAnswers,
   withEndedStep,
   withQuestion,
   type AnswerPlace,
 } from './local-state.ts';
 import type { StateStore } from './state-store.ts';
-import { endOf, eventsOf, idsOf, isOtherTask, type TaskIds } from './stored-task.ts';
+import { endOf, eventsOf, idsOf, isOtherTask, missingEvents, type TaskIds } from './stored-task.ts';
 import type { TabSignal } from './tab-signal.ts';
 
 export const INITIAL_SIMULATED_CREDITS = simulatedCredits(1_000);
@@ -361,20 +362,97 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
       timestamp(),
     );
 
-  /** The charge and all answers are one write. If a stop was stored first, nothing changes. */
+  const recordFor = (plan: TaskPlan, { answerIds }: Start, locale: Locale): TaskRecord =>
+    createTaskRecord(plan, answerIds, (outcome) => toolSummary(outcome, locale));
+
+  /** Its answers and its charge are stored. */
+  const finishCompleted = (run: Run, record: TaskRecord): void => {
+    const credits = record.credits();
+    run.booked = credits;
+    emit(run, {
+      kind: 'usage.reported',
+      payload: {
+        usage: {
+          providerRequestId: null,
+          reportedAt: timestamp(),
+          inputTokens: null,
+          outputTokens: null,
+          reasoningTokens: null,
+          cachedInputTokens: null,
+          toolCharge: run.plan.flow && simulatedCharge(run.plan.flow.credits),
+          totalCharge: simulatedCharge(credits),
+          priceVersion: MOCK_PRICE_VERSION,
+          status: 'confirmed',
+        },
+      },
+    });
+    const answers = record.answers();
+    setStatus(run, 'completed', {
+      resultRefs: [
+        ...answers.map(({ id: messageId }) => ({ type: 'message' as const, messageId })),
+        ...record
+          .artifacts()
+          .map(({ id: artifactId }) => ({ type: 'artifact' as const, artifactId })),
+      ],
+    });
+    const messageId = mainAnswer(run.plan, answers)?.id ?? null;
+    emit(run, { kind: 'run.completed', payload: { messageId } });
+  };
+
+  /**
+   * Whether this task has its end already, stored by another tab or before this page was opened. The
+   * first end that is stored is the only one, whatever this tab has seen of the task.
+   */
+  const hasStoredEnd = (state: LocalState, run: Run): boolean => {
+    const step = stepOf(state, run.request.clientRequestId);
+    return hasAnswer(state, placeOf(run)) || (step !== undefined && step.status !== 'running');
+  };
+
+  /** Ends the run as it is stored, with the cost that was booked then. Writes nothing. */
+  const adopt = (run: Run, state: LocalState, ownError?: AiHubError): void => {
+    if (isFinished(run)) return;
+    const { plan, start, locale, request } = run;
+    const answers = state.messages.filter(({ runId }) => runId === start.runId);
+    // A task that was stopped before its first word is only known to its workflow.
+    const step = answers.length === 0 ? stepOf(state, request.clientRequestId) : undefined;
+    const failure =
+      ownError ??
+      fail(step?.errorCode ?? 'PROVIDER_FAILED', 'The simulated model failed earlier', true);
+    const record = recordFor(plan, start, locale);
+    const stored = eventsOf(answers, plan, state.citations, failure.data);
+    for (const event of stored) record.apply(event);
+    for (const event of missingEvents(run.events, stored)) emit(run, event);
+    const end = step ? (step.status === 'failed' ? 'failed' : 'stopped') : endOf(answers, plan);
+    if (end === 'completed') {
+      record.finish('completed');
+      finishCompleted(run, record);
+      return;
+    }
+    run.booked = simulatedCredits(0);
+    if (end === 'failed') finishFailed(run, failure);
+    else finishCancelled(run, 'user');
+  };
+
+  /** The charge and all answers are one write. If another end was stored first, it counts. */
   const complete = (run: Run): Promise<void> =>
     enqueue(async () => {
       if (isFinished(run)) return;
       run.record.finish('completed');
       const credits: SimulatedCredits = run.record.credits();
       let isTried = false;
+      let winner: LocalState | undefined;
       const write = (): Promise<void> =>
         commit(run.start.epoch, (state) => {
           if (isTried && !isAsked(placeOf(run), state)) {
             throw fail('UNKNOWN_USAGE', 'The question was deleted while its answer was stored');
           }
           if (isTaken(state, run.start)) throw changedRequest(fail);
-          if (hasAnswer(state, placeOf(run)) || !isAsked(placeOf(run), state)) return state;
+          if (!isAsked(placeOf(run), state)) return state;
+          // Also if the first try was stored although it reported a failure.
+          if (hasStoredEnd(state, run)) {
+            winner = state;
+            return state;
+          }
           if (state.simulatedCreditBalance < credits) {
             throw fail('QUOTA_EXCEEDED', 'Another tab used the remaining credits');
           }
@@ -404,45 +482,25 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
         }
         return;
       }
+      if (winner) {
+        adopt(run, winner);
+        return;
+      }
       // The commit found that the question was deleted, and has already ended the run.
-      if (isFinished(run)) return;
-      run.booked = credits;
-      emit(run, {
-        kind: 'usage.reported',
-        payload: {
-          usage: {
-            providerRequestId: null,
-            reportedAt: timestamp(),
-            inputTokens: null,
-            outputTokens: null,
-            reasoningTokens: null,
-            cachedInputTokens: null,
-            toolCharge: run.plan.flow && simulatedCharge(run.plan.flow.credits),
-            totalCharge: simulatedCharge(credits),
-            priceVersion: MOCK_PRICE_VERSION,
-            status: 'confirmed',
-          },
-        },
-      });
-      const answers = run.record.answers();
-      setStatus(run, 'completed', {
-        resultRefs: [
-          ...answers.map(({ id: messageId }) => ({ type: 'message' as const, messageId })),
-          ...run.record
-            .artifacts()
-            .map(({ id: artifactId }) => ({ type: 'artifact' as const, artifactId })),
-        ],
-      });
-      const messageId = mainAnswer(run.plan, answers)?.id ?? null;
-      emit(run, { kind: 'run.completed', payload: { messageId } });
+      if (!isFinished(run)) finishCompleted(run, run.record);
     });
 
-  /** Keeps the partial answer without a charge. If the completion was stored first, does nothing. */
+  /** Keeps the partial answer without a charge. If the answers were stored first, they count. */
   const stop = (run: Run): Promise<void> =>
     enqueue(async () => {
       if (isFinished(run)) return;
+      let winner: LocalState | undefined;
       try {
-        await commit(run.start.epoch, (state) => withRunEnd(state, run, null));
+        await commit(run.start.epoch, (state) => {
+          if (!hasAnswer(state, placeOf(run))) return withRunEnd(state, run, null);
+          winner = state;
+          return state;
+        });
       } catch (error) {
         if (isStateReset(error)) {
           finishCancelled(run, 'reset');
@@ -452,21 +510,28 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
         finishCancelled(run, 'user');
         throw error;
       }
-      finishCancelled(run, 'user');
+      if (winner) adopt(run, winner);
+      else finishCancelled(run, 'user');
     });
 
-  /** Keeps what there is, marked as failed and without a charge. */
+  /** Keeps what there is, marked as failed and without a charge. An end that is stored counts. */
   const failRun = (run: Run, error: AiHubError): Promise<void> =>
     enqueue(async () => {
       if (isFinished(run)) return;
       run.record.finish('failed');
+      let winner: LocalState | undefined;
       try {
-        await commit(run.start.epoch, (state) => withRunEnd(state, run, error));
+        await commit(run.start.epoch, (state) => {
+          if (!hasStoredEnd(state, run)) return withRunEnd(state, run, error);
+          winner = state;
+          return state;
+        });
       } catch (storeError) {
         if (isStateReset(storeError)) finishCancelled(run, 'reset');
         // Otherwise the first problem is the one to report. Nothing was charged.
       }
-      finishFailed(run, error);
+      if (winner) adopt(run, winner, error);
+      else finishFailed(run, error);
     });
 
   /** The first decision counts. Later ones, and the time limit, change nothing. */
@@ -546,24 +611,6 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
     if (!abort.signal.aborted) await complete(run);
   };
 
-  /** A task that ended before this page was opened. It does not run again and costs nothing more. */
-  const replay = (run: Run, { messages, citations }: LocalState): void => {
-    const answers = messages.filter(({ runId }) => runId === run.start.runId);
-    const { modelId } = run.request;
-    setStatus(run, 'running');
-    emit(run, { kind: 'run.started', payload: { modelId, mode: 'mock' } });
-    const failure = fail('PROVIDER_FAILED', 'The simulated model failed earlier', true);
-    for (const event of eventsOf(answers, run.plan, citations, failure.data)) {
-      run.record.apply(event);
-      emit(run, event);
-    }
-    const end = endOf(answers, run.plan);
-    if (end === 'stopped') finishCancelled(run, 'user');
-    else if (end === 'failed') finishFailed(run, failure);
-    // The answers are stored, so this only tells the end.
-    else void complete(run);
-  };
-
   const begin = (start: Start, input: StartRunInput, request: TaskRequest): Promise<Job> =>
     enqueue(async () => {
       let conversationId = newId();
@@ -636,7 +683,7 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
         },
         plan,
         booked: simulatedCredits(0),
-        record: createTaskRecord(plan, start.answerIds, (outcome) => toolSummary(outcome, locale)),
+        record: recordFor(plan, start, locale),
         approval: undefined,
         start,
         conversationId,
@@ -649,8 +696,12 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
       estimates.delete(input.estimateId);
       runs.set(run.job.id, run);
       const queued = run.job;
-      if (ended) replay(run, ended);
-      else void execute(run);
+      if (ended) {
+        // It does not run again and costs nothing more.
+        setStatus(run, 'running');
+        emit(run, { kind: 'run.started', payload: { modelId: request.modelId, mode: 'mock' } });
+        adopt(run, ended);
+      } else void execute(run);
       return queued;
     });
 

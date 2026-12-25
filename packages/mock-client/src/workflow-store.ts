@@ -118,6 +118,10 @@ export const createWorkflowStore = <S extends LocalState>({
 const hasRequest = ({ request }: StepRun, clientRequestId: Uuid): boolean =>
   request?.clientRequestId === clientRequestId;
 
+/** The step of a workflow that has sent this request. */
+export const stepOf = ({ workflowRuns }: LocalState, clientRequestId: Uuid): StepRun | undefined =>
+  workflowRuns.flatMap(({ steps }) => steps).find((step) => hasRequest(step, clientRequestId));
+
 /** Whether an open run of a workflow has sent this request and still waits for its end. */
 export const isOpenStep = ({ workflowRuns }: LocalState, clientRequestId: Uuid): boolean =>
   workflowRuns.some(({ steps }) =>
@@ -149,7 +153,7 @@ export const createStepGuard = (fail: Fail): StepGuard => {
     },
     require: (request, state) => {
       const { clientRequestId } = request;
-      const step = requestsIn(state).find((one) => hasRequest(one, clientRequestId));
+      const step = stepOf(state, clientRequestId);
       if (step ? step.status !== 'running' : seen.has(clientRequestId)) {
         throw fail('JOB_CANCELLED', 'The workflow of this request has ended');
       }
