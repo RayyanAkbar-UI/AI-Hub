@@ -57,6 +57,22 @@ enum Page {
     Warned,
 }
 
+/// EXPERIMENT ONLY. Writes the steps of closing to a file in the temporary folder.
+fn trace(text: &str) {
+    use std::io::Write;
+    let path = std::env::temp_dir().join("ai-hub-trace.log");
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let time = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |time| time.as_millis());
+        let _ = writeln!(file, "{time} {} {text}", std::process::id());
+    }
+}
+
 /// Reads the mark that the page sets while something is not stored yet. See unsaved.ts. The
 /// page gets no command for this. `None` means that it does not answer.
 fn ask_page(window: &WebviewWindow) -> Option<Page> {
@@ -86,11 +102,18 @@ fn close_when_saved(window: &WebviewWindow) {
         thread::sleep(Duration::from_millis(100));
         page = ask_page(window);
     }
+    trace(match page {
+        None => "page: no answer",
+        Some(Page::Saved) => "page: saved",
+        Some(Page::Unsaved) => "page: unsaved",
+        Some(Page::Warned) => "page: warned",
+    });
     if page == Some(Page::Unsaved) {
         let _ = window.eval("dispatchEvent(new Event('ai-hub:close-refused'))");
         window.state::<IsClosing>().0.store(false, Ordering::SeqCst);
     } else {
-        let _ = window.destroy();
+        let result = window.destroy();
+        trace(&format!("destroy: {result:?}"));
     }
 }
 
@@ -131,12 +154,17 @@ fn main() {
                         return;
                     };
                     api.prevent_close();
+                    trace(&format!(
+                        "close requested, already closing: {}",
+                        window.state::<IsClosing>().0.load(Ordering::SeqCst)
+                    ));
                     if !window.state::<IsClosing>().0.swap(true, Ordering::SeqCst) {
                         thread::spawn(move || close_when_saved(&main));
                     }
                 }
                 // The license window alone would keep the app running.
                 WindowEvent::Destroyed => {
+                    trace("destroyed");
                     if let Some(notices) = app.get_webview_window("notices") {
                         let _ = notices.close();
                     }
