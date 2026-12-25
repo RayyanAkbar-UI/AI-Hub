@@ -121,9 +121,15 @@ export const App = ({
     return () => document.removeEventListener('keydown', stopOnEscape);
   }, [running, stop]);
 
+  const stored = client.files ? state?.files : undefined;
   const files = useMemo(
-    () => ({ samples, download, read: (id: Uuid) => client.downloadSampleArtifact(id) }),
-    [samples, download, client],
+    () => ({
+      samples,
+      stored,
+      download,
+      read: (id: Uuid) => client.downloadSampleArtifact(id),
+    }),
+    [samples, stored, download, client],
   );
 
   const onDelete = (id: Uuid): void => void workspace.deleteConversation(id);

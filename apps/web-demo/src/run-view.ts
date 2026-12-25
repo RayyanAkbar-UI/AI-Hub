@@ -5,6 +5,7 @@ import type {
   LocalState,
   Message,
   RunEvent,
+  UsedContext,
   Uuid,
 } from '@ai-hub/contracts';
 import type { Branch } from './branches.ts';
@@ -43,6 +44,8 @@ export interface ActiveRun {
   readonly artifacts: readonly Artifact[];
   readonly citations: readonly Citation[];
   readonly approval: PendingApproval | null;
+  /** What the task was given from the project. Null if it did not ask for anything. */
+  readonly usedContext: readonly UsedContext[] | null;
 }
 
 export const newRun = (modelId: string): ActiveRun => ({
@@ -56,6 +59,7 @@ export const newRun = (modelId: string): ActiveRun => ({
   artifacts: [],
   citations: [],
   approval: null,
+  usedContext: null,
 });
 
 const withAnswer = (
@@ -126,9 +130,9 @@ export const applyRunEvent = (run: ActiveRun, event: RunEvent): ActiveRun => {
     case 'run.failed':
     case 'run.cancelled':
       return { ...next, approval: null };
-    // The interface shows `context.used` in P3-03. Until then, no client sends it.
-    case 'run.started':
     case 'context.used':
+      return { ...next, usedContext: event.payload.items };
+    case 'run.started':
     case 'tool.requested':
     case 'usage.reported':
       return next;

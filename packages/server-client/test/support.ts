@@ -1,5 +1,6 @@
 import {
   simulatedCredits,
+  type ErrorCode,
   type Locale,
   type RunEvent,
   type TaskRequest,
@@ -10,6 +11,7 @@ import {
   type StateStore,
   type TabSignal,
 } from '@ai-hub/mock-client/local-state';
+import { randomUUID } from 'node:crypto';
 import { expect } from 'vitest';
 import { redeemBody, taskRequest, type TestServer } from '../../../apps/api/test/support.ts';
 import type { ServerClient } from '../src/client.ts';
@@ -79,6 +81,7 @@ export const createProfile = (server: TestServer) => {
   let onDelete: ((epoch: Uuid) => void) | undefined;
   let requested: { readonly path: RegExp; readonly call: () => void } | undefined;
   let answered: typeof requested;
+  let refusal: { readonly path: RegExp; readonly answer: () => Response } | undefined;
 
   /** Ends the stream after some events, as a lost connection does. */
   const cut = (response: Response, events: number): Response => {
@@ -113,6 +116,11 @@ export const createProfile = (server: TestServer) => {
       requested = undefined;
     }
     if (fault?.trouble === 'lost') throw new TypeError('Failed to fetch');
+    if (refusal?.path.test(`${method} ${path}`)) {
+      const { answer } = refusal;
+      refusal = undefined;
+      return answer();
+    }
     if (network.cookie) headers.set('cookie', network.cookie);
     if (method !== 'GET') headers.set('origin', network.origin);
     const response = await fetch(`${network.origin}${url}`, { ...init, headers });
@@ -238,6 +246,17 @@ export const createProfile = (server: TestServer) => {
       brokenStores.clear();
       stuckStores.clear();
       brokenStorage.clear();
+    },
+    /** The next such request does not reach the server, and is refused in its name. */
+    refuseNext: (path: RegExp, code: ErrorCode, status: number): void => {
+      const body = {
+        code,
+        humanMessage: 'Refused by the test',
+        requestId: randomUUID(),
+        retryable: false,
+        details: {},
+      };
+      refusal = { path, answer: () => Response.json(body, { status }) };
     },
     /** Calls back once when the page sends such a request, before the server gets it. */
     onRequest: (path: RegExp, call: () => void): void => {

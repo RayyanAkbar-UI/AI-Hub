@@ -6,15 +6,21 @@ import {
   isTerminalEvent,
   isTerminalJobStatus,
   JobSchema,
+  LibrarySchema,
   ModelListSchema,
   TaskRequestSchema,
   type Account,
   type AiHubClient,
+  type Artifact,
   type CreditStatement,
+  type FileStore,
   type Job,
+  type Library,
   type LocalState,
   type RunEvent,
   type StartRunInput,
+  type StateListener,
+  type StoredFile,
   type TaskRequest,
   type Uuid,
 } from '@ai-hub/contracts';
@@ -34,18 +40,26 @@ import {
 import {
   defaultWait,
   delayBefore,
+  FILE_LIMIT_MS,
   hasCode,
   isFault,
   NoAnswerError,
   type Http,
   type Wait,
 } from './http.ts';
+import { createLibrary } from './library.ts';
 import { createObservable, type Observable } from './observable.ts';
 import { recordRun } from './recording.ts';
 import {
+  isDeleting,
   parseServerState,
+  withDeletedProject,
+  withDeletion,
+  withLibrary,
   withOpenRun,
+  withoutDeletion,
   withoutOpenRun,
+  withUsedContext,
   type OpenRun,
   type ServerState,
 } from './state.ts';
@@ -74,8 +88,21 @@ export interface Restored {
   readonly hasLostStart: boolean;
 }
 
+/** The deletion of a project that did not simply succeed. */
+export interface ProjectDeletionNote {
+  readonly projectId: Uuid;
+  /** Null if the server had deleted the project before this page was opened. */
+  readonly title: string | null;
+  /** `waiting`: it goes on by itself. `refused`: the project is still there. */
+  readonly status: 'waiting' | 'refused';
+}
+
 export interface ServerClient extends AiHubClient {
   readonly account: Account;
+  readonly files: FileStore;
+  readonly deletions: Observable<readonly ProjectDeletionNote[]>;
+  /** Asks the server for projects, notes and files, until it answers. */
+  readonly refreshLibrary: () => Promise<void>;
   /** The newest answer of the server. Null until the first one. */
   readonly statement: Observable<CreditStatement | null>;
   readonly refreshCredits: () => Promise<void>;
@@ -137,6 +164,24 @@ const hasEnded = (run: Run): boolean => run.isFinished;
 
 const START_ATTEMPTS = 4;
 
+const sha256 = async (bytes: Uint8Array<ArrayBuffer>): Promise<string> =>
+  Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
+
+const toBase64 = (bytes: Uint8Array): string => {
+  // In parts, because a function takes only so many arguments.
+  const size = 0x8000;
+  let text = '';
+  for (let start = 0; start < bytes.length; start += size) {
+    text += String.fromCharCode(...bytes.subarray(start, start + size));
+  }
+  return btoa(text);
+};
+
+const usesLibrary = ({ memoryScope, attachmentIds, projectId }: TaskRequest): boolean =>
+  projectId !== undefined || memoryScope !== 'none' || attachmentIds.length > 0;
+
 /** The same task, whatever its request ID and the limit that the person has accepted. */
 const contentOf = (request: TaskRequest): string =>
   idempotencyPayload({ ...request, clientRequestId: '', maxCharge: { ...request.maxCharge } })
@@ -145,7 +190,7 @@ const contentOf = (request: TaskRequest): string =>
 
 /**
  * The client of the local server. Conversations stay in the browser, in the store of this
- * account. Runs, events and credits belong to the server.
+ * account. Runs, events, credits, projects, notes and files belong to the server.
  *
  * There are two epochs. The interface only knows the one of the browser, and every write here
  * compares it (ADR-009). Requests to the server carry the one of the account. It belongs to one
@@ -182,7 +227,12 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     now,
     newId,
     parse: parseServerState,
-    createEmpty: () => ({ ...createEmptyState(newId), runs: [] }),
+    // A reset empties this browser. It does not take back a deletion on the server.
+    createEmpty: () => ({
+      ...createEmptyState(newId),
+      runs: [],
+      deletions: latest?.deletions ?? [],
+    }),
     onPublish: (state) => {
       latest = state;
       for (const run of runs.values()) {
@@ -197,6 +247,8 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
         finish(run, { kind: 'run.cancelled', payload: { reason } });
         void stopUnwanted(run.open, run.epoch);
       }
+      for (const { projectId } of state.deletions) void finishDeletion(projectId, state.epoch);
+      showDeletions();
     },
   });
   const { fail, enqueue, commit, timestamp } = local;
@@ -207,9 +259,14 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     conversationId,
   });
 
+  /** What the interface sees of the stored state. Before the first library, it sees nothing. */
+  const joined = (state: ServerState): ServerState => {
+    const current = library.get();
+    return current ? withLibrary(state, current) : state;
+  };
   /** The balance on the screen is always the last one of the server, never a stored one. */
   const shown = (state: ServerState): LocalState => {
-    const { runs: _runs, ...shared } = state;
+    const { runs: _runs, deletions: _deletions, ...shared } = joined(state);
     const { available } = statement.get()?.balance ?? account.credits;
     return { ...shared, simulatedCreditBalance: available };
   };
@@ -242,6 +299,165 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
         await wait(delayBefore(attempt), closing.signal);
       }
     }
+  };
+
+  const listeners = new Set<StateListener>();
+  const library = createLibrary({
+    // The answer names no owner, so somebody else may not have signed in meanwhile.
+    fetch: () =>
+      options.withAccount(() => ask(() => http.send('GET', '/library', { schema: LibrarySchema }))),
+    publish: async () => {
+      if (isClosed()) return;
+      local.refresh();
+      await enqueue(async () => undefined);
+    },
+    onError: (error) => {
+      // The page itself shows a lost connection.
+      if (library.get() || error instanceof NoAnswerError) return;
+      for (const { onError } of listeners) onError(error);
+    },
+    wait,
+    signal: closing.signal,
+  });
+
+  /** One change on the server for the state on the screen. */
+  const changeLibrary = async (
+    epoch: Uuid,
+    method: 'POST' | 'PUT' | 'DELETE',
+    path: string,
+    body: Readonly<Record<string, unknown>> = {},
+    limitMs?: number,
+  ): Promise<Library> => {
+    await enqueue(() => local.requireEpoch(epoch));
+    const changed = await told(
+      library.change(() =>
+        repeat(
+          () =>
+            http.send(method, path, {
+              body: { ...body, epoch: account.epoch },
+              schema: LibrarySchema,
+              ...(limitMs !== undefined && { limitMs }),
+            }),
+          START_ATTEMPTS,
+        ),
+      ),
+    );
+    options.tellTabs();
+    return changed;
+  };
+  const requireRevision = (memoryRevision: number | undefined): number => {
+    // Never filled in. The interface has to say which consent the person saw.
+    if (memoryRevision === undefined) throw fail('FORBIDDEN', 'The memory revision is missing');
+    return memoryRevision;
+  };
+
+  /** Projects whose deletion takes longer than the person expects, or was refused. */
+  const slow = new Map<Uuid, string | null>();
+  const refused = new Map<Uuid, string>();
+  const deletions = createObservable<readonly ProjectDeletionNote[]>([]);
+  const titleOf = (projectId: Uuid): string | null =>
+    library.get()?.projects.find(({ id }) => id === projectId)?.title ?? null;
+  const showDeletions = (): void => {
+    const next: ProjectDeletionNote[] = [
+      ...(latest?.deletions ?? [])
+        .filter(({ projectId }) => slow.has(projectId))
+        .map(({ projectId }) => ({
+          projectId,
+          title: slow.get(projectId) ?? null,
+          status: 'waiting' as const,
+        })),
+      ...[...refused].map(([projectId, title]) => ({
+        projectId,
+        title,
+        status: 'refused' as const,
+      })),
+    ];
+    if (JSON.stringify(next) !== JSON.stringify(deletions.get())) deletions.set(next);
+  };
+
+  /**
+   * Deletes a noted project on the server, then its conversations here. Every tab tries it, one at
+   * a time, so it does not matter which one is closed. Goes on until there is an answer.
+   */
+  const deleteNoted = async (
+    projectId: Uuid,
+    epoch: Uuid,
+    onSlow: (error: unknown) => void,
+  ): Promise<void> => {
+    await local.methods.loadState();
+    // The server may have deleted it although its answers are lost.
+    const title = titleOf(projectId);
+    // Another tab has finished it.
+    if (!latest || latest.epoch !== epoch || !isDeleting(latest, projectId)) return;
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await library.change(() =>
+          ask(() =>
+            http.send('DELETE', `/projects/${projectId}`, {
+              body: { epoch: account.epoch },
+              schema: LibrarySchema,
+            }),
+          ),
+        );
+        break;
+      } catch (error) {
+        if (isClosed()) throw error;
+        if (!isFault(error) && !hasCode(error, 'RATE_LIMITED')) {
+          // The server does not know the project, or it does not allow this.
+          const { projects } = await readLibrary();
+          const project = projects.find(({ id }) => id === projectId);
+          if (!project) break;
+          refused.set(projectId, project.title);
+          await enqueue(() => commit(epoch, (state) => withoutDeletion(state, projectId)));
+          throw error;
+        }
+        if (attempt >= START_ATTEMPTS) {
+          slow.set(projectId, title);
+          showDeletions();
+          onSlow(error);
+        }
+        await wait(delayBefore(attempt), closing.signal);
+      }
+    }
+    // The answers of tasks that still run in these conversations are no longer wanted.
+    await enqueue(() => commit(epoch, (state) => withDeletedProject(state, projectId)));
+    options.tellTabs();
+  };
+  const readLibrary = async (): Promise<Library> => {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await library.read();
+      } catch (error) {
+        if (!isFault(error) || isClosed()) throw error;
+        await wait(delayBefore(attempt), closing.signal);
+      }
+    }
+  };
+
+  /** Resolves when the project is gone, and fails as soon as the person should be told more. */
+  const finishing = new Map<string, Promise<void>>();
+  const finishDeletion = (projectId: Uuid, epoch: Uuid): Promise<void> => {
+    const key = `${epoch} ${projectId}`;
+    const known = finishing.get(key);
+    if (known) return known;
+    const answer = Promise.withResolvers<undefined>();
+    finishing.set(key, answer.promise);
+    // Reported by whoever waits for it, and otherwise by `deletions`.
+    answer.promise.catch(() => undefined);
+    locks
+      .request(`ai-hub-server-deletion-${projectId}`, { signal: closing.signal }, () =>
+        deleteNoted(projectId, epoch, answer.reject),
+      )
+      .then(
+        () => answer.resolve(undefined),
+        (error: unknown) => answer.reject(error),
+      )
+      .finally(() => {
+        slow.delete(projectId);
+        finishing.delete(key);
+        showDeletions();
+      });
+    return answer.promise;
   };
 
   const send = {
@@ -350,7 +566,14 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     const write = (): Promise<void> =>
       enqueue(() =>
         commit(run.epoch, (state) =>
-          withoutOpenRun(withAnswers(state, placeOf(run), record, timestamp()), run.open),
+          withoutOpenRun(
+            withUsedContext(
+              withAnswers(state, placeOf(run), record, timestamp()),
+              run.open.runId,
+              run.events,
+            ),
+            run.open,
+          ),
         ),
       );
     try {
@@ -502,7 +725,8 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
       const job = await repeat(
         () =>
           send.start(open.request, newId()).catch((error: unknown) => {
-            if (hasCode(error, 'INVALID_INPUT')) return null;
+            // FORBIDDEN: the consent to notes and files has changed since this start.
+            if (hasCode(error, 'INVALID_INPUT') || hasCode(error, 'FORBIDDEN')) return null;
             // This says nothing about the run.
             throw hasCode(error, 'RATE_LIMITED') ? new NoAnswerError('Too many requests') : error;
           }),
@@ -533,6 +757,7 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
 
   const begin = async (input: StartRunInput, request: TaskRequest): Promise<Job> => {
     const { epoch, estimateId, draftEditId } = input;
+    await library.ready;
     await enqueue(() => local.requireEpoch(epoch));
     // A start whose fate is unknown comes first. If the server has it and it was this same task,
     // the person has only pressed the button again.
@@ -557,7 +782,7 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     try {
       await enqueue(() =>
         commit(epoch, (state) => {
-          requireContext(request, state, fail);
+          requireContext(request, joined(state), fail);
           return withOpenRun(state, intent);
         }),
       );
@@ -576,8 +801,9 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
         isFault(error) ||
         (faults.length > 0 && (hasCode(error, 'RATE_LIMITED') || hasCode(error, 'NOT_SIGNED_IN')));
       if (!isOpen) await forget(intent, epoch);
-      // Too few credits or a pause: the numbers on the screen were too old.
+      // Too few credits, a pause or another consent: the page was too old.
       void refreshCredits();
+      if (usesLibrary(request)) void library.refresh();
       throw error;
     }
     const run = await adopt(intent, job, epoch);
@@ -631,10 +857,70 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
   };
 
   void refreshCredits();
+  void library.refresh();
+
+  /** The file as the library describes it. Other bytes count as a lost answer. */
+  const download = async <T extends StoredFile | Artifact>(
+    kind: 'files' | 'artifacts',
+    find: (current: Library) => T | undefined,
+  ): Promise<readonly [T, Uint8Array<ArrayBuffer>]> => {
+    await library.ready;
+    const current = library.get();
+    const file = current && find(current);
+    if (!file) throw fail('INVALID_INPUT', 'Unknown file');
+    const load = async (): Promise<Uint8Array<ArrayBuffer>> => {
+      const bytes = await http.bytes(`/${kind}/${file.id}/download`);
+      if ((await sha256(bytes)) !== file.sha256) throw new NoAnswerError('These are other bytes');
+      return bytes;
+    };
+    try {
+      return [file, await told(repeat(load, START_ATTEMPTS))];
+    } catch (error) {
+      // Deleted in another browser.
+      if (hasCode(error, 'INVALID_INPUT')) void library.refresh();
+      throw error;
+    }
+  };
+
+  const files: FileStore = {
+    upload: async ({ id, projectId, name, bytes, memoryRevision, epoch }) => {
+      const { files: stored } = await changeLibrary(
+        epoch,
+        'POST',
+        `/projects/${projectId}/files`,
+        { id, name, contentBase64: toBase64(bytes), memoryRevision },
+        FILE_LIMIT_MS,
+      );
+      const file = stored.find((one) => one.id === id);
+      if (!file) throw fail('SERVER_FAILED', 'The server did not store the file', true);
+      return file;
+    },
+    delete: async ({ id, epoch }) => {
+      await changeLibrary(epoch, 'DELETE', `/files/${id}`);
+    },
+    download: async (id) => {
+      const [file, bytes] = await download('files', (all) =>
+        all.files.find((one) => one.id === id),
+      );
+      return { file, bytes };
+    },
+    deleteArtifact: async ({ id, epoch }) => {
+      await changeLibrary(epoch, 'DELETE', `/artifacts/${id}`);
+    },
+    downloadArtifact: async (id) => {
+      const [artifact, bytes] = await download('artifacts', (all) =>
+        all.artifacts.find((one) => one.id === id),
+      );
+      return { artifact, bytes };
+    },
+  };
 
   return {
     mode: 'mock',
     account,
+    files,
+    deletions,
+    refreshLibrary: library.refresh,
     statement,
     refreshCredits,
 
@@ -643,8 +929,9 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
 
     estimate: async ({ request: input, epoch }) => {
       const request = parseRequest(input);
+      await library.ready;
       await enqueue(async () => {
-        requireContext(request, await local.requireEpoch(epoch), fail);
+        requireContext(request, joined(await local.requireEpoch(epoch)), fail);
       });
       const estimate = await told(
         repeat(
@@ -655,7 +942,10 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
             }),
           START_ATTEMPTS,
         ),
-      );
+      ).catch((error: unknown) => {
+        if (usesLibrary(request) && !isFault(error)) void library.refresh();
+        throw error;
+      });
       return { ...estimate, epoch };
     },
 
@@ -729,13 +1019,62 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     },
 
     ...local.methods,
-    loadState: async () => shown((await local.methods.loadState()) as ServerState),
-    resetState: async () => shown((await local.methods.resetState()) as ServerState),
-    subscribeState: ({ onState, onError }) =>
-      local.methods.subscribeState({
-        onState: (state) => onState(shown(state as ServerState)),
-        onError,
-      }),
+    loadState: async () => {
+      await library.ready;
+      return shown((await local.methods.loadState()) as ServerState);
+    },
+    resetState: async () => {
+      await library.ready;
+      return shown((await local.methods.resetState()) as ServerState);
+    },
+    subscribeState: (listener) => {
+      listeners.add(listener);
+      const unsubscribe = local.methods.subscribeState({
+        onState: (state) => {
+          // A page without its projects would look as if they were lost.
+          if (library.get()) listener.onState(shown(state as ServerState));
+        },
+        onError: listener.onError,
+      });
+      return () => {
+        listeners.delete(listener);
+        unsubscribe();
+      };
+    },
+
+    createProject: async ({ id, title, epoch }) => {
+      const { projects } = await changeLibrary(epoch, 'POST', '/projects', { id, title });
+      const project = projects.find((one) => one.id === id);
+      if (!project) throw fail('SERVER_FAILED', 'The server did not store the project', true);
+      return project;
+    },
+    deleteProject: async ({ id, epoch }) => {
+      refused.delete(id);
+      await enqueue(() => commit(epoch, (state) => withDeletion(state, id)));
+      await told(finishDeletion(id, epoch));
+    },
+    saveNote: async ({ id, projectId, text, memoryRevision, epoch }) => {
+      await changeLibrary(epoch, 'PUT', `/projects/${projectId}/notes/${id}`, {
+        text,
+        memoryRevision: requireRevision(memoryRevision),
+      });
+    },
+    deleteNote: async ({ id, epoch }) => {
+      const note = library.get()?.notes.find((one) => one.id === id);
+      // It is gone already, as the person wanted.
+      if (!note) return;
+      await changeLibrary(epoch, 'DELETE', `/projects/${note.projectId}/notes/${id}`);
+    },
+    setConsent: async (input) => {
+      if (input.purpose !== 'project_memory') return local.methods.setConsent(input);
+      const { granted, consentVersion, displayedLocale, epoch } = input;
+      await changeLibrary(epoch, 'PUT', '/consents/project-memory', {
+        granted,
+        consentVersion,
+        displayedLocale,
+        memoryRevision: requireRevision(input.memoryRevision),
+      });
+    },
 
     ...createSampleFiles(fail),
 

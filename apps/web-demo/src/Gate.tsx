@@ -22,7 +22,7 @@ import { usePreferences } from './preferences.tsx';
 import { LanguageChoice, ThemeChoice } from './Segmented.tsx';
 
 /** Stored with the account. Change it whenever the meaning of the consent text changes. */
-const CONSENT_VERSION = 'local-server-1';
+const CONSENT_VERSION = 'local-server-2';
 
 type PlainText = Extract<MessageKey, `server.${string}` | `error.${string}`>;
 type GateText = Exclude<

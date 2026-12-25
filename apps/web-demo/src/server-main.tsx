@@ -7,6 +7,7 @@ import {
   createServerSession,
   DeletionNotNotedError,
   QuestionNotStoredError,
+  type ProjectDeletionNote,
   type ServerClient,
 } from '@ai-hub/server-client';
 import '@ai-hub/ui/tokens.css';
@@ -66,7 +67,15 @@ const createSession = () =>
   });
 type Session = ReturnType<typeof createSession>;
 
-const Banner = ({ isLost, isPaused }: { readonly isLost: boolean; readonly isPaused: boolean }) => {
+const Banner = ({
+  isLost,
+  isPaused,
+  deletions,
+}: {
+  readonly isLost: boolean;
+  readonly isPaused: boolean;
+  readonly deletions: readonly ProjectDeletionNote[];
+}) => {
   const { t } = usePreferences();
   return (
     <div role="status" className="service-state">
@@ -82,6 +91,16 @@ const Banner = ({ isLost, isPaused }: { readonly isLost: boolean; readonly isPau
           {t('server.paused')}
         </p>
       )}
+      {deletions.map(({ projectId, title, status }) => (
+        <p key={projectId} className="warning">
+          <TriangleAlert size={20} aria-hidden="true" />
+          {title === null
+            ? t('memory.deletionWaitingHere')
+            : t(status === 'refused' ? 'memory.deletionRefused' : 'memory.deletionWaiting', {
+                name: title,
+              })}
+        </p>
+      ))}
     </div>
   );
 };
@@ -98,6 +117,7 @@ const Workspace = ({
   const connection = useReadable(session.connection);
   const statement = useReadable(client.statement);
   const pending = useReadable(session.pending);
+  const deletions = useReadable(client.deletions);
   const service = useMemo(
     (): RunService => ({
       statement: client.statement,
@@ -141,11 +161,11 @@ const Workspace = ({
     (): Extension => ({
       service,
       pages,
-      banner: <Banner isLost={isLost} isPaused={isPaused} />,
+      banner: <Banner isLost={isLost} isPaused={isPaused} deletions={deletions} />,
       estimateKey: JSON.stringify([isLost, available]),
       takesFocus,
     }),
-    [service, pages, isLost, isPaused, available, takesFocus],
+    [service, pages, isLost, isPaused, deletions, available, takesFocus],
   );
   return <App client={client} extension={extension} />;
 };

@@ -3,6 +3,7 @@ export { createBrowserData } from './browser-data.ts';
 export {
   QuestionNotStoredError,
   type ConnectionState,
+  type ProjectDeletionNote,
   type RunCredits,
   type Restored,
   type RestoredRun,

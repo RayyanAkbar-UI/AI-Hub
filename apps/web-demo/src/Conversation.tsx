@@ -15,6 +15,7 @@ import { stageText } from './demo-text.ts';
 import { useFiles } from './files.ts';
 import { usePreferences } from './preferences.tsx';
 import { QuestionActions, QuestionEditor } from './Question.tsx';
+import { UsedContext } from './UsedContext.tsx';
 import { groupMessages, textOf, type ActiveRun, type LiveAnswer } from './run-view.ts';
 
 const Sources = ({ citations }: { readonly citations: readonly Citation[] }) => {
@@ -62,20 +63,21 @@ const AnswerMeta = ({
 /** Saved text is shown as it was written. Only the labels around it are localized. */
 const MessageCard = ({
   message,
-  citations,
+  state,
   modelName,
   editor,
   actions,
 }: {
   readonly message: Message;
-  readonly citations: readonly Citation[];
+  readonly state: LocalState;
   readonly modelName: (modelId: string | null) => string;
   /** Shown instead of the text while a question is being edited. */
   readonly editor?: ReactNode;
   readonly actions?: ReactNode;
 }) => {
   const { t, locale } = usePreferences();
-  const { samples } = useFiles();
+  const { samples, stored } = useFiles();
+  const { citations } = state;
   const cited = message.contentParts.flatMap((part) =>
     part.type === 'citation_ref'
       ? citations.filter((citation) => citation.id === part.citationId)
@@ -116,14 +118,17 @@ const MessageCard = ({
         switch (part.type) {
           case 'artifact_ref':
             return <ArtifactReference key={index} id={part.artifactId} />;
-          case 'attachment_ref':
+          case 'attachment_ref': {
+            const isIt = ({ id }: { readonly id: Uuid }): boolean => id === part.fileId;
+            const file = samples.find(isIt) ?? stored?.find(isIt);
             return (
               <p key={index} className="helper">
-                {t('history.attached', {
-                  name: samples.find(({ id }) => id === part.fileId)?.displayName ?? part.fileId,
-                })}
+                {!file && stored
+                  ? t('context.attachedGone')
+                  : t('history.attached', { name: file?.displayName ?? part.fileId })}
               </p>
             );
+          }
           case 'tool_call_result':
             return (
               <p key={index} className="helper">
@@ -135,6 +140,7 @@ const MessageCard = ({
         }
       })}
       <Sources citations={cited} />
+      {message.usedContext && <UsedContext items={message.usedContext} state={state} />}
       {actions}
     </article>
   );
@@ -269,7 +275,7 @@ export const Conversation = ({
         <li key={`after-${turn.previousId ?? 'nothing'}`}>
           <MessageCard
             message={first}
-            citations={state.citations}
+            state={state}
             modelName={modelName}
             editor={
               edited !== undefined && (
@@ -299,12 +305,7 @@ export const Conversation = ({
     return (
       <li key={first?.id} className={group.length > 1 ? 'comparison' : undefined}>
         {group.map((message) => (
-          <MessageCard
-            key={message.id}
-            message={message}
-            citations={state.citations}
-            modelName={modelName}
-          />
+          <MessageCard key={message.id} message={message} state={state} modelName={modelName} />
         ))}
       </li>
     );
@@ -336,6 +337,7 @@ export const Conversation = ({
         <ArtifactTile key={artifact.id} artifact={artifact} />
       ))}
       <Sources citations={run.citations} />
+      {run.usedContext && <UsedContext items={run.usedContext} state={state} />}
       <div ref={liveEndRef} className="live-end" />
     </li>
   );

@@ -323,7 +323,7 @@ export const en = {
   'server.gateTitle': 'Sign in to AI Hub',
   'server.gateIntro': 'This page comes from the local AI Hub server on this computer.',
   'server.gateStorage':
-    'Conversations stay in this browser after you sign out, and they are not encrypted. Other people who use this browser may be able to read them, even though this page does not show them.',
+    'Conversations stay in this browser after you sign out, and they are not encrypted. Other people who use this browser may be able to read them, even though this page does not show them. Projects, notes and files are stored on the local server.',
   'server.signInTitle': 'You have an account',
   'server.inviteTitle': 'You have an invite',
   'server.invite': 'Invite code',
@@ -337,7 +337,7 @@ export const en = {
     'At least 12 characters. Do not use a password from another service. A forgotten password cannot be recovered.',
   'server.consentTitle': 'Your data on this server',
   'server.consentBody':
-    'The server stores the made-up name, the sample email address, this consent, the simulated answers and the credit records. Your instructions are sent to the server to run them, but they are not stored there. You can export and delete your data at any time.',
+    'The server stores the made-up name, the sample email address, this consent, your projects, the simulated answers and the credit records. Project notes and files are stored only after you agree to that separately. Your instructions are sent to the server to run them, but they are not stored there. You can export and delete your data at any time.',
   'server.consentAgree': 'I agree and will only use sample data.',
   'server.redeem': 'Create account',
   'server.signIn': 'Sign in',
@@ -367,7 +367,7 @@ export const en = {
     'Try to sign in to that account. If it works, the account was not deleted and you can delete it again. If it does not, you can delete its data from this browser only.',
   'server.localAsk': 'Delete the data of that account from this browser?',
   'server.localWhat':
-    'The conversations, projects and notes of that account are stored only in this browser and will be lost. The account on the server is not deleted by this. This cannot be undone.',
+    'The conversations and drafts of that account are stored only in this browser and will be lost. The account on the server with its projects, notes and files is not deleted by this. This cannot be undone.',
   'server.localFailed':
     'The data could not be deleted yet. Close other AI Hub tabs, make sure that the server is running, then try again.',
   'server.localOnlyDeleted':
@@ -431,16 +431,16 @@ export const en = {
   'server.signOutBody': 'Tasks that are running are still finished on the server.',
   'server.exportTitle': 'Export your data',
   'server.exportBody':
-    'One JSON file with the account data on the server and the conversations, projects and notes in this browser. The file is not encrypted.',
+    'One JSON file with the account data on the server, including projects, notes and the content of all stored files, and the conversations in this browser. The file is not encrypted.',
   'server.exportAction': 'Download my data',
   'server.exportDone': 'Your data was downloaded.',
   'server.deleteTitle': 'Delete the account',
   'server.deleteIntro':
-    'The account is deleted from the server. Once the server confirms it, its data is deleted from this browser. Data in other browsers is not deleted.',
+    'The account is deleted from the server with its projects, notes and files. Once the server confirms it, its data is deleted from this browser. Data in other browsers is not deleted.',
   'server.deleteAction': 'Delete my account',
   'server.deleteAsk': 'Delete this account?',
   'server.deleteWhat':
-    'The name, email address, password, sessions, answers on the server, and the conversations, projects and notes in this browser will be deleted. You cannot sign in again. This cannot be undone.',
+    'The name, email address, password, sessions, answers, projects, notes and files on the server, and the conversations in this browser will be deleted. You cannot sign in again. This cannot be undone.',
   'server.deleteKept':
     'The server keeps the credit records, the version, language and times of the consent, and a record that the account was deleted. They carry only the random number of the account. The mark that the invite was used and the counter of sign-in attempts also stay.',
   'server.deleteRunning':
@@ -450,13 +450,13 @@ export const en = {
   'server.deleteNotNoted':
     'Nothing was deleted yet. This browser cannot store data right now, so an interrupted deletion could not be finished later. Allow this page to store data or free up storage space, then try again.',
   'server.aboutStorage':
-    'The conversations, drafts, projects, notes and preferences of this account are stored in this browser without encryption, also after you sign out. The local server on this computer stores the account, the answers and the credits. Nothing is sent to the internet.',
+    'The conversations, drafts and preferences of this account are stored in this browser without encryption, also after you sign out. The local server on this computer stores the account, projects, notes, files, answers and credits. Nothing is sent to the internet.',
   'server.dataTitle': 'The data is stored on this computer',
   'server.dataDelete': 'On the Account page, you can export all data and delete the account.',
   'server.resetAction': 'Delete data in this browser',
   'server.resetTitle': 'Delete the data in this browser?',
   'server.resetBody':
-    'The conversations, drafts, projects, notes and note consent of this account in this browser will be deleted. The account, the answers on the server and the credits stay until the account is deleted. The language returns to Bahasa Indonesia, the theme returns to dark and the introduction is shown again. This cannot be undone.',
+    'The conversations and drafts of this account in this browser will be deleted. The account, projects, notes, files, answers on the server and credits stay. The language returns to Bahasa Indonesia, the theme returns to dark and the introduction is shown again. This cannot be undone.',
   'server.resetDone': 'The data in this browser was deleted.',
   'server.resetElsewhere': 'The data in this browser was deleted in another tab.',
   'server.resetElsewhereStopped':
@@ -464,9 +464,104 @@ export const en = {
   'server.stateReset': 'The data in this browser was deleted. Run the task again.',
   'server.historyDelete':
     'All messages in it will be deleted from this browser. A task running in this conversation will be stopped. The copy of the answers on the server stays until the account is deleted. This cannot be undone.',
-  'server.projectDelete':
-    'Its notes and conversations will also be deleted from this browser. A task running in this project will be stopped. The copy of the answers on the server stays until the account is deleted. This cannot be undone.',
   'server.conversationsIntro': 'All conversations of this account in this browser.',
+
+  'memory.title': 'Project notes and files',
+  'memory.askTitle': 'Save project notes and files?',
+  'memory.what':
+    'If you agree, the local server on this computer stores the notes you write and the files you upload to a project. Nothing is sent to the internet.',
+  'memory.use':
+    'A task reads them only if you choose them for that task. Every answer shows what was used.',
+  'memory.change':
+    'You can withdraw this consent at any time, in the project or in Settings. All notes and uploaded files are then deleted from the server.',
+  'memory.allow': 'Agree and store',
+  'memory.declined':
+    'Nothing was saved. What you entered is still here, and you can still use this project.',
+  'memory.statusOn': 'You agreed to storing project notes and files on {time}.',
+  'memory.statusOff':
+    'There is no consent to store project notes and files. You are asked when you first save a note or upload a file.',
+  'memory.withdrawTitle': 'Withdraw consent for all projects?',
+  'memory.withdrawBody':
+    'Deleted from the server, in all projects: {notes, plural, one {{notes, number} note} other {{notes, number} notes}} and {files, plural, one {{files, number} uploaded file} other {{files, number} uploaded files}}. Tasks that are using them will be stopped. This cannot be undone.',
+  'memory.withdrawConfirm': 'Withdraw and delete everything',
+  'memory.withdrawn':
+    'Consent withdrawn. All notes and uploaded files were deleted from the server.',
+  'memory.answersStay':
+    'Answers that repeat something from a note or file stay in the conversation until you delete that conversation. The copy of the answers on the server stays until the account is deleted.',
+  'memory.changed':
+    'The consent for project notes and files has changed somewhere else, so this was not carried out. What you entered is still here. Check the consent in the project, then try again.',
+  'memory.choiceLost':
+    'The notes, files or consent of the project have changed. Choose again what may be used before you run the task.',
+  'memory.space': 'Your files use {used} of {limit}.',
+  'memory.itemGone':
+    'This data no longer exists or was changed somewhere else. The page now shows the latest state.',
+  'memory.projectLimit':
+    'You have reached the largest number of projects. Delete one you do not need, then try again.',
+  'memory.noteLimit':
+    'You have reached the largest number of notes. Your note is not saved yet. Delete another note, then try again.',
+  'memory.noteDelete':
+    'This note will be deleted from the server. A task that is using it will be stopped. This cannot be undone.',
+  'memory.projectDelete':
+    'Deleted together with this project: {notes, plural, one {{notes, number} note} other {{notes, number} notes}} and {files, plural, one {{files, number} file} other {{files, number} files}} from the server, and {conversations, plural, one {{conversations, number} conversation} other {{conversations, number} conversations}} from this browser.',
+  'memory.projectDeleteMore':
+    'A task running in this project will be stopped. Conversations in other browsers stay, but without a project. The copy of the answers on the server stays until the account is deleted. This cannot be undone.',
+  'memory.deletionWaiting':
+    'The deletion of the project “{name}” is not finished, because the server has not answered yet. It continues by itself, also after this page is opened again.',
+  'memory.deletionWaitingHere':
+    'The deletion of a project is not finished. It continues by itself, also after this page is opened again.',
+  'memory.deletionRefused':
+    'The server did not delete the project “{name}”. The project and its conversations are still there.',
+  'file.title': 'Project files',
+  'file.empty': 'No files yet.',
+  'file.rules':
+    'Text files only: .txt, .md or .csv in UTF-8. At most {size} for each file and {count, number} files for each project.',
+  'file.choose': 'Choose files',
+  'file.drop': 'You can also drag files into this box.',
+  'file.sending': 'Uploading {name}…',
+  'file.result':
+    '{stored, plural, one {{stored, number} file} other {{stored, number} files}} saved, {failed, number} not saved.',
+  'file.waiting': 'Waiting',
+  'file.uploading': 'Uploading now',
+  'file.stored': 'Saved',
+  'file.unsentTitle': 'Uploads',
+  'file.retry': 'Try to upload again: {name}',
+  'file.retryShort': 'Try again',
+  'file.dismiss': 'Remove from the list of uploads: {name}',
+  'file.meta': '{kind}, {size}, {time}',
+  'file.download': 'Download file: {name}',
+  'file.delete': 'Delete file: {name}',
+  'file.deleteTitle': 'Delete this file?',
+  'file.deleteBody':
+    'The file “{name}” will be deleted from the server. A task that is using it will be stopped. This cannot be undone.',
+  'file.deleteConfirm': 'Delete file',
+  'file.deleted': 'File deleted.',
+  'file.wrongKind': 'This kind of file cannot be uploaded. Choose a .txt, .md or .csv file.',
+  'file.wrongName':
+    'This file name cannot be used. Rename the file without / \\ : * ? " < > | and with at most 150 characters.',
+  'file.tooLarge': 'This file is too large. The largest size is {size}.',
+  'file.noContent': 'This file is empty.',
+  'file.notText':
+    'The content of this file is not UTF-8 text. Save it again as UTF-8 text, then try again.',
+  'file.unreadable': 'The browser could not read this file. Choose the file again.',
+  'file.noRoom': 'There is not enough storage space. Delete another file, then try again.',
+  'file.tooMany':
+    'This project already has {count, number} files, which is the limit. Delete another file, then try again.',
+  'file.noConsent':
+    'The file is not saved, because you have not agreed to storing it. Try again to see the question.',
+  'file.refused':
+    'The server did not accept this file. The project may have been deleted somewhere else.',
+  'context.choose': 'Project files for this task',
+  'context.limit': 'At most {count, number} files. Only a part of a long file is used.',
+  'context.useProject': 'Search the project notes and files',
+  'context.title': 'Used from the project',
+  'context.none': 'No project notes or files were used.',
+  'context.note': 'Note: {text}',
+  'context.file': 'File: {name}',
+  'context.partial': 'only a part',
+  'context.noteGone': 'Deleted note',
+  'context.fileGone': 'Deleted file',
+  'context.attachedGone': 'Attachment: deleted file',
+  'server.projectsIntro': 'Keep related conversations, notes and files together.',
 
   'error.title': 'Something went wrong',
   'error.invalidInput': 'The request is not valid. Check your input and try again.',
