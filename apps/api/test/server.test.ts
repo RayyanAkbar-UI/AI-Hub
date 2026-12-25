@@ -517,6 +517,7 @@ describe.skipIf(!canRunPostgres)('local server', () => {
       ['GET', '/files/:id/download', 'item'],
       ['DELETE', '/artifacts/:id', 'item'],
       ['GET', '/artifacts/:id/download', 'item'],
+      ['GET', '/artifacts/:id/preview', 'item'],
       ['PUT', '/consents/project-memory', 'own'],
       ['GET', '/admin/beta/spend', 'admin'],
       ['POST', '/admin/beta/pause', 'admin'],

@@ -254,6 +254,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@ai-hub/artifacts':
+        specifier: workspace:*
+        version: link:../../workers/artifacts
       '@ai-hub/config':
         specifier: workspace:*
         version: link:../../packages/config

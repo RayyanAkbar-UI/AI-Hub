@@ -28,6 +28,7 @@ After an approved change, raise `CONTRACT_VERSION`, run `pnpm contracts:write` a
 | 2.3.0 | Bodies of the local server's `/api/v1` and three error codes for P2-02, see below. No existing field changed. |
 | 2.4.0 | The place of a new question and the decision about an action, for P2-03, see below. One optional field, no stored field changed. |
 | 2.5.0 | Plans of documents, stored files, the library of projects and notes on the local server, and the event `context.used`, for Phase 3. [ADR-015](ADR-015-files-projects-memory.md) lists them. |
+| 2.6.0 | `ArtifactPreview`, `GET /artifacts/:id/preview` and `FileStore.previewArtifact`, for P3-03, see below. No existing field changed. |
 
 ### Error codes of 2.2.0
 
@@ -78,6 +79,13 @@ After `SERVER_FAILED`, the outcome can be unknown. A client repeats the request 
 - The field needs a `conversationId` and excludes a `questionId`, which answers a stored question again. A message that is not in the conversation is refused with `INVALID_INPUT`. If the conversation itself is no longer stored, the question starts a new one, as before.
 - Stored data keeps its form, because `Message.parentId` exists since 1.0.0. An older tab can read branches. It shows them one below the other.
 - `POST /runs/:id/decision` takes a `DecideActionRequest` and returns the `Job`. It follows the rules of `decideApproval`: the same decision again changes nothing, and a different, late or unknown one gets `INVALID_INPUT`.
+
+### Preview of 2.6.0
+
+- `ArtifactPreview` is what a created file holds, as text to look at. It has at most 60 sections and as many characters as a plan. The renderer makes it from the same plan as the file, so nothing ever has to read the file.
+- `isPartial` says that the file holds more. Large sheets are cut: a table of a preview has the 12 columns and 200 rows that every table of a document may have.
+- `GET /artifacts/:id/preview` answers with it, and with `INVALID_INPUT` if the file does not exist for this person.
+- It is not in `AccountExport`, because the file itself is.
 
 ## Changes to the draft in docs/04
 

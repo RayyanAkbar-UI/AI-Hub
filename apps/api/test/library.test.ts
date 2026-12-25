@@ -1,10 +1,12 @@
 import {
   AccountExportSchema,
+  ArtifactPreviewSchema,
   ErrorSchema,
   LibrarySchema,
   MAX_FILES_PER_PROJECT,
   MAX_STORED_BYTES,
   MAX_UPLOAD_BYTES,
+  type Artifact,
   type ErrorCode,
   type Estimate,
   type Job,
@@ -18,7 +20,14 @@ import { canRunPostgres } from '@ai-hub/storage/test-cluster';
 import { createHash, randomUUID } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createTestServer, start, taskRequest, type Person, type TestServer } from './support.ts';
+import {
+  createTestServer,
+  previewOf,
+  start,
+  taskRequest,
+  type Person,
+  type TestServer,
+} from './support.ts';
 
 const refusalOf = async (response: Response): Promise<[number, ErrorCode]> => {
   const { code } = ErrorSchema.parse(await response.json());
@@ -30,6 +39,11 @@ const OTHER_CONTENT = [409, 'INVALID_INPUT'];
 const FORBIDDEN = [403, 'FORBIDDEN'];
 const RESET = [409, 'STATE_RESET'];
 const FULL = [409, 'QUOTA_EXCEEDED'];
+
+const FILE_TEXT = 'isi laporan';
+/** What a created file takes of the space: its bytes and its preview. */
+const spaceOf = ({ sizeBytes }: Artifact, text: string): number =>
+  sizeBytes + Buffer.byteLength(JSON.stringify(previewOf(text)));
 
 const base64 = (content: string | Buffer): string => Buffer.from(content).toString('base64');
 
@@ -113,7 +127,7 @@ describe.skipIf(!canRunPostgres)('projects, notes, files and memory', { timeout:
     events.flatMap((event) => (event.kind === 'context.used' ? [event.payload.items] : []));
   const textIn = (events: readonly RunEvent[]): string =>
     events.map((event) => (event.kind === 'text.delta' ? event.payload.text : '')).join('');
-  const createFile = async (person: Person, content = 'isi laporan') => {
+  const createFile = async (person: Person, content = FILE_TEXT) => {
     const { id: runId } = await start(person, taskRequest(`file ${content}`));
     const events = await person.events(runId);
     const ready = events.find((event) => event.kind === 'artifact.ready');
@@ -334,7 +348,7 @@ describe.skipIf(!canRunPostgres)('projects, notes, files and memory', { timeout:
       );
       expect(answers.filter(({ status }) => status === 200)).toHaveLength(19);
       const { storedBytes } = await act.library();
-      expect(storedBytes).toBe(19 * MAX_UPLOAD_BYTES + 1 + artifact.sizeBytes);
+      expect(storedBytes).toBe(19 * MAX_UPLOAD_BYTES + 1 + spaceOf(artifact, FILE_TEXT));
       const rest = Buffer.alloc(MAX_STORED_BYTES - storedBytes, 'a');
       await ok(act.upload(projectId, randomUUID(), rest));
       expect(await refusalOf(await act.upload(projectId, randomUUID(), 'x'))).toEqual(FULL);
@@ -383,6 +397,7 @@ describe.skipIf(!canRunPostgres)('projects, notes, files and memory', { timeout:
         ['DELETE', (id) => `/artifacts/${id}`, artifact.id, { epoch }],
         ['GET', (id) => `/files/${id}/download`, fileId],
         ['GET', (id) => `/artifacts/${id}/download`, artifact.id],
+        ['GET', (id) => `/artifacts/${id}/preview`, artifact.id],
       ];
       for (const [method, path, id, body] of tries) {
         for (const tried of [id, randomUUID(), 'not-an-id']) {
@@ -493,7 +508,7 @@ describe.skipIf(!canRunPostgres)('projects, notes, files and memory', { timeout:
         files: [],
         artifacts: [{ id: artifact.id }],
         memoryRevision: 2,
-        storedBytes: artifact.sizeBytes,
+        storedBytes: spaceOf(artifact, FILE_TEXT),
       });
       // The language of the consent stays the one that was on the screen when it was given.
       expect(library.memoryConsents).toMatchObject([{ displayedLocale: 'id' }]);
@@ -953,6 +968,34 @@ describe.skipIf(!canRunPostgres)('projects, notes, files and memory', { timeout:
       expect((await act.library()).artifacts).toEqual([artifact]);
       const { resultRefs } = await person.json<Job>('GET', `/runs/${runId}`);
       expect(resultRefs).toContainEqual({ type: 'artifact', artifactId: artifact.id });
+    });
+
+    it('has a preview for its owner, which counts and is deleted with it', async () => {
+      const { person, act } = await prepare('x', 'x');
+      const before = (await act.library()).storedBytes;
+      const { artifact } = await createFile(person);
+      expect((await act.library()).storedBytes).toBe(before + spaceOf(artifact, FILE_TEXT));
+      const path = `/artifacts/${artifact.id}/preview`;
+      const response = await person.send('GET', path);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      expect(ArtifactPreviewSchema.parse(await response.json())).toEqual(previewOf(FILE_TEXT));
+      await ok(act.remove(`/artifacts/${artifact.id}`));
+      expect((await act.library()).storedBytes).toBe(before);
+      expect(await refusalOf(await person.send('GET', path))).toEqual(NOT_FOUND);
+    });
+
+    it('is found again if the answer of the database was lost', async () => {
+      const { person, act } = await prepare();
+      server.breakNextCommit('artifact.ready', 'after');
+      const { events, artifact } = await createFile(person);
+      expect(events.map(({ kind }) => kind)).toEqual([
+        'run.started',
+        'artifact.ready',
+        'text.delta',
+        'usage.reported',
+        'run.completed',
+      ]);
+      expect((await act.library()).artifacts).toEqual([artifact]);
     });
 
     it('is not stored if its event is not, and the other way round', async () => {

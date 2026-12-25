@@ -10,6 +10,7 @@
     "start": "node --env-file-if-exists=../../.env src/commands/start.ts"
   },
   "dependencies": {
+    "@ai-hub/artifacts": "workspace:*",
     "@ai-hub/config": "workspace:*",
     "@ai-hub/contracts": "workspace:*",
     "@ai-hub/fixtures": "workspace:*",

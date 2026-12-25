@@ -103,6 +103,7 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
       ['GET', '/library'],
       ['GET', `/files/${file}/download`],
       ['GET', `/artifacts/${artifact}/download`],
+      ['GET', `/artifacts/${artifact}/preview`],
       ['POST', '/projects', { id: project, title: 'x', epoch }],
       ['PUT', '/consents/project-memory', { ...consent, memoryRevision: 1, epoch }],
       ...changes,

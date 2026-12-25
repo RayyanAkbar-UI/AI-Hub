@@ -1,5 +1,6 @@
 import { AiHubError, type AiHubErrorData, type ErrorCode, type Uuid } from '@ai-hub/contracts';
 import { StorageError, type StorageRefusal } from '@ai-hub/storage';
+import type { FailureReason } from './executor.ts';
 
 /** HTTP status, English text for logs and whether the interface may offer another try. */
 const ANSWERS = {
@@ -26,9 +27,13 @@ const ANSWERS = {
 export type FailureStatus = (typeof ANSWERS)[ErrorCode][0] | 404;
 
 /** The text is always one of the fixed ones above, never something a model or driver said. */
-export const errorData = (code: ErrorCode, requestId: Uuid): AiHubErrorData => {
+export const errorData = (
+  code: ErrorCode,
+  requestId: Uuid,
+  reason?: FailureReason,
+): AiHubErrorData => {
   const [, humanMessage, retryable] = ANSWERS[code];
-  return { code, humanMessage, requestId, retryable, details: {} };
+  return { code, humanMessage, requestId, retryable, details: reason ? { reason } : {} };
 };
 
 export class Refusal extends Error {

@@ -6,7 +6,13 @@ import {
   type TaskRequest,
   type Uuid,
 } from '@ai-hub/contracts';
-import { findScript, mockModels } from '@ai-hub/fixtures';
+import {
+  contextSummary,
+  findScript,
+  mockModels,
+  samplePlanFor,
+  type Script,
+} from '@ai-hub/fixtures';
 import { chunkText, DEFAULT_SEED } from './chunks.ts';
 import { MOCK_ANSWER_PRICE } from './prices.ts';
 import { createEvents, createFail, type ModelCall, type ModelProvider } from './provider.ts';
@@ -46,6 +52,13 @@ const REFUSALS: Partial<Record<MockScenario, readonly [ErrorCode, string, retrya
   rate_limited: ['RATE_LIMITED', 'Simulated: too many requests', true],
 };
 const SLOW_PAUSES = 8;
+
+/** The simulated model only counts what it was given. Nothing in it can change what it does. */
+const aboutGiven = ({ given, locale }: ModelCall): Script => {
+  if (!given) return [];
+  const count = (kind: 'note' | 'file') => given.filter(({ source }) => source === kind).length;
+  return [`\n\n${contextSummary({ notes: count('note'), files: count('file') }, locale)}`];
+};
 
 /**
  * Returns prepared text for one model call. It opens no connection, and nothing in this
@@ -90,7 +103,7 @@ export const createMockProvider = (options: MockProviderOptions): MockProvider =
       outputFormat: request.outputFormat,
       modelId: request.modelId,
     });
-    for (const part of script) {
+    for (const part of [...script, ...aboutGiven(call)]) {
       if (typeof part !== 'string') {
         yield event('citation.added', part);
         continue;
@@ -142,6 +155,13 @@ export const createMockProvider = (options: MockProviderOptions): MockProvider =
   return {
     listModels: async () => mockModels,
     stream,
+    // The same prepared content for every request. The texts of the project do not reach it.
+    describeDocument: async (request, format, signal, { locale, stage }) => {
+      const refusal = REFUSALS[options.scenario?.(request, stage) ?? 'normal'];
+      if (refusal) throw fail(...refusal);
+      await pause(signal);
+      return JSON.stringify(samplePlanFor(format, locale));
+    },
     // An estimate covers all answers of a task and belongs to an epoch. See the orchestrator.
     estimate: unsupported,
     startJob: unsupported,

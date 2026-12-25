@@ -24,6 +24,8 @@ export const DOCUMENT_LIMITS = {
   chartSeries: 6,
 } as const;
 
+export const MAX_PREVIEW_SECTIONS = 60;
+
 /** Office files and PDF cannot hold control characters or half of a character. */
 const isPrintable = (text: string): boolean =>
   text.isWellFormed() && !/[\p{Cc}\uFFFE\uFFFF]/u.test(text);
@@ -237,7 +239,8 @@ export const SlideSchema = z.discriminatedUnion('layout', [
 ]);
 export type Slide = z.infer<typeof SlideSchema>;
 
-const charsOf = (value: unknown): number => {
+/** How `DOCUMENT_LIMITS.totalChars` counts: every text of a plan, also the names of its kinds. */
+export const charsOf = (value: unknown): number => {
   if (typeof value === 'string') return value.length;
   if (value === null || typeof value !== 'object') return 0;
   return Object.values(value).reduce<number>((sum, part) => sum + charsOf(part), 0);
@@ -290,3 +293,27 @@ export const RenderRequestSchema = z.strictObject({
   createdAt: TimestampSchema,
 });
 export type RenderRequest = z.infer<typeof RenderRequestSchema>;
+
+/**
+ * What a created file holds, as text to look at (contract 2.6.0). The renderer makes it from the
+ * same plan as the file: a sheet is a section with a table of the calculated and formatted values,
+ * a slide is a section, and a chart is a table of its numbers. It is never read from the file.
+ */
+export const ArtifactPreviewSchema = z
+  .strictObject({
+    sections: z
+      .array(
+        z.strictObject({
+          title: line(200).nullable(),
+          /** Empty for a slide that has only a title. */
+          blocks: z.array(DocumentBlockSchema).max(DOCUMENT_LIMITS.blocks),
+        }),
+      )
+      .max(MAX_PREVIEW_SECTIONS),
+    /** The file holds more than this. */
+    isPartial: z.boolean(),
+  })
+  .refine((preview) => charsOf(preview) <= DOCUMENT_LIMITS.totalChars, {
+    error: 'The preview has too much text',
+  });
+export type ArtifactPreview = z.infer<typeof ArtifactPreviewSchema>;

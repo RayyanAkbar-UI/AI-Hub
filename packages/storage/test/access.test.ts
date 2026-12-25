@@ -181,8 +181,8 @@ describe.skipIf(!canRunPostgres)('access to the database', () => {
       asServer(
         attacker,
         `INSERT INTO artifacts (owner_id, id, run_id, display_name, mime, extension, sha256,
-           size_bytes, content)
-         VALUES ($1, gen_random_uuid(), $2, 'a.pdf', 'a/b', 'pdf', repeat('a', 64), 1, 'x')`,
+           size_bytes, content, preview)
+         VALUES ($1, gen_random_uuid(), $2, 'a.pdf', 'a/b', 'pdf', repeat('a', 64), 1, 'x', '{}')`,
         [attacker.id, run.id],
       ),
     ).rejects.toEqual(noReference);

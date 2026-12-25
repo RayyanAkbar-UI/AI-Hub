@@ -25,6 +25,8 @@ export interface ScriptQuery {
   readonly outcome?: ApprovalOutcome | undefined;
   /** The critique of a council failed, so the synthesis has only the draft. */
   readonly critiqueFailed?: boolean | undefined;
+  /** The task creates a real file. Otherwise it delivers a prepared one. */
+  readonly makesFile?: boolean | undefined;
 }
 
 /** Every scripted answer starts with this, also after it is copied out of the app. */

@@ -10,7 +10,7 @@ import {
   StoredConsentSchema,
   UsedContextListSchema,
 } from './content.ts';
-import { DocumentPlanSchema, RenderRequestSchema } from './documents.ts';
+import { ArtifactPreviewSchema, DocumentPlanSchema, RenderRequestSchema } from './documents.ts';
 import { ErrorSchema } from './errors.ts';
 import { StoredFileSchema } from './files.ts';
 import { JobSchema, RunEventSchema } from './jobs.ts';
@@ -79,6 +79,7 @@ const schemas = {
   StoredFile: StoredFileSchema,
   DocumentPlan: DocumentPlanSchema,
   RenderRequest: RenderRequestSchema,
+  ArtifactPreview: ArtifactPreviewSchema,
   Library: LibrarySchema,
   CreateProjectRequest: CreateProjectRequestSchema,
   SaveNoteRequest: SaveNoteRequestSchema,
@@ -120,6 +121,10 @@ const crossFieldRules = {
     'all text together and all cells together stay within DOCUMENT_LIMITS',
   ],
   RenderRequest: ['plan follows the rules of DocumentPlan'],
+  ArtifactPreview: [
+    'blocks follow the rules of DocumentPlan',
+    'all text together stays within DOCUMENT_LIMITS.totalChars',
+  ],
   StoredFile: ['displayName has no control characters and no dot or space at its end'],
   UploadFileRequest: [
     'name follows the rule of StoredFile.displayName',

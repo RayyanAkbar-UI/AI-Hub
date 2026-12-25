@@ -206,6 +206,35 @@ describe.skipIf(!canRunPostgres)('projects, notes and files on the server', () =
     });
   });
 
+  it('give a created file and its preview, also after a lost answer', async () => {
+    const { profile, client } = await enter();
+    const { id: runId } = await begin(
+      client,
+      task('Laporan', {
+        taskType: 'create',
+        outputFormat: 'pdf',
+        toolPolicy: { allowedCapabilities: ['tools'], requireApproval: true },
+      }),
+    );
+    await collect(client, runId);
+    await client.refreshLibrary();
+    const [artifact] = (await client.loadState()).artifacts;
+    const id = artifact?.id ?? '';
+    expect(artifact?.extension).toBe('pdf');
+    expect((await client.files.downloadArtifact(id)).artifact).toEqual(artifact);
+
+    profile.fail(/^GET \/artifacts\/.*\/preview$/, 'lost', 2);
+    const { sections, isPartial } = await client.files.previewArtifact(id);
+    expect([sections[0]?.title, isPartial]).toEqual(['Contoh laporan penjualan bulanan', false]);
+
+    await client.files.deleteArtifact({ id, epoch: (await client.loadState()).epoch });
+    for (const unknown of [id, randomUUID(), '../me']) {
+      await expect(client.files.previewArtifact(unknown)).rejects.toMatchObject({
+        data: { code: 'INVALID_INPUT' },
+      });
+    }
+  });
+
   it('give no file to a page whose session ended while it was on its way', async () => {
     const { profile, tab, client } = await enter();
     const { file } = await fill(client);

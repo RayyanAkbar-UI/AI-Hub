@@ -27,6 +27,8 @@ describe('the total time of a task', () => {
     ['council', undefined, 363],
     // One answer, 12 pauses and 2 minutes to approve.
     ['agent', undefined, 243],
+    // One answer, 16 pauses, the description of the file and 30 seconds to make it.
+    ['create', undefined, 183],
   ] as const)('covers every part of "%s"', (taskType, others, seconds) => {
     const request = makeRequest({
       taskType,

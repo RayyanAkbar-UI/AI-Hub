@@ -40,6 +40,8 @@ export interface Workbook {
   readonly createdAt: string;
   /** Stands in the first row of every sheet, which is repeated on every printed page. */
   readonly label: string | undefined;
+  /** The calculated cells of each sheet, if the caller already has them. */
+  readonly values?: readonly CellValue[][][];
 }
 
 const MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
@@ -114,6 +116,21 @@ const shownText = (
     : formatter.number(value.value, used);
 };
 
+/** The text of one cell, as a person sees it in Excel. */
+export const shownCell = (
+  { rows, columns }: Sheet,
+  values: readonly (readonly CellValue[])[],
+  row: number,
+  column: number,
+  formatter: Formatter,
+): string =>
+  shownText(
+    values[row]?.[column] ?? { type: 'empty' },
+    columns[column]?.format ?? 'general',
+    isDateCell(rows[row]?.[column]),
+    formatter,
+  );
+
 /** In letters of Excel. Text is wrapped at the largest width, a number always has room. */
 const MIN_WIDTH = 9;
 const MAX_TEXT_WIDTH = 48;
@@ -132,7 +149,7 @@ const sheetParts = async (
 ): Promise<{ xml: string; chart: string | undefined; range: string }> => {
   const { columns, rows, name, chart } = sheet;
   const { label, locale } = book;
-  const values = await calculateSheet(sheet, pace);
+  const values = book.values?.[number - 1] ?? (await calculateSheet(sheet, pace));
   const headerRow = label === undefined ? 1 : 2;
   const widths = columns.map(({ header }) => Math.min(lettersOf(header), MAX_TEXT_WIDTH / 2));
   const lines: string[] = [];
@@ -247,7 +264,7 @@ const drawing = (columns: number, row: number): string =>
   `${XML}<xdr:wsDr xmlns:xdr="${DRAWING}/spreadsheetDrawing" xmlns:a="${DRAWING}/main"><xdr:oneCellAnchor><xdr:from><xdr:col>${columns + 1}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${row}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="6480000" cy="3780000"/><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="2" name="Chart 1"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>${chartFrame('rId1')}</xdr:graphicFrame><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>`;
 
 /** Excel keeps the name "History" for itself, whatever the case. Such a sheet gets underscores. */
-const withFreeNames = (sheets: readonly Sheet[]): Sheet[] => {
+export const withFreeNames = (sheets: readonly Sheet[]): Sheet[] => {
   const taken = new Set(sheets.map(({ name }) => name.toLowerCase()));
   return sheets.map((sheet) => {
     if (sheet.name.toLowerCase() !== 'history') return sheet;

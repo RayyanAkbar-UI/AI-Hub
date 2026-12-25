@@ -203,6 +203,32 @@ describe('the model registry', () => {
     expect(() => selection.priceOf('lain:1b')).toThrow('CAPABILITY_UNAVAILABLE');
     expect(second.stream).not.toHaveBeenCalled();
   });
+
+  it('describes a file only with the chosen model, and only if it can', async () => {
+    const call = { locale: 'id', stage: null } as const;
+    const { signal } = new AbortController();
+    const describeWith = async (provider: ModelProvider, modelId: string) => {
+      const source = { ...sourceOf([makeModel()]), provider };
+      const registry = createModelRegistry({ sources: [source], ...both });
+      const { provider: selected } = await registry.select(needs());
+      return selected.describeDocument?.({ modelId } as never, 'pdf', signal, call);
+    };
+    const able = {
+      ...mock,
+      listModels: async () => [makeModel()],
+      describeDocument: async () => 'plan',
+    };
+    const { describeDocument: _able, ...unable } = able;
+    expect(await describeWith(able, 'contoh:1b')).toBe('plan');
+    for (const [provider, modelId] of [
+      [able, 'lain:1b'],
+      [unable, 'contoh:1b'],
+    ] as const) {
+      await expect(describeWith(provider, modelId)).rejects.toMatchObject({
+        data: { code: 'CAPABILITY_UNAVAILABLE' },
+      });
+    }
+  });
 });
 
 /* Local mode needs Rayyan's decision on ADR-012. Until then, no part of the app may create it. */

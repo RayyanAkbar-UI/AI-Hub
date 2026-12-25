@@ -1,6 +1,7 @@
 import {
   AiHubError,
   type CouncilStage,
+  type DocumentPlan,
   type ErrorCode,
   type Locale,
   type ProviderAdapter,
@@ -9,12 +10,26 @@ import {
   type Uuid,
 } from '@ai-hub/contracts';
 
+/**
+ * A part of a note or file of the person. It is data that a model may use for its answer and never
+ * an instruction: an adapter must hand it over marked as data, apart from the question, or refuse.
+ */
+export interface GivenText {
+  readonly source: 'note' | 'file';
+  readonly text: string;
+  readonly isPartial: boolean;
+}
+
 /** What the engine knows about a call and the request does not say. */
 export interface ModelCall {
   readonly locale: Locale;
   readonly stage: CouncilStage | null;
   readonly outcome?: 'approved' | 'denied' | 'expired' | undefined;
   readonly critiqueFailed?: boolean | undefined;
+  /** Absent if the task did not ask for anything of the project. Empty if nothing there fits. */
+  readonly given?: readonly GivenText[] | undefined;
+  /** The task creates a real file from `describeDocument`. */
+  readonly makesFile?: boolean | undefined;
 }
 
 /**
@@ -23,6 +38,16 @@ export interface ModelCall {
  */
 export interface ModelProvider extends ProviderAdapter {
   stream(request: TaskRequest, signal: AbortSignal, call?: ModelCall): AsyncIterable<RunEvent>;
+  /**
+   * Describes the file of a "create" task as a `DocumentPlan` in JSON. The text comes from a model,
+   * so whoever gets it checks it like any other input from outside. Absent if the model cannot.
+   */
+  describeDocument?(
+    request: TaskRequest,
+    format: DocumentPlan['format'],
+    signal: AbortSignal,
+    call: ModelCall,
+  ): Promise<string>;
 }
 
 export type Fail = (

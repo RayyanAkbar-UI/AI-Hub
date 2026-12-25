@@ -1,5 +1,6 @@
 import {
   AiHubError,
+  ArtifactPreviewSchema,
   CreditStatementSchema,
   EstimateSchema,
   idempotencyPayload,
@@ -12,6 +13,7 @@ import {
   type Account,
   type AiHubClient,
   type Artifact,
+  type ArtifactPreview,
   type CreditStatement,
   type FileStore,
   type Job,
@@ -856,9 +858,26 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
   void library.refresh();
 
   /**
-   * The file as the library describes it. Other bytes count as a lost answer. As with the library,
-   * nobody else can sign in before the last byte is here, and a closed workspace gets nothing.
+   * Reads a file or its preview. As with the library, nobody else can sign in before the last byte
+   * is here, and a closed workspace gets nothing.
    */
+  const readContent = async <T>(
+    path: string,
+    accept: (bytes: Uint8Array<ArrayBuffer>) => T | Promise<T>,
+  ): Promise<T> => {
+    const load = async (): Promise<T> => accept(await http.bytes(path, closing.signal));
+    try {
+      const content = await told(repeat(() => options.withAccount(load), START_ATTEMPTS));
+      if (!isClosed()) return content;
+    } catch (error) {
+      // Deleted in another browser.
+      if (hasCode(error, 'INVALID_INPUT')) void library.refresh();
+      if (!isClosed()) throw error;
+    }
+    throw fail('NOT_SIGNED_IN', 'The session has ended');
+  };
+
+  /** The file as the library describes it. Other bytes count as a lost answer. */
   const download = async <T extends StoredFile | Artifact>(
     kind: 'files' | 'artifacts',
     find: (current: Library) => T | undefined,
@@ -867,20 +886,19 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     const current = library.get();
     const file = current && find(current);
     if (!file) throw fail('INVALID_INPUT', 'Unknown file');
-    const load = async (): Promise<Uint8Array<ArrayBuffer>> => {
-      const bytes = await http.bytes(`/${kind}/${file.id}/download`, closing.signal);
+    const content = await readContent(`/${kind}/${file.id}/download`, async (bytes) => {
       if ((await sha256(bytes)) !== file.sha256) throw new NoAnswerError('These are other bytes');
       return bytes;
-    };
+    });
+    return [file, content];
+  };
+
+  const readPreview = (bytes: Uint8Array): ArtifactPreview => {
     try {
-      const bytes = await told(repeat(() => options.withAccount(load), START_ATTEMPTS));
-      if (!isClosed()) return [file, bytes];
-    } catch (error) {
-      // Deleted in another browser.
-      if (hasCode(error, 'INVALID_INPUT')) void library.refresh();
-      if (!isClosed()) throw error;
+      return ArtifactPreviewSchema.parse(JSON.parse(new TextDecoder().decode(bytes)));
+    } catch {
+      throw new NoAnswerError('The server sent an unknown answer');
     }
-    throw fail('NOT_SIGNED_IN', 'The session has ended');
   };
 
   const files: FileStore = {
@@ -913,6 +931,14 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
         all.artifacts.find((one) => one.id === id),
       );
       return { artifact, bytes };
+    },
+    previewArtifact: async (id) => {
+      await library.ready;
+      // Only an ID that the library has may become a part of an address.
+      if (!library.get()?.artifacts.some((one) => one.id === id)) {
+        throw fail('INVALID_INPUT', 'Unknown file');
+      }
+      return readContent(`/artifacts/${id}/preview`, readPreview);
     },
   };
 

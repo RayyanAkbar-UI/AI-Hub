@@ -1,6 +1,7 @@
 import {
   CitationSchema,
   DEMO_SAMPLES,
+  DocumentPlanSchema,
   MAX_PROMPT_CHARS,
   TaskTypeSchema,
   type CouncilStage,
@@ -8,7 +9,13 @@ import {
 } from '@ai-hub/contracts';
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { DEMO_RESULTS, findScript, type ScriptQuery } from '../src/index.ts';
+import {
+  contextSummary,
+  DEMO_RESULTS,
+  findScript,
+  samplePlanFor,
+  type ScriptQuery,
+} from '../src/index.ts';
 
 const LABELS: Readonly<Record<Locale, string>> = {
   id: 'bukan keluaran model AI',
@@ -147,4 +154,43 @@ describe('sample sources', () => {
     }
     expect(ids.size).toBe(6);
   });
+});
+
+describe('a task that creates a real file', () => {
+  it.each(['id', 'en'] as const)('describes a valid file of each kind in "%s"', (locale) => {
+    for (const format of ['docx', 'xlsx', 'pptx', 'pdf'] as const) {
+      const plan = samplePlanFor(format, locale);
+      expect(DocumentPlanSchema.parse(plan)).toEqual(plan);
+      expect(plan.format).toBe(format);
+      // It never pretends to be about the topic of the person.
+      expect(JSON.stringify(plan)).toContain(
+        locale === 'id'
+          ? 'bukan jawaban atas permintaan tertentu'
+          : 'not an answer to a particular request',
+      );
+    }
+  });
+
+  it('says what is in the file, and the demo keeps its own text', () => {
+    const query = { taskType: 'create', modelId: 'mock-model-a', stage: null } as const;
+    expect(textOf({ ...query, locale: 'id', makesFile: true })).toContain(
+      'Berkas untuk tugas ini berisi laporan contoh dengan nama dan angka fiktif.',
+    );
+    expect(textOf({ ...query, locale: 'en', makesFile: true })).toContain(
+      'The file of this task holds a sample report with invented names and numbers.',
+    );
+    expect(textOf({ ...query, locale: 'id' })).toContain('contoh tetap');
+  });
+});
+
+it.each([
+  ['id', 2, 1, 'menerima 2 catatan dan 1 berkas.'],
+  ['id', 0, 1, 'menerima 1 berkas.'],
+  ['id', 0, 0, 'tidak ada yang dipakai.'],
+  ['en', 2, 1, 'was given 2 notes and 1 file.'],
+  ['en', 1, 0, 'was given 1 note.'],
+  ['en', 0, 3, 'was given 3 files.'],
+  ['en', 0, 0, 'nothing was used.'],
+] as const)('counts in "%s" %i notes and %i files', (locale, notes, files, expected) => {
+  expect(contextSummary({ notes, files }, locale)).toContain(expected);
 });
