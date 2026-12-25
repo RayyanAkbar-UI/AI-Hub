@@ -490,7 +490,7 @@ describe.skipIf(!canRunPostgres)('local server', () => {
     const routes: readonly [
       method: string,
       path: string,
-      kind: 'open' | 'own' | 'run' | 'admin',
+      kind: 'open' | 'own' | 'run' | 'item' | 'admin',
     ][] = [
       ['POST', '/auth/invite/redeem', 'open'],
       ['POST', '/auth/sign-in', 'open'],
@@ -506,6 +506,18 @@ describe.skipIf(!canRunPostgres)('local server', () => {
       ['GET', '/runs/:id/events', 'run'],
       ['POST', '/runs/:id/cancel', 'run'],
       ['POST', '/runs/:id/decision', 'run'],
+      // `library.test.ts` has the tests between two people for these.
+      ['GET', '/library', 'own'],
+      ['POST', '/projects', 'own'],
+      ['DELETE', '/projects/:id', 'item'],
+      ['PUT', '/projects/:id/notes/:noteId', 'item'],
+      ['DELETE', '/projects/:id/notes/:noteId', 'item'],
+      ['POST', '/projects/:id/files', 'item'],
+      ['DELETE', '/files/:id', 'item'],
+      ['GET', '/files/:id/download', 'item'],
+      ['DELETE', '/artifacts/:id', 'item'],
+      ['GET', '/artifacts/:id/download', 'item'],
+      ['PUT', '/consents/project-memory', 'own'],
       ['GET', '/admin/beta/spend', 'admin'],
       ['POST', '/admin/beta/pause', 'admin'],
       ['POST', '/admin/beta/invites', 'admin'],

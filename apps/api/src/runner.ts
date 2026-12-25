@@ -1,8 +1,11 @@
 import {
   AiHubError,
+  ArtifactSchema,
+  FileNameSchema,
   isTerminalJobStatus,
   RunEventSchema,
   UsageSchema,
+  type Artifact,
   type ErrorCode,
   type DecideActionRequest,
   type Job,
@@ -20,15 +23,26 @@ import {
   listUnfinishedRuns,
   markDispatched,
   requestCancel,
+  selectContext,
   setRunStatus,
+  storeArtifact,
+  type ContextPiece,
   type DecidedEvent,
   type Pool,
   type RunResult,
+  type StoredArtifact,
   type StoredRun,
 } from '@ai-hub/storage';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { errorData, Refusal } from './errors.ts';
-import type { EventBody, ExecutionResult, ExecutionUsage, RunExecutor } from './executor.ts';
+import { contextNeedOf } from './context.ts';
+import { errorData, Refusal, toRefusal } from './errors.ts';
+import type {
+  CreatedFile,
+  EventBody,
+  ExecutionResult,
+  ExecutionUsage,
+  RunExecutor,
+} from './executor.ts';
 import { describeError, type Log } from './log.ts';
 
 type StopCause = 'user' | 'timeout' | 'shutdown';
@@ -57,6 +71,8 @@ export interface Runner {
    * the database lets the work of a run begin once.
    */
   readonly start: (ownerId: Uuid, run: StoredRun, request: TaskRequest) => void;
+  /** Stops the work of runs whose stop is already stored, and does not wait for their end. */
+  readonly halt: (runIds: readonly Uuid[]) => void;
   /** Idempotent. Resolves once the run has ended. */
   readonly cancel: (ownerId: Uuid, runId: Uuid) => Promise<StoredRun>;
   /**
@@ -101,6 +117,19 @@ const withoutForeignText = (body: EventBody, runId: Uuid): EventBody =>
         payload: { ...body.payload, error: errorData(body.payload.error.code, runId) },
       }
     : body;
+
+/** A stored file as the interface knows it. */
+export const toArtifact = (ownerId: Uuid, stored: StoredArtifact): Artifact => {
+  const { runId, createdAt, ...file } = stored;
+  return {
+    ...file,
+    ownerId,
+    jobId: runId,
+    storageKey: `artifacts/${stored.id}`,
+    sourceMode: 'mock',
+    createdAt: createdAt.toISOString(),
+  };
+};
 
 /** The only usage that can be booked: confirmed and in simulated credits. */
 const readUsage = (reported: ExecutionUsage): UsageOutcome => {
@@ -217,9 +246,12 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
     const state: {
       wasRefused: boolean;
       wasGivenUp: boolean;
+      /** Something that the run was given is deleted. */
+      wasRevoked: boolean;
       steps?: ReturnType<RunExecutor['run']>;
-    } = { wasRefused: false, wasGivenUp: false };
+    } = { wasRefused: false, wasGivenUp: false, wasRevoked: false };
     const results = new Map<Uuid, Job['resultRefs'][number]>();
+    const storedFiles = new Set<Uuid>();
     const unknown = { kind: 'unknown' } as const;
     /** Ends the wait for a person, at the time the event names or at a stop. */
     const expire = async (toolCallId: Uuid, expiresAt: number): Promise<void> => {
@@ -258,6 +290,65 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
       return true;
     };
 
+    /** A function, because this can change while its caller waits for something else. */
+    const isGivenUp = (): boolean => state.wasGivenUp;
+    /** True if nothing may be stored for this run any more. Then it is stopped as well. */
+    const isRevoked = async (): Promise<boolean> => {
+      state.wasRevoked ||= (await findRun(app, ownerId, runId)).isContextRevoked;
+      if (state.wasRevoked) stop('user');
+      return state.wasRevoked;
+    };
+
+    const storeFile = async (file: CreatedFile): Promise<Artifact> => {
+      const refuse = (code: ErrorCode): AiHubError => new AiHubError(errorData(code, runId));
+      const content = Buffer.from(file.content);
+      const isValid = (artifact: Artifact): boolean =>
+        ArtifactSchema.safeParse(artifact).success &&
+        FileNameSchema.safeParse(artifact.displayName).success &&
+        artifact.displayName.endsWith(`.${artifact.extension}`) &&
+        artifact.sizeBytes > 0;
+      const { id, displayName, mime, extension } = file;
+      const draft = { id, displayName, mime, extension, runId, createdAt: new Date() };
+      const described = { ...draft, sha256: '0'.repeat(64), sizeBytes: content.length };
+      if (state.wasGivenUp) throw refuse('JOB_CANCELLED');
+      if (!isValid(toArtifact(ownerId, described))) throw refuse('VALIDATION_FAILED');
+      const stored = await storeArtifact(app, ownerId, runId, { ...file, content }, (artifact) => ({
+        kind: 'artifact.ready',
+        payload: { artifact: toArtifact(ownerId, artifact) },
+      })).catch((error: unknown) => {
+        throw refuse(toRefusal(error).code);
+      });
+      if (!stored) {
+        await isRevoked();
+        throw refuse('JOB_CANCELLED');
+      }
+      ({ seq } = stored);
+      storedFiles.add(id);
+      results.set(id, { type: 'artifact', artifactId: id });
+      wake(runId);
+      return toArtifact(ownerId, stored.artifact);
+    };
+
+    /**
+     * Chooses the notes and files for the task and reports them, before any answer. No model was
+     * called yet, so a refusal or a fault costs nothing.
+     */
+    const readContext = async (): Promise<readonly ContextPiece[] | ExecutionResult> => {
+      try {
+        const need = contextNeedOf(request);
+        if (!need) return [];
+        const selected = await selectContext(app, ownerId, runId, need, request.prompt);
+        if (!selected) return { status: 'cancelled', usage: { kind: 'none' } };
+        ({ seq } = selected);
+        wake(runId);
+        return selected.pieces;
+      } catch (error) {
+        const { code } = toRefusal(error);
+        if (code === 'SERVER_FAILED') log('run.context_failed', { runId, ...describeError(error) });
+        return { status: 'failed', code, usage: { kind: 'none' } };
+      }
+    };
+
     const execute = async (): Promise<ExecutionResult> => {
       const cancelled = { status: 'cancelled', usage: { kind: 'none' } } as const;
       if (signal.aborted) return cancelled;
@@ -268,10 +359,15 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
       const { modelId } = request;
       const isOpen = await add({ kind: 'run.started', payload: { modelId, mode: 'mock' } });
       if (!isOpen || state.wasGivenUp) return cancelled;
+      const context = await readContext();
+      if ('status' in context) return context;
+      if (isGivenUp()) return cancelled;
       const steps = executor.run({
         runId,
         request,
         signal,
+        context,
+        storeFile,
         // Settles only after the decision was stored, so nothing happens without a record of it.
         decision: async (toolCallId) =>
           (await approvals.get(toolCallId)?.promise)?.payload.outcome ?? 'expired',
@@ -279,7 +375,12 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
       state.steps = steps;
       for (;;) {
         const step = await steps.next();
-        if (step.done) return step.value;
+        if (step.done) {
+          // Its last words were not stored, so this is not a complete answer.
+          return state.wasRevoked && step.value.status === 'completed'
+            ? { status: 'cancelled', usage: step.value.usage }
+            : step.value;
+        }
         const body = withoutForeignText(step.value, runId);
         const invalid = {
           status: 'failed',
@@ -293,6 +394,8 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
           seq = stored.seq;
           continue;
         }
+        // Stored together with its bytes. The executor only repeats it.
+        if (body.kind === 'artifact.ready' && storedFiles.has(body.payload.artifact.id)) continue;
         if (body.kind === 'tool.approval_required') {
           // Must be known before the event is sent, because the answer can follow at once.
           const approval: Approval = Promise.withResolvers();
@@ -301,7 +404,14 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
           approvals.set(body.payload.toolCallId, approval);
           await setRunStatus(app, ownerId, runId, 'waiting_approval');
         }
-        if (!(await add(body))) return invalid;
+        if (!(await add(body))) {
+          if (!(await isRevoked())) return invalid;
+          if (body.kind === 'tool.approval_required') {
+            approvals.get(body.payload.toolCallId)?.resolve(undefined);
+          }
+          // The executor learns of the stop from the signal, and says what it used until then.
+          continue;
+        }
         if (body.kind === 'tool.approval_required') {
           void expire(body.payload.toolCallId, Date.parse(body.payload.expiresAt));
         } else if (body.kind === 'text.delta') {
@@ -372,6 +482,10 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
           wake(runId);
         });
       active.set(runId, { signal: controller.signal, approvals, stop, ended });
+    },
+
+    halt: (runIds) => {
+      for (const runId of runIds) active.get(runId)?.stop('user');
     },
 
     cancel: async (ownerId, runId) => {

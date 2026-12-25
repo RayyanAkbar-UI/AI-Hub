@@ -1,14 +1,21 @@
 import {
   CreateEstimateRequestSchema,
   CreateInviteRequestSchema,
+  CreateProjectRequestSchema,
   CreateRunRequestSchema,
   DecideActionRequestSchema,
+  DeleteItemRequestSchema,
   idempotencyPayload,
   LocaleSchema,
+  MAX_STORED_BYTES,
+  MAX_UPLOAD_BYTES,
   PauseRequestSchema,
   RedeemInviteRequestSchema,
   RunModeSchema,
+  SaveNoteRequestSchema,
+  SetMemoryConsentRequestSchema,
   SignInRequestSchema,
+  UploadFileRequestSchema,
   type Account,
   type AccountExport,
   type BetaSpend,
@@ -18,28 +25,39 @@ import {
   type Estimate,
   type Job,
   type LedgerEntry,
+  type Library,
   type TaskRequest,
   type Uuid,
 } from '@ai-hub/contracts';
 import {
   createInvite,
+  createProject,
   deleteAccountData,
+  deleteItem,
   findAccount,
   findRun,
   hashInvite,
   listConsents,
   listRuns,
   readCredits,
+  readDownload,
+  readLibrary,
+  readLibraryContents,
   readSpend,
   redeemInvite,
   reserveRun,
   saveEstimate,
+  saveNote,
+  saveUpload,
+  setMemoryConsent,
   setPaused,
   takeAttempt,
   type CreditOverview,
+  type LibraryChange,
   type Pool,
   type StoredAccount,
   type StoredConsent,
+  type StoredLibrary,
   type StoredRun,
 } from '@ai-hub/storage';
 import { hashPassword } from 'better-auth/crypto';
@@ -51,11 +69,13 @@ import { streamSSE } from 'hono/streaming';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Auth, SignedIn } from './auth.ts';
+import { contextNeedOf } from './context.ts';
 import { errorData, Refusal, toRefusal } from './errors.ts';
 import type { RunExecutor } from './executor.ts';
+import { checkUpload, downloadHeaders, requireStorable } from './files.ts';
 import { describeError, type Log } from './log.ts';
 import { PAGE_POLICY, type Page } from './page.ts';
-import type { Runner } from './runner.ts';
+import { toArtifact, type Runner } from './runner.ts';
 
 export interface AppOptions {
   readonly app: Pool;
@@ -78,6 +98,9 @@ interface Variables {
 type Request = Context<{ Variables: Variables }>;
 
 const MAX_BODY_BYTES = 256 * 1024;
+/** Only for uploads: the largest file in Base64, and room for its name and the other fields. */
+const MAX_UPLOAD_BODY_BYTES = 4 * Math.ceil(MAX_UPLOAD_BYTES / 3) + 4 * 1024;
+const UPLOAD_PATH = /^\/api\/v1\/projects\/[^/]+\/files$/;
 const MAX_INVITE_DAYS = 30;
 const QUARTER_HOUR = 15 * 60;
 /** On this computer every caller has the same address, so there is nothing to tell them apart. */
@@ -89,6 +112,7 @@ const LIMITS = {
   signInAddress: { scope: 'sign-in-address', max: 10, windowSeconds: QUARTER_HOUR },
   estimate: { scope: 'estimate', max: 240, windowSeconds: 60 },
   run: { scope: 'run', max: 60, windowSeconds: 60 },
+  library: { scope: 'library', max: 240, windowSeconds: 60 },
 } as const;
 
 /** Decided for this test phase (ADR-013), so it is not part of the contract. */
@@ -100,6 +124,34 @@ const toConsent = (consent: StoredConsent): ConsentRecord => ({
   grantedAt: consent.grantedAt.toISOString(),
   revokedAt: consent.revokedAt?.toISOString() ?? null,
 });
+
+const toLibrary = (ownerId: Uuid, stored: StoredLibrary): Library => {
+  const { memoryRevision, storedBytes } = stored;
+  return {
+    projects: stored.projects.map(({ createdAt, updatedAt, ...project }) => ({
+      ...project,
+      createdAt: createdAt.toISOString(),
+      updatedAt: updatedAt.toISOString(),
+    })),
+    notes: stored.notes.map(({ createdAt, updatedAt, ...note }) => ({
+      ...note,
+      createdAt: createdAt.toISOString(),
+      updatedAt: updatedAt.toISOString(),
+    })),
+    files: stored.files.map(({ createdAt, ...file }) => ({
+      ...file,
+      createdAt: createdAt.toISOString(),
+    })),
+    artifacts: stored.artifacts.map((artifact) => toArtifact(ownerId, artifact)),
+    memoryConsents: stored.memoryConsents.map((consent) => ({
+      purpose: 'project_memory',
+      ...toConsent(consent),
+    })),
+    memoryRevision,
+    storedBytes,
+    maxStoredBytes: MAX_STORED_BYTES,
+  };
+};
 
 const toEntry = (entry: CreditOverview['entries'][number]): LedgerEntry => ({
   id: entry.id,
@@ -174,8 +226,8 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
     return parse(body, schema);
   };
 
-  const readId = (c: Request): Uuid => {
-    const id = z.uuid().safeParse(c.req.param('id'));
+  const readId = (c: Request, name = 'id'): Uuid => {
+    const id = z.uuid().safeParse(c.req.param(name));
     if (!id.success) throw new Refusal('INVALID_INPUT', 404);
     return id.data;
   };
@@ -185,6 +237,24 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
     const account = person && (await findAccount(pool, person.accountId));
     if (!account) throw new Refusal('NOT_SIGNED_IN');
     return { ...account, ...person };
+  };
+
+  /** For every change below /projects, /files, /artifacts and /consents. */
+  const requireOwner = async (c: Request): Promise<Uuid> => {
+    const { id } = await requireAccount(c);
+    await limitAttempts(LIMITS.library, id);
+    return id;
+  };
+
+  /** The deletion is stored. Runs that were given what is deleted now end. */
+  const answerChange = async (
+    c: Request,
+    ownerId: Uuid,
+    change: Promise<LibraryChange>,
+  ): Promise<Response> => {
+    const { library, revokedRunIds } = await change;
+    runner.halt(revokedRunIds);
+    return c.json(toLibrary(ownerId, library));
   };
 
   const requireAdmin = async (c: Request): Promise<StoredAccount & SignedIn> => {
@@ -271,13 +341,17 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
     }
     await next();
   });
-  api.use(
+  const limitBody = (maxSize: number) =>
     bodyLimit({
-      maxSize: MAX_BODY_BYTES,
+      maxSize,
       onError: () => {
         throw new Refusal('INVALID_INPUT', 400);
       },
-    }),
+    });
+  const limitNormal = limitBody(MAX_BODY_BYTES);
+  const limitUpload = limitBody(MAX_UPLOAD_BODY_BYTES);
+  api.use((c, next) =>
+    (c.req.method === 'POST' && UPLOAD_PATH.test(c.req.path) ? limitUpload : limitNormal)(c, next),
   );
 
   const routes = api.basePath('/api/v1');
@@ -319,6 +393,10 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
   routes.get('/me/data', async (c) => {
     const account = await requireAccount(c);
     const { entries } = await readCredits(pool, account.id);
+    const { library, contentOf } = await readLibraryContents(pool, account.id);
+    const { projects, notes, memoryConsents, files, artifacts } = toLibrary(account.id, library);
+    const contentBase64 = ({ id }: { readonly id: Uuid }): string =>
+      contentOf.get(id)?.toString('base64') ?? '';
     const data: AccountExport = {
       account: await describeAccount(account),
       email: account.email,
@@ -328,12 +406,14 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
         events: [...events],
       })),
       ledger: entries.map(toEntry),
-      // The server stores none of these yet (P3-02).
-      projects: [],
-      notes: [],
-      memoryConsents: [],
-      files: [],
-      artifacts: [],
+      projects,
+      notes,
+      memoryConsents,
+      files: files.map((file) => ({ file, contentBase64: contentBase64(file) })),
+      artifacts: artifacts.map((artifact) => ({
+        artifact,
+        contentBase64: contentBase64(artifact),
+      })),
     };
     return c.json(data);
   });
@@ -344,6 +424,80 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
     await clearSession(c);
     return c.body(null, 204);
   });
+
+  routes.get('/library', async (c) => {
+    const { id } = await requireAccount(c);
+    return c.json(toLibrary(id, await readLibrary(pool, id)));
+  });
+
+  routes.post('/projects', async (c) => {
+    const ownerId = await requireOwner(c);
+    const project = await readBody(c, CreateProjectRequestSchema);
+    requireStorable(project.title);
+    return answerChange(c, ownerId, createProject(pool, { ownerId, ...project }));
+  });
+
+  routes.delete('/projects/:id', async (c) => {
+    const ownerId = await requireOwner(c);
+    const id = readId(c);
+    const { epoch } = await readBody(c, DeleteItemRequestSchema);
+    return answerChange(c, ownerId, deleteItem(pool, { ownerId, epoch, kind: 'project', id }));
+  });
+
+  routes.put('/projects/:id/notes/:noteId', async (c) => {
+    const ownerId = await requireOwner(c);
+    const [projectId, id] = [readId(c), readId(c, 'noteId')];
+    const note = await readBody(c, SaveNoteRequestSchema);
+    requireStorable(note.text);
+    return answerChange(c, ownerId, saveNote(pool, { ownerId, id, projectId, ...note }));
+  });
+
+  routes.delete('/projects/:id/notes/:noteId', async (c) => {
+    const ownerId = await requireOwner(c);
+    const [projectId, id] = [readId(c), readId(c, 'noteId')];
+    const { epoch } = await readBody(c, DeleteItemRequestSchema);
+    const note = { ownerId, epoch, kind: 'note', id, projectId } as const;
+    return answerChange(c, ownerId, deleteItem(pool, note));
+  });
+
+  routes.post('/projects/:id/files', async (c) => {
+    const ownerId = await requireOwner(c);
+    const projectId = readId(c);
+    const upload = await readBody(c, UploadFileRequestSchema);
+    const { id, name: displayName, memoryRevision, epoch } = upload;
+    const file = { ownerId, epoch, id, projectId, displayName, memoryRevision };
+    return answerChange(c, ownerId, saveUpload(pool, { ...file, ...checkUpload(upload) }));
+  });
+
+  routes.put('/consents/project-memory', async (c) => {
+    const ownerId = await requireOwner(c);
+    const decision = await readBody(c, SetMemoryConsentRequestSchema);
+    requireStorable(decision.consentVersion);
+    return answerChange(c, ownerId, setMemoryConsent(pool, { ownerId, ...decision }));
+  });
+
+  routes.delete('/files/:id', async (c) => {
+    const ownerId = await requireOwner(c);
+    const id = readId(c);
+    const { epoch } = await readBody(c, DeleteItemRequestSchema);
+    return answerChange(c, ownerId, deleteItem(pool, { ownerId, epoch, kind: 'file', id }));
+  });
+
+  routes.delete('/artifacts/:id', async (c) => {
+    const ownerId = await requireOwner(c);
+    const id = readId(c);
+    const { epoch } = await readBody(c, DeleteItemRequestSchema);
+    return answerChange(c, ownerId, deleteItem(pool, { ownerId, epoch, kind: 'artifact', id }));
+  });
+
+  const download = async (c: Request, kind: 'file' | 'artifact'): Promise<Response> => {
+    const { id } = await requireAccount(c);
+    const { displayName, content } = await readDownload(pool, id, kind, readId(c));
+    for (const [name, value] of Object.entries(downloadHeaders(displayName))) c.header(name, value);
+    return c.body(new Uint8Array(content));
+  };
+  routes.get('/files/:id/download', (c) => download(c, 'file'));
+  routes.get('/artifacts/:id/download', (c) => download(c, 'artifact'));
 
   routes.get('/models', async (c) => {
     await requireAccount(c);
@@ -365,6 +519,7 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
     const account = await requireAccount(c);
     await limitAttempts(LIMITS.estimate, account.id);
     const { request, epoch } = await readTask(c, CreateEstimateRequestSchema);
+    const context = contextNeedOf(request);
     const { worstCase, totalSeconds, warnings, ...quote } = await executor.quote(request);
     const { maxCharge } = request;
     if (maxCharge.kind !== 'simulated' || maxCharge.simulatedCredits < worstCase) {
@@ -381,6 +536,7 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
       // Not `limits.timeoutSeconds`, which is the longest silence of one answer.
       timeoutSeconds: totalSeconds,
       lifetimeSeconds: estimateSeconds,
+      context,
     });
     const { balance } = await readCredits(pool, account.id, 0);
     const estimate: Estimate = {
@@ -413,6 +569,7 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
       payloadHash: payloadHash(request),
       estimateId,
       taskType: request.taskType,
+      context: contextNeedOf(request),
     });
     // The reservation is stored. Only now may the work begin. A repeated request also starts a run
     // that was stored although the first answer was a fault. The runner starts each run once.

@@ -2,4 +2,7 @@ export { createPool, StorageError, type Pool, type StorageRefusal } from './data
 export { assertMigrated, migrate, readMigrations } from './migrations.ts';
 export * from './accounts.ts';
 export * from './administration.ts';
+export { selectContext, type ContextNeed } from './context.ts';
+export * from './library.ts';
 export * from './runs.ts';
+export type { ContextPiece } from './search.ts';

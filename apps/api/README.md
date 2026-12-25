@@ -35,6 +35,12 @@ pnpm --filter @ai-hub/api start
 
 `setup:database` can be repeated. It applies new migrations and, while there is no administrator, replaces the invite. Remove `AI_HUB_OWNER_DATABASE_URL` from `.env` afterwards, because the server does not need it.
 
+After an update that brings a new file in `db/migrations`, run `setup:database` again. The server does not start before that.
+
+## Projects, notes and files
+
+The server stores them in the database, only for the person who added them. Notes and uploads need the memory consent and are deleted when it is withdrawn. Uploads are text files (`txt`, `md`, `csv`) of up to 1 MiB. [ADR-015](../../docs/decisions/ADR-015-files-projects-memory.md) has the rules and routes, and [ADR-017](../../docs/decisions/ADR-017-library-storage.md) the limits and the search. The page does not use these routes yet (P3-03), so its choice to use notes in a task is refused until then.
+
 ## Tests
 
 `pnpm test` starts temporary databases with the PostgreSQL 16 programs on this computer and deletes them afterwards. Without PostgreSQL, the database tests are reported as skipped, and on GitHub they fail.

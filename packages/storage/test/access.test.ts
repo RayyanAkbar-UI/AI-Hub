@@ -30,6 +30,7 @@ import {
 import { canRunPostgres, startCluster } from './cluster.ts';
 import {
   addPerson,
+  fillLibrary,
   countWaiting,
   createTestDatabase,
   findImbalance,
@@ -49,10 +50,16 @@ const NO_PRIVILEGE = '42501';
 const OWNED: Readonly<Record<string, string>> = {
   accounts: 'id',
   allowances: 'owner_id',
+  artifacts: 'owner_id',
   audit_events: 'actor_id',
   consents: 'owner_id',
+  deleted_items: 'owner_id',
   estimates: 'owner_id',
+  files: 'owner_id',
   ledger_entries: 'owner_id',
+  memory_consents: 'owner_id',
+  notes: 'owner_id',
+  projects: 'owner_id',
   reservations: 'owner_id',
   run_events: 'owner_id',
   runs: 'owner_id',
@@ -78,6 +85,7 @@ describe.skipIf(!canRunPostgres)('access to the database', () => {
       payload: { modelId: 'test', mode: 'mock' },
     };
     await appendEvent(database.app, victim.id, event);
+    await fillLibrary(database, victim, run.id);
   }, 60_000);
   afterAll(() => database.stop());
 
@@ -147,6 +155,37 @@ describe.skipIf(!canRunPostgres)('access to the database', () => {
         [victim.id],
       ),
     ).rejects.toEqual(pgError(NO_PRIVILEGE));
+  });
+
+  it('does not let a person add to a project or run of another one', async () => {
+    const { rows } = await database.owner.query<{ id: string }>(
+      'SELECT id FROM projects WHERE owner_id = $1',
+      [victim.id],
+    );
+    const projectId = rows[0]?.id;
+    const noReference = pgError('23503');
+    await expect(
+      asServer(
+        attacker,
+        `INSERT INTO notes (owner_id, id, project_id, text) VALUES ($1, gen_random_uuid(), $2, 'x')`,
+        [attacker.id, projectId],
+      ),
+    ).rejects.toEqual(noReference);
+    const file = `INSERT INTO files (owner_id, id, project_id, display_name, kind, sha256, size_bytes,
+      content) VALUES ($1, gen_random_uuid(), $2, 'a.txt', 'txt', repeat('a', 64), 1, 'x')`;
+    await expect(asServer(attacker, file, [attacker.id, projectId])).rejects.toEqual(noReference);
+    await expect(asServer(attacker, file, [victim.id, projectId])).rejects.toEqual(
+      pgError(NO_PRIVILEGE),
+    );
+    await expect(
+      asServer(
+        attacker,
+        `INSERT INTO artifacts (owner_id, id, run_id, display_name, mime, extension, sha256,
+           size_bytes, content)
+         VALUES ($1, gen_random_uuid(), $2, 'a.pdf', 'a/b', 'pdf', repeat('a', 64), 1, 'x')`,
+        [attacker.id, run.id],
+      ),
+    ).rejects.toEqual(noReference);
   });
 
   it('refuses the run of another person in every function', async () => {

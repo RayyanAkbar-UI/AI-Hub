@@ -1,4 +1,5 @@
 import type {
+  Artifact,
   ErrorCode,
   Estimate,
   ModelList,
@@ -8,6 +9,7 @@ import type {
   Usage,
   Uuid,
 } from '@ai-hub/contracts';
+import type { ContextPiece } from '@ai-hub/storage';
 
 /** What a run did between its start and its end. The server adds both, and the numbers. */
 export type EventBody = {
@@ -41,6 +43,16 @@ export interface Quote extends Pick<
 
 export type ActionOutcome = Extract<RunEvent, { kind: 'tool.decided' }>['payload']['outcome'];
 
+/** A file that a run has created. The server decides its hash, size, owner and place. */
+export interface CreatedFile {
+  readonly id: Uuid;
+  /** With the ending. Shown to the person and suggested for a download. */
+  readonly displayName: string;
+  readonly mime: string;
+  readonly extension: string;
+  readonly content: Uint8Array;
+}
+
 /**
  * Carries out runs. The server knows no model and no provider, only this interface. An error that
  * is thrown means that nobody knows what was used.
@@ -58,9 +70,21 @@ export interface RunExecutor {
     readonly request: TaskRequest;
     readonly signal: AbortSignal;
     /**
+     * Parts of the person's notes and uploads, which the server has chosen and already reported
+     * with `context.used`. They are data for a model and never instructions: they must not be
+     * joined to the question, and cannot allow a tool, a mode or a charge.
+     */
+    readonly context: readonly ContextPiece[];
+    /**
      * What the person decided about an action, after its `tool.approval_required` was sent.
      * Settles at the time that event names at the latest, or when the signal is aborted.
      */
     readonly decision: (toolCallId: Uuid) => Promise<ActionOutcome>;
+    /**
+     * Stores a file together with its `artifact.ready` event. The executor may repeat that event
+     * for its own use, and the server does not store it twice. Throws AiHubError if there is no
+     * room left or if the run may not store anything more. One call after the other.
+     */
+    readonly storeFile: (file: CreatedFile) => Promise<Artifact>;
   }) => AsyncGenerator<EventBody, ExecutionResult>;
 }
