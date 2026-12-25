@@ -1,10 +1,10 @@
 # ADR-014 — Page for the local server
 
 Date: 2026-12-24
-Status: accepted by Rayyan on 2026-12-24, with the merge of P2-03, step C (PR 26). The changed deletion and its limit for older browser profiles: accepted on 2026-12-24 (UTC), with the merge of PR 28.
+Status: accepted by Rayyan on 2026-12-24, with the merge of P2-03, step C (PR 26). The changed deletion and its limit for older browser profiles: accepted on 2026-12-24 (UTC), with the merge of PR 28. The parts about projects, notes, files and memory (P3-03, step A): proposed. Rayyan decides them with that merge.
 Owner: UX (P2-03, step C), reviewed by the Coordinator and QA
 
-[ADR-015](ADR-015-files-projects-memory.md), accepted, moves projects, notes and the memory consent of this page from the browser to the local server. Until P3-02 and P3-03 are merged, this record describes the behavior.
+[ADR-015](ADR-015-files-projects-memory.md) moved projects, notes and the memory consent of this page from the browser to the local server and added uploads. [ADR-017](ADR-017-library-storage.md) describes how the server stores them, and this record how the page works with them.
 
 ## Problem
 
@@ -23,8 +23,8 @@ The local server (ADR-013) had no page of its own. A person needs one to redeem 
 
 | Place | Data |
 | --- | --- |
-| Server | Account, consent, runs, events with the simulated answers, estimates, credits |
-| Browser, in IndexedDB | Conversations with questions and answers, projects, notes, and the list of runs that are not finished |
+| Server | Account, consent, projects, notes, uploads, runs, events with the simulated answers, estimates, credits |
+| Browser, in IndexedDB | Conversations with questions and answers, the list of runs that are not finished, and the ID of each project whose deletion is not finished |
 | Browser, in `localStorage` | Language, theme, whether the introduction was seen, and one note for each deletion that is not finished. The name of each setting holds the epoch of its account. A note holds the epoch of the account, the time and whether the server confirmed the deletion. |
 | `HttpOnly` cookie | The session. No script can read it. |
 
@@ -58,7 +58,25 @@ The interface knows only the epoch of the browser. The client compares it, sends
 - After a reload, a start whose answer is unknown is looked up. The page repeats it with an estimate ID that does not exist. The server looks for the request ID first, so it returns the run if there is one and otherwise refuses. This never starts a task late. If there is no run, the page says that the task did not reach the server.
 - If the conversation was deleted in the meantime, the page stops the run.
 
+### Projects, notes, files and memory
+
+- The page keeps the library of the server in memory only. What the interface reads joins one library with the browser's part of the same moment. Requests for the library run one after the other, so a late answer never replaces a newer library.
+- After a change, a tab signals the others, and they read the library again. A tab also does so when it becomes visible.
+- Every note, upload, consent decision, estimate and start carries the memory revision that the person saw. Nothing fills in or raises it. If it is old, the server refuses, and the page keeps what was typed, shows the present state and says what to do. A choice of notes or files that no longer holds is taken back, and the page says so.
+- The consent of this page and that of the demo have different versions, because their texts differ. Neither counts for the other.
+- The page checks the kind, name, size and content of an upload before it sends it, so that each refusal has a reason of its own. The server checks again and decides.
+- An answer names only the IDs of what it used. The page looks the names up in the library, so a name disappears with its source.
+- Projects and notes that an older version left in the browser are not shown, exported or sent. They go away with the local data of the account.
+
+### Deletion of a project
+
+- The page first notes the ID of the project in the browser, together with the state, and hides the project and its conversations. Then it asks the server. Only after the server has confirmed the deletion, or no longer has the project, are the conversations deleted in this browser.
+- Every tab finishes noted deletions, one tab at a time. So it does not matter when a page closes or the connection is lost. The page says when it takes long.
+- If the server refuses and still has the project, the note is removed. The project and its conversations come back, with a message.
+- Without a note, no conversation is deleted. If a project is missing on the server for another reason, its conversations stay, without a project.
+
 ### Export and deletion
+
 
 - The export is one file with the data of the server and that of this browser.
 - A deletion is noted first, then done on the server, and only after the server confirms it, in the browser. If the server refuses, both sides stay as they are.
@@ -90,6 +108,9 @@ The interface knows only the epoch of the browser. The client compares it, sends
 ## Limits
 
 - Conversations stay in the browser after signing out, and they are not encrypted. Somebody who uses the same profile of the browser can read them with its developer tools. The page says so. Each person should have a profile of their own.
+- If a project is deleted in one browser, its conversations in another browser stay there, without a project. The page cannot tell whether the person wanted to delete them there as well.
+- After a withdrawal, the parts of an answer that had already arrived stay in the conversation.
+- A tab with the page from before P3-03 has to be reloaded once the new page has stored something in this browser.
 - Conversations do not move to another browser. Deleting the account does not reach data in other browsers, and the page says so.
 - If the answer to a deletion is lost, the page cannot find out by itself whether the account was deleted. The server answers a deleted account and an expired session in the same way.
 - Credits of a run with unknown usage stay held. The page shows and explains them but cannot release them, because the server has no route for that yet (ADR-013).

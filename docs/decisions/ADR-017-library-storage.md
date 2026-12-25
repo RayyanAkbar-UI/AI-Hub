@@ -1,7 +1,7 @@
 # ADR-017 — Storage of projects, notes, files and memory
 
 Date: 2026-12-25
-Status: proposed. Rayyan decides with the merge of P3-02.
+Status: accepted by Rayyan on 2026-12-25, with the merge of P3-02 (PR 33)
 Owner: Data (P3-02), reviewed by the Coordinator and QA
 
 ## Problem
