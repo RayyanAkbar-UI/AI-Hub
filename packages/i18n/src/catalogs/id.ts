@@ -198,7 +198,7 @@ export const id = {
 
   'artifact.title': 'Berkas contoh',
   'artifact.description': 'Berkas ini adalah contoh tetap, bukan hasil AI.',
-  'artifact.meta': '{extension} · {bytes, plural, other {{bytes, number} bita}}',
+  'artifact.meta': '{extension} · {bytes, plural, other {{bytes, number} byte}}',
   'result.download': 'Unduh',
   'artifact.downloadNamed': 'Unduh {name}',
   'artifact.downloaded': '{name} diunduh.',
@@ -583,7 +583,7 @@ export const id = {
   'created.deleted': 'Berkas ini telah dihapus.',
   'created.unconfirmed': 'Berkas ini belum dimuat. Halaman ini sedang memintanya dari server.',
   'created.deleteBody':
-    'Berkas akan dihapus dari server. Jawabannya tetap ada dan memberi tahu bahwa berkas telah dihapus. Tindakan ini tidak dapat dibatalkan.',
+    'Berkas akan dihapus dari server. Jawabannya tetap ada dan memberi tahu bahwa berkas telah dihapus. Nama, ukuran, dan sidik digital berkas tetap tersimpan dalam catatan tugas sampai akun dihapus. Tindakan ini tidak dapat dibatalkan.',
   'created.stay':
     'Berkas yang dibuat oleh tugas tetap ada. Anda dapat menghapusnya di halaman Buat dokumen.',
   'created.previewLoading': 'Memuat pratinjau…',
