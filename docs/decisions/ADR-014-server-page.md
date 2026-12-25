@@ -1,7 +1,7 @@
 # ADR-014 — Page for the local server
 
 Date: 2026-12-24
-Status: proposed. Rayyan decides with the merge of P2-03, step C.
+Status: accepted by Rayyan on 2026-12-24, with the merge of P2-03, step C (PR 26). The changed deletion and its limit for older browser profiles: accepted on 2026-12-24 (UTC), with the merge of PR 28.
 Owner: UX (P2-03, step C), reviewed by the Coordinator and QA
 
 ## Problem
@@ -95,4 +95,6 @@ The interface knows only the epoch of the browser. The client compares it, sends
 - A run may start on the server although its question could not be stored in the browser. The page then stops it, but answers that were complete by then are charged.
 - If a page closes exactly while its start is on the way, a look-up that is faster than the start finds nothing. The run would then finish without a visible answer. Its credits still show in the list.
 - Invites and the pause of the beta have no screen. An administrator uses the API.
+- A database that cannot be created when the workspace opens stays unavailable until the page is reloaded, even if the storage works again. The page says that it cannot open its storage, takes no text and offers to reload.
+- Settings that the page stored before PR 28 have other names, and a deletion does not find them. Conversations are not affected. The page was not released before that, so development and tests use a clean browser profile. If an older profile ever has to be kept, a cleanup of the old names comes first.
 - The page works only while the server runs. Only simulated models exist, and it must not be hosted.

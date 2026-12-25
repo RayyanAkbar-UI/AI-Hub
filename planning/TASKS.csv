@@ -15,8 +15,8 @@ P1-06,P1,4,UX,P1-05,Protect deletion of demo data when closing (QA-11) and make 
 P2-00,P2,5,COORD,P1-05;P1-06,Preparation: QA-04 and QA-05 fixes; P1-R3-A examination; error codes of contract 2.2.0,packages/config; scripts; packages/contracts; packages/i18n; packages/mock-client; packages/orchestrator; packages/providers; tests/e2e; docs/decisions; CI branch list,Guard and name check cover the reported gaps with tests that fail on the old code; both error codes have a text in both languages; frozen-tab result recorded; independent verification of QA-04 and QA-05,ACCEPTED
 P2-01,P2,5-6,CORE,P2-00,Provider abstraction stream and optional Ollama,packages/providers; packages/orchestrator,Capability registry; stream/cancel; optional local test actual/not-run,ACCEPTED
 P2-02,P2,5-7,BACK,P2-00,Auth/invite local DB and atomic simulated ledger,apps/api; packages/ledger; packages/storage; db/migrations,Atomic reservations; idempotency; owner isolation; no paid calls,ACCEPTED
-P2-03,P2,7-8,UX,P2-01;P2-02,Functional chat and credits UI,apps/desktop; apps/web-demo,History restart; branches; model unavailable; credit simulator and modes,IN_PROGRESS
-P2-04,P2,8,QA,P2-03,G2 regression,tests/integration; tests/e2e; docs/reviews,G2 tests incl real transactional DB locally,PLANNED
+P2-03,P2,7-8,UX,P2-01;P2-02,Functional chat and credits UI,apps/desktop; apps/web-demo,History restart; branches; model unavailable; credit simulator and modes,ACCEPTED
+P2-04,P2,8,QA,P2-03,G2 regression,tests/integration; tests/e2e; docs/reviews,G2 tests incl real transactional DB locally,IN_REVIEW
 P3-01,P3,9-11,ART,P2-04,Document renderers and restricted local code proof,workers/artifacts; workers/sandbox,Valid DOCX XLSX PPTX PDF; input checks; no host access; test fixtures,PLANNED
 P3-02,P3,9-11,BACK,P2-04,File project memory data lifecycle,apps/api; packages/storage; db/migrations,Owner isolation; consent; bounded retrieval; export/delete,PLANNED
 P3-03,P3,11-12,UX,P3-01;P3-02,Artifact and project screens,apps/desktop; apps/web-demo,Preview/download; scoped memory; deletion; clear limits,PLANNED
