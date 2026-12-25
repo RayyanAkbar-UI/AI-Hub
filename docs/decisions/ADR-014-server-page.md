@@ -62,9 +62,10 @@ The interface knows only the epoch of the browser. The client compares it, sends
 
 - The page keeps the library of the server in memory only. What the interface reads joins one library with the browser's part of the same moment. Requests for the library run one after the other, so a late answer never replaces a newer library.
 - After a change, a tab signals the others, and they read the library again. A tab also does so when it becomes visible.
-- Every note, upload, consent decision, estimate and start carries the memory revision that the person saw. Nothing fills in or raises it. If it is old, the server refuses, and the page keeps what was typed, shows the present state and says what to do. A choice of notes or files that no longer holds is taken back, and the page says so.
+- Every note, upload, consent decision, estimate and start carries the memory revision that the person saw. It goes with the action from the drawn screen, because the page can know a newer one before it shows it. Nothing fills in or raises it. If it is old, the server refuses, and the page keeps what was typed, shows the present state and says what to do. A choice of notes or files that no longer holds is taken back, and the page says so.
 - The consent of this page and that of the demo have different versions, because their texts differ. Neither counts for the other.
 - The page checks the kind, name, size and content of an upload before it sends it, so that each refusal has a reason of its own. The server checks again and decides.
+- A download belongs to one account, like the library: nobody else can sign in before the file has arrived, and a page whose session has ended delivers none.
 - An answer names only the IDs of what it used. The page looks the names up in the library, so a name disappears with its source.
 - Projects and notes that an older version left in the browser are not shown, exported or sent. They go away with the local data of the account.
 
@@ -72,6 +73,7 @@ The interface knows only the epoch of the browser. The client compares it, sends
 
 - The page first notes the ID of the project in the browser, together with the state, and hides the project and its conversations. Then it asks the server. Only after the server has confirmed the deletion, or no longer has the project, are the conversations deleted in this browser.
 - Every tab finishes noted deletions, one tab at a time. So it does not matter when a page closes or the connection is lost. The page says when it takes long.
+- Deleting the data in this browser keeps the notes. They are taken from the stored record in the same transaction, so a tab that has not heard of a deletion cannot lose it.
 - If the server refuses and still has the project, the note is removed. The project and its conversations come back, with a message.
 - Without a note, no conversation is deleted. If a project is missing on the server for another reason, its conversations stay, without a project.
 

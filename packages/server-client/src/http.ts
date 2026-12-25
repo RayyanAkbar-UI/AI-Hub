@@ -61,8 +61,8 @@ export interface Http {
       readonly limitMs?: number;
     },
   ) => Promise<T>;
-  /** The bytes of a file. */
-  readonly bytes: (path: string) => Promise<Uint8Array<ArrayBuffer>>;
+  /** The bytes of a file, unless `signal` gives it up before the last one. */
+  readonly bytes: (path: string, signal: AbortSignal) => Promise<Uint8Array<ArrayBuffer>>;
   /** The events after `afterSeq`. Ends or throws when the connection does. */
   readonly events: (runId: Uuid, afterSeq: number, signal: AbortSignal) => AsyncGenerator<RunEvent>;
 }
@@ -125,12 +125,12 @@ export const createHttp = (options: {
         return parsed.data;
       }),
 
-    bytes: (path) =>
+    bytes: (path, signal) =>
       reach(async () => {
         const response = await options.fetch(`${base}${path}`, {
           credentials: 'same-origin',
           redirect: 'error',
-          signal: AbortSignal.timeout(FILE_LIMIT_MS),
+          signal: AbortSignal.any([signal, AbortSignal.timeout(FILE_LIMIT_MS)]),
         });
         if (!response.ok) throw await readRefusal(response);
         return new Uint8Array(await response.arrayBuffer());

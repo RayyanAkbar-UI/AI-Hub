@@ -412,6 +412,120 @@ for (const locale of ['id', 'en'] as const) {
     expect(runs).toEqual([]);
   });
 
+  test(`an action belongs to the consent on the screen, not to a newer one (${locale})`, async ({
+    page,
+    server,
+  }) => {
+    test.setTimeout(90_000);
+    // React draws what comes from outside in a later step. This makes the step wait, as a busy
+    // computer does, so that the page knows more than it shows.
+    await page.addInitScript(() => {
+      // A time limit would end the request that is left unanswered below, and draw as well.
+      AbortSignal.timeout = () => new AbortController().signal;
+      const waiting: (() => void)[] = [];
+      const scope = globalThis as unknown as { hold: () => void; draw: () => void };
+      let isHeld = false;
+      scope.hold = () => {
+        isHeld = true;
+      };
+      scope.draw = () => {
+        isHeld = false;
+        for (const post of waiting.splice(0)) post();
+      };
+      const { prototype } = MessagePort as unknown as {
+        prototype: { postMessage: (this: MessagePort, message: unknown) => void };
+      };
+      const post = prototype.postMessage;
+      prototype.postMessage = function (message) {
+        if (isHeld) waiting.push(() => post.call(this, message));
+        else post.call(this, message);
+      };
+    });
+    await enter(page, server, { locale });
+    const address = await fill(page, locale);
+    // Any answer about the credits would make React draw at once, so there is none.
+    await page.route('**/api/v1/credits', () => undefined);
+    const other = await page.context().newPage();
+    await other.goto(`/${address}`);
+    /** The other tab renews the consent. This one knows it, but still shows the old one. */
+    const renewUnseen = async (note: string): Promise<void> => {
+      await page.evaluate(() => (globalThis as unknown as { hold: () => void }).hold());
+      await other.getByRole('button', { name: t('consent.withdraw') }).click();
+      await other
+        .getByRole('dialog')
+        .getByRole('button', { name: t('memory.withdrawConfirm') })
+        .click();
+      await expect(notice(other)).toHaveText(t('memory.withdrawn'));
+      await saveNote(other, locale, note);
+      const isKnown = page.waitForResponse(
+        async (response) =>
+          response.url().endsWith('/api/v1/library') && (await response.text()).includes(note),
+      );
+      await allow(other, locale);
+      await isKnown;
+      // Until the answer has gone through the queue of this tab.
+      await page.waitForTimeout(500);
+      await expect(page.getByText(note)).toHaveCount(0);
+    };
+    const draw = () => page.evaluate(() => (globalThis as unknown as { draw: () => void }).draw());
+
+    await page.getByLabel(t('note.label')).fill('Di bawah izin lama');
+    await renewUnseen('Izin kedua');
+    await page.getByRole('button', { name: t('note.save') }).click();
+    await draw();
+    await expect(notice(page)).toHaveText(t('memory.changed'));
+    await expect(page.getByLabel(t('note.label'))).toHaveValue('Di bawah izin lama');
+
+    await page.getByRole('button', { name: t('consent.withdraw') }).click();
+    await renewUnseen('Izin ketiga');
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: t('memory.withdrawConfirm') })
+      .click();
+    await draw();
+    await expect(notice(page)).toHaveText(t('memory.changed'));
+    await expect(page.getByText('Izin ketiga')).toBeVisible();
+
+    await openTask(page, locale);
+    await page.getByRole('checkbox', { name: t('context.useProject') }).check();
+    await page.getByRole('textbox', { name: words.prompt }).fill('Apa izin saya?');
+    await expect(page.locator('.composer .estimate')).toContainText(/\d/);
+    await renewUnseen('Izin keempat');
+    await page.getByRole('button', { name: words.run }).click();
+    await draw();
+    await expect(notice(page)).toHaveText(t('memory.changed'));
+    const library = (await (await page.request.get('/api/v1/library')).json()) as object;
+    expect(library).toMatchObject({ notes: [{ text: 'Izin keempat' }] });
+    const { runs } = (await (await page.request.get('/api/v1/me/data')).json()) as {
+      runs: unknown[];
+    };
+    expect(runs).toEqual([]);
+  });
+
+  test(`no file arrives after the session has ended (${locale})`, async ({ page, server }) => {
+    await enter(page, server, { locale });
+    await fill(page, locale);
+    const { promise: isReleased, resolve: release } = Promise.withResolvers<undefined>();
+    const isAsked = page.waitForRequest('**/files/*/download');
+    await page.route('**/files/*/download', async (route) => {
+      const response = await route.fetch();
+      await isReleased;
+      // The page may have given up the request.
+      await route.fulfill({ response }).catch(() => undefined);
+    });
+    const downloads: string[] = [];
+    page.on('download', (download) => downloads.push(download.suggestedFilename()));
+    const button = page.getByRole('button', { name: t('file.download', { name: FILE.name }) });
+    await button.click();
+    await isAsked;
+    await page.context().clearCookies();
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(button).toHaveCount(0);
+    release(undefined);
+    await page.waitForTimeout(500);
+    expect(downloads).toEqual([]);
+  });
+
   test(`an answer says what is only a part, unused or deleted (${locale})`, async ({
     page,
     server,

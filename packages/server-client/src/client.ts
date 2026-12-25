@@ -51,6 +51,7 @@ import { createLibrary } from './library.ts';
 import { createObservable, type Observable } from './observable.ts';
 import { recordRun } from './recording.ts';
 import {
+  deletionsIn,
   isDeleting,
   parseServerState,
   withDeletedProject,
@@ -227,12 +228,7 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     now,
     newId,
     parse: parseServerState,
-    // A reset empties this browser. It does not take back a deletion on the server.
-    createEmpty: () => ({
-      ...createEmptyState(newId),
-      runs: [],
-      deletions: latest?.deletions ?? [],
-    }),
+    createEmpty: () => ({ ...createEmptyState(newId), runs: [], deletions: [] }),
     onPublish: (state) => {
       latest = state;
       for (const run of runs.values()) {
@@ -859,7 +855,10 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
   void refreshCredits();
   void library.refresh();
 
-  /** The file as the library describes it. Other bytes count as a lost answer. */
+  /**
+   * The file as the library describes it. Other bytes count as a lost answer. As with the library,
+   * nobody else can sign in before the last byte is here, and a closed workspace gets nothing.
+   */
   const download = async <T extends StoredFile | Artifact>(
     kind: 'files' | 'artifacts',
     find: (current: Library) => T | undefined,
@@ -869,17 +868,19 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     const file = current && find(current);
     if (!file) throw fail('INVALID_INPUT', 'Unknown file');
     const load = async (): Promise<Uint8Array<ArrayBuffer>> => {
-      const bytes = await http.bytes(`/${kind}/${file.id}/download`);
+      const bytes = await http.bytes(`/${kind}/${file.id}/download`, closing.signal);
       if ((await sha256(bytes)) !== file.sha256) throw new NoAnswerError('These are other bytes');
       return bytes;
     };
     try {
-      return [file, await told(repeat(load, START_ATTEMPTS))];
+      const bytes = await told(repeat(() => options.withAccount(load), START_ATTEMPTS));
+      if (!isClosed()) return [file, bytes];
     } catch (error) {
       // Deleted in another browser.
       if (hasCode(error, 'INVALID_INPUT')) void library.refresh();
-      throw error;
+      if (!isClosed()) throw error;
     }
+    throw fail('NOT_SIGNED_IN', 'The session has ended');
   };
 
   const files: FileStore = {
@@ -1025,7 +1026,18 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     },
     resetState: async () => {
       await library.ready;
-      return shown((await local.methods.resetState()) as ServerState);
+      // A reset empties this browser. It does not take back a deletion on the server, also not one
+      // that another tab has noted without this tab knowing. So only the record itself can tell.
+      await enqueue(async () => {
+        const fresh = { ...createEmptyState(newId), runs: [] };
+        await store.update((current) => ({ ...fresh, deletions: deletionsIn(current) }));
+        options.tabs?.post();
+      }).catch(async (error: unknown) => {
+        // If the database belongs to a newer page, reading it says so.
+        await local.methods.loadState();
+        throw error;
+      });
+      return shown((await local.methods.loadState()) as ServerState);
     },
     subscribeState: (listener) => {
       listeners.add(listener);

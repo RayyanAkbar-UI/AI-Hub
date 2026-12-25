@@ -100,6 +100,8 @@ export interface NoteInput {
   readonly text: string;
   /** Set if the person has just agreed in this language. */
   readonly consentLocale?: Locale | undefined;
+  /** The one on the screen, like in every action below. A newer one is known here before it shows. */
+  readonly memoryRevision: number;
 }
 
 export interface UploadInput {
@@ -136,9 +138,9 @@ export interface Workspace {
   readonly saveNote: (input: NoteInput) => Promise<boolean>;
   readonly declineNote: () => void;
   readonly deleteNote: (id: Uuid) => Promise<boolean>;
-  readonly withdrawConsent: (uiLocale: Locale) => Promise<boolean>;
+  readonly withdrawConsent: (uiLocale: Locale, memoryRevision: number) => Promise<boolean>;
   /** Stores the consent. Returns the revision that belongs to it, or null after a failure. */
-  readonly allowMemory: (uiLocale: Locale) => Promise<number | null>;
+  readonly allowMemory: (uiLocale: Locale, memoryRevision: number) => Promise<number | null>;
   /** Null if the file is stored. */
   readonly uploadFile: (input: UploadInput) => Promise<UploadProblem | null>;
   readonly downloadStored: (file: StoredFile) => Promise<void>;
@@ -174,6 +176,8 @@ export const useWorkspace = (
   const screen = useRef<{ readonly state: LocalState; readonly draft: Draft } | null>(null);
   const activeTask = useRef<Task | null>(null);
   const resetting = useRef(false);
+  /** False once the workspace has left the screen, for example because the session ended. */
+  const isOnScreen = useRef(false);
   /** Shown because the Windows app could not close safely. Goes once the draft is stored. */
   const closeRefused = useRef<Notice | null>(null);
   /** Set while the stored state cannot be read. Nothing may start from an old screen. */
@@ -220,6 +224,13 @@ export const useWorkspace = (
       }),
     [client, onState],
   );
+
+  useEffect(() => {
+    isOnScreen.current = true;
+    return () => {
+      isOnScreen.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     let ignore = false;
@@ -616,8 +627,12 @@ export const useWorkspace = (
   );
   /** Only inside `change`. Returns the revision of the consent that was just stored. */
   const storeConsent = useCallback(
-    async (epoch: Uuid, granted: boolean, displayedLocale: Locale): Promise<number> => {
-      const before = screen.current?.state.memoryRevision ?? 0;
+    async (
+      epoch: Uuid,
+      granted: boolean,
+      displayedLocale: Locale,
+      before: number,
+    ): Promise<number> => {
       await client.setConsent({
         purpose: 'project_memory',
         granted,
@@ -635,19 +650,17 @@ export const useWorkspace = (
     [client, canStoreFiles],
   );
   const saveNote = useCallback(
-    ({ id, projectId, text, consentLocale }: NoteInput) => {
-      const shown = screen.current?.state.memoryRevision ?? 0;
-      return change(
+    ({ id, projectId, text, consentLocale, memoryRevision: shown }: NoteInput) =>
+      change(
         async (epoch) => {
           const memoryRevision = consentLocale
-            ? await storeConsent(epoch, true, consentLocale)
+            ? await storeConsent(epoch, true, consentLocale, shown)
             : shown;
           await client.saveNote({ id, projectId, text, memoryRevision, epoch });
         },
         'note_saved',
         canStoreFiles ? { QUOTA_EXCEEDED: 'note_limit', INVALID_INPUT: 'item_gone' } : {},
-      );
-    },
+      ),
     [client, change, storeConsent, canStoreFiles],
   );
   const declineNote = useCallback((): void => setNotice({ kind: 'note_declined' }), []);
@@ -661,15 +674,15 @@ export const useWorkspace = (
     [client, change, canStoreFiles],
   );
   const withdrawConsent = useCallback(
-    (uiLocale: Locale) =>
-      change((epoch) => storeConsent(epoch, false, uiLocale), 'consent_withdrawn'),
+    (uiLocale: Locale, memoryRevision: number) =>
+      change((epoch) => storeConsent(epoch, false, uiLocale, memoryRevision), 'consent_withdrawn'),
     [change, storeConsent],
   );
   const allowMemory = useCallback(
-    async (uiLocale: Locale): Promise<number | null> => {
+    async (uiLocale: Locale, memoryRevision: number): Promise<number | null> => {
       let revision: number | null = null;
       await change(async (epoch) => {
-        revision = await storeConsent(epoch, true, uiLocale);
+        revision = await storeConsent(epoch, true, uiLocale, memoryRevision);
       }, null);
       return revision;
     },
@@ -702,6 +715,8 @@ export const useWorkspace = (
       const epoch = screen.current?.state.epoch;
       try {
         const { bytes } = await files.download(id);
+        // Nobody gets a file after the workspace has left the screen or was emptied.
+        if (!isOnScreen.current || screen.current?.state.epoch !== epoch) return;
         // A type that no browser opens by itself, whatever is in the file.
         saveFile(displayName, 'application/octet-stream', bytes);
         noticeFor(epoch, { kind: 'downloaded', name: displayName });

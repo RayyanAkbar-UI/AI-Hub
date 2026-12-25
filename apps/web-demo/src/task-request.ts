@@ -112,6 +112,8 @@ export interface TaskOptions {
   /** Files of the project that the person has chosen one by one. */
   readonly fileIds?: readonly Uuid[];
   readonly useNotes: boolean;
+  /** Of the state in which the person has chosen the notes and files. */
+  readonly memoryRevision?: number;
 }
 
 export const buildRequest = ({
@@ -139,7 +141,7 @@ export const buildRequest = ({
 }): TaskRequest => {
   const { taskType, conversationId, projectId, additionalModelIds, outputFormat } = options;
   const demoSample = findSample(prompt, taskType);
-  const { attachmentId, fileIds = [], useNotes } = options;
+  const { attachmentId, fileIds = [], useNotes, memoryRevision } = options;
   const severalModels = taskType === 'compare' || taskType === 'council';
   return {
     clientRequestId: crypto.randomUUID(),
@@ -157,8 +159,8 @@ export const buildRequest = ({
     attachmentIds: [...(attachmentId ? [attachmentId] : []), ...fileIds],
     ...(outputFormat && { outputFormat }),
     memoryScope: useNotes ? 'project' : 'none',
-    // Of the state on the screen, so that a task never uses data under a consent nobody saw.
-    ...((useNotes || fileIds.length > 0) && { memoryRevision: state.memoryRevision }),
+    // Never of a newer state, so that a task never uses data under a consent nobody saw.
+    ...((useNotes || fileIds.length > 0) && memoryRevision !== undefined && { memoryRevision }),
     maxCharge: { kind: 'simulated', simulatedCredits: maxCredits },
     maxOutputTokens: Math.min(MAX_OUTPUT_TOKENS, model.maxOutputTokens),
     toolPolicy: {

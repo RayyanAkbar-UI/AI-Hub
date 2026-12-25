@@ -133,7 +133,7 @@ export const ProjectFiles = ({
   const answer = async (isAllowed: boolean): Promise<void> => {
     const wanted = asking ?? [];
     setAsking(null);
-    const revision = isAllowed ? await workspace.allowMemory(locale) : null;
+    const revision = isAllowed ? await workspace.allowMemory(locale, state.memoryRevision) : null;
     if (!isAllowed) workspace.declineNote();
     if (revision !== null) {
       await upload(wanted, revision);

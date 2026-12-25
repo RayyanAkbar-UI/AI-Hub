@@ -203,6 +203,59 @@ describe.skipIf(!canRunPostgres)('projects, notes and files on the server', () =
     });
   });
 
+  it('give no file to a page whose session ended while it was on its way', async () => {
+    const { profile, tab, client } = await enter();
+    const { file } = await fill(client);
+    const release = profile.hold(/^GET \/files/);
+    const downloading = client.files.download(file.id);
+    const outcome = downloading.then(
+      () => 'delivered',
+      (error: unknown) => error,
+    );
+    await expect.poll(() => profile.requests.at(-1)?.path).toMatch(/download$/);
+    profile.network.cookie = '';
+    await client.refreshCredits();
+    await expect.poll(tab.view).toMatchObject({ status: 'signed_out', reason: 'ended' });
+    release();
+    expect(await outcome).toMatchObject({ data: { code: 'NOT_SIGNED_IN' } });
+  });
+
+  it('let nobody else sign in before a file has arrived, and none is asked for after', async () => {
+    const { profile, tab, client } = await enter();
+    const { file } = await fill(client);
+    const other = await profile.openTab();
+    const release = profile.hold(/^GET \/files/);
+    const downloading = client.files.download(file.id);
+    await expect.poll(() => profile.requests.at(-1)?.path).toMatch(/download$/);
+    let hasLeft = false;
+    const leaving = other.session.signOut().then(() => {
+      hasLeft = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(hasLeft).toBe(false);
+    expect(tab.view().status).toBe('signed_in');
+    release();
+    await expect(downloading).resolves.toMatchObject({ file });
+    await leaving;
+
+    const second = await newPerson(server);
+    // This page has not noticed yet that the browser belongs to somebody else.
+    const { profile: later, client: old } = await enter();
+    const { file: theirs } = await fill(old);
+    const deaf = await later.openTab({ isDeaf: true });
+    await deaf.client().loadState();
+    await old.settled();
+    await later.openTab().then(async ({ session }) => {
+      await session.signOut();
+      await session.redeem(second);
+    });
+    const before = later.requests.length;
+    await expect(deaf.client().files.download(theirs.id)).rejects.toMatchObject({
+      data: { code: 'NOT_SIGNED_IN' },
+    });
+    expect(later.requests.slice(before).filter(({ path }) => /download/.test(path))).toEqual([]);
+  });
+
   it.each(['lost', 'unanswered'] as const)('change once if a request is %s', async (trouble) => {
     const { profile, client } = await enter();
     for (const path of [/^POST \/projects$/, /^PUT \/consents/, /^PUT \/projects/, /files$/]) {
@@ -383,6 +436,38 @@ describe.skipIf(!canRunPostgres)('projects, notes and files on the server', () =
       expect((await client.loadState()).projects).toEqual([]);
       profile.repair();
       await expectGone(profile, client);
+    });
+
+    it('is not lost if a tab that has not heard of it resets this browser', async () => {
+      const { profile, client } = await enter();
+      const { projectId } = await fill(client);
+      const { epoch } = client.account;
+      // Noted by another tab, whose signal is still on its way.
+      await profile.stores.get(epoch)?.update((value) => ({
+        ...(value as LocalState),
+        deletions: [{ projectId }],
+      }));
+      expect(titles(await client.resetState())).toEqual([]);
+      await expectGone(profile, client);
+    });
+
+    it('goes on in every tab after one of them has reset this browser', async () => {
+      const { profile, client } = await enter();
+      const other = (await profile.openTab()).client();
+      const { projectId } = await fill(client);
+      await other.loadState();
+      profile.fail(/^DELETE/, 'lost', Infinity);
+      const [removed, reset] = await Promise.allSettled([
+        remove(client, projectId),
+        other.resetState(),
+      ]);
+      expect(reset.status).toBe('fulfilled');
+      // Either the reset came first, and this page was told so, or the note has survived it.
+      const isNoted = (await stored(profile, client)).deletions.length > 0;
+      expect(removed.status).toBe('rejected');
+      profile.repair();
+      if (isNoted) await expectGone(profile, other);
+      else expect(titles(await other.loadState())).toEqual(['Kedai']);
     });
 
     it('stops a task that still runs in it', async () => {

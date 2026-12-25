@@ -163,6 +163,7 @@ export const TaskPage = ({
     attachmentId: taskType === 'ask' ? choices.attachmentId : null,
     fileIds,
     useNotes: notesAvailable && choices.useNotes,
+    memoryRevision: state.memoryRevision,
   };
 
   const text = draft?.text.trim() ?? '';

@@ -81,6 +81,7 @@ export const createProfile = (server: TestServer) => {
   let onDelete: ((epoch: Uuid) => void) | undefined;
   let requested: { readonly path: RegExp; readonly call: () => void } | undefined;
   let answered: typeof requested;
+  let held: { readonly path: RegExp; readonly until: Promise<void> } | undefined;
   let refusal: { readonly path: RegExp; readonly answer: () => Response } | undefined;
 
   /** Ends the stream after some events, as a lost connection does. */
@@ -130,6 +131,12 @@ export const createProfile = (server: TestServer) => {
       network.cookie = kept.map((line) => line.split(';')[0]).join('; ');
     }
     if (answered?.path.test(`${method} ${path}`)) answered.call();
+    if (held?.path.test(`${method} ${path}`)) {
+      // Complete, but late. It arrives even if the page has given up the request.
+      const late = new Response(await response.arrayBuffer(), response);
+      await held.until;
+      return late;
+    }
     if (fault) {
       await response.body?.cancel();
       throw new TypeError('Failed to fetch');
@@ -265,6 +272,15 @@ export const createProfile = (server: TestServer) => {
     /** Calls back between an answer of the server and the page. */
     onAnswer: (path: RegExp, call: () => void): void => {
       answered = { path, call };
+    },
+    /** Answers to such requests wait on their way until the returned function is called. */
+    hold: (path: RegExp): (() => void) => {
+      const { promise, resolve } = Promise.withResolvers<undefined>();
+      held = { path, until: promise.then(() => undefined) };
+      return () => {
+        held = undefined;
+        resolve(undefined);
+      };
     },
     /** Calls back every time the browser is about to delete the data of an account. */
     onDeleteStore: (call: (epoch: Uuid) => void): void => {

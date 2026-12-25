@@ -61,11 +61,13 @@ const Notes = ({
   project,
   notes,
   hasConsent,
+  memoryRevision,
   workspace,
 }: {
   readonly project: Project;
   readonly notes: readonly Note[];
   readonly hasConsent: boolean;
+  readonly memoryRevision: number;
   readonly workspace: Workspace;
 }) => {
   const { t, locale } = usePreferences();
@@ -78,7 +80,7 @@ const Notes = ({
   const save = (agreed: boolean): void => {
     setAsking(false);
     const consentLocale = agreed ? locale : undefined;
-    const note = { id: noteId, projectId: project.id, text, consentLocale };
+    const note = { id: noteId, projectId: project.id, text, consentLocale, memoryRevision };
     void workspace.saveNote(note).then((stored) => {
       if (!stored) return;
       setText('');
@@ -255,6 +257,7 @@ export const ProjectsPage = ({
         project={project}
         notes={notes}
         hasConsent={memoryConsentOf(state, canStoreFiles) !== undefined}
+        memoryRevision={state.memoryRevision}
         workspace={workspace}
       />
       {canStoreFiles && (

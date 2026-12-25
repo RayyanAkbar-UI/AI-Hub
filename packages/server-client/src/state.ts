@@ -51,6 +51,13 @@ export interface ServerState extends LocalState {
   readonly deletions: readonly ProjectDeletion[];
 }
 
+/**
+ * The deletions in a stored record of any epoch. A record that cannot be read otherwise may still
+ * name them.
+ */
+export const deletionsIn = (value: unknown): readonly ProjectDeletion[] =>
+  z.object({ deletions: z.array(ProjectDeletionSchema) }).safeParse(value).data?.deletions ?? [];
+
 export const parseServerState = (value: unknown): ServerState | undefined =>
   ServerStateSchema.safeParse(value).data;
 

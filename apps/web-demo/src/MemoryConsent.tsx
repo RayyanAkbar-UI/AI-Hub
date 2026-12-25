@@ -113,7 +113,7 @@ export const MemoryConsent = ({
           onCancel={() => setWithdrawing(false)}
           onConfirm={() => {
             setWithdrawing(false);
-            void workspace.withdrawConsent(locale);
+            void workspace.withdrawConsent(locale, state.memoryRevision);
           }}
         />
       )}
