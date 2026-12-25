@@ -5,7 +5,7 @@
 - **Approved baseline:** `e083119e2056f0937445bd5f3388a179973e8fe3` (Phase 1)
 - **Founder approval for this phase:** given on 2026-12-24 in the project chat, for simulated mode on one computer only
 - **Gate recommendation:** **CONDITIONAL**. Every criterion that could be tested here passes at the final commit. Excluded are the environments in the last row of the criteria, a real Ollama, and any use beyond simulated mode on one computer.
-- **Founder decision:** pending. This review approves nothing.
+- **Founder decision:** conditional pass, 2026-12-25, see [G2-ACCEPTANCE.md](G2-ACCEPTANCE.md). This review approves nothing, and nothing has been distributed.
 
 ## Tasks
 
@@ -15,7 +15,7 @@
 | P2-01 model layer and switched-off Ollama adapter | Accepted | 20 | `3a3dae7` |
 | P2-02 local server, invites and simulated ledger | Accepted | 19, 21 | `1fc388e`, `075ce8f` |
 | P2-03 editing and versions, engine on the server, page for the server | Accepted | 22, 23, 24, 25, 26, 28 | `176a0c9`, `07da186`, `13d08c9`, `0e835b4`, `dc416a9`, `b6b431a` |
-| P2-04 this check | In review | this one | none yet |
+| P2-04 this check | Accepted | 29 | `4dd7717` |
 
 From the baseline to `dc416a9`, 161 files changed. The pull requests describe the implementation.
 
@@ -77,7 +77,7 @@ At `5d8c9ab`, GitHub ran everything: 1,994 of 1,994 unit tests, 264 of 264 brows
 
 **How the fixes were checked:** six new browser tests failed before the fix and pass after it, in both languages: unreadable state, a reset in another tab, and another tab in use. In repeated runs with a tab in use, 23 of 26 left a database behind before the fix without any added delay, and 0 of 23 after it, with and without one. A tab that is stopped as by a debugger leads to the message that not everything is deleted, never to "deleted", and the next visit deletes the rest.
 
-Rayyan closes a finding. No Critical, High or Medium finding is open.
+Rayyan closed all six findings on 2026-12-25, QA-G2-02 as an accepted limit. No finding of this check is open.
 
 **Windows test of the 200% zoom.** It failed in three runs on 2026-12-24. The fourth failure printed a diagnosis: the test had released Ctrl before the 0 reached the app, so the app was right not to zoom. PR 28 makes the test hold the keys. A trial of 40 presses on a busy machine lost none, neither held nor released at once, so it does not show that the change is what helps. This check read that diagnosis in the [log of the run](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/51645511141). It does not prove the cause of the three earlier failures, which printed nothing.
 
@@ -112,11 +112,11 @@ Rayyan closes a finding. No Critical, High or Medium finding is open.
 - **Decision records:** ADR-012, ADR-013 and ADR-014 are accepted.
 - **Sample artifacts:** unchanged since Phase 1, checked by the tests of `packages/fixtures`.
 - **Private evidence:** complete output, single screenshots and scripts are in the project's private folder.
-- **Independent review:** ChatGPT reviewed the Phase 2 pull requests. Its [first review of this packet](https://github.com/RayyanAkbar-UI/AI-Hub/pull/29#issuecomment-8045267307), at `5d8c9ab`, is a conditional pass without a new fault in the product. Its two findings about the tests are QA-G2-04 and QA-G2-05. It did not repeat the measurements that were made by hand for this check.
+- **Independent review:** ChatGPT reviewed the Phase 2 pull requests. Its [first review of this packet](https://github.com/RayyanAkbar-UI/AI-Hub/pull/29#issuecomment-8045267307), at `5d8c9ab`, is a conditional pass without a new fault in the product. Its two findings about the tests are QA-G2-04 and QA-G2-05. Its [second review](https://github.com/RayyanAkbar-UI/AI-Hub/pull/29#issuecomment-8045914230), at `ab3adf2`, is a conditional pass that counts both as addressed and asks for no further correction. It did not repeat the measurements that were made by hand for this check.
 
 ## Recommended next steps
 
-1. Rayyan decides about G2 and the merge of this pull request.
+1. Done on 2026-12-25: Rayyan decided about G2, the findings and the merge.
 2. Separately, and only if wanted: a test of a Phase 2 build on the Windows 11 laptop, and whether anyone may receive the demo.
 3. Before any live beta: a route that settles held credits. Before any hosting: QA-06.
 
