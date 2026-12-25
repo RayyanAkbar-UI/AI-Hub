@@ -149,6 +149,8 @@ describe('the quote of the engine', () => {
       runId: randomUUID(),
       request,
       signal: new AbortController().signal,
+      context: [],
+      storeFile: () => Promise.reject(new Error('Not expected')),
       decision: async () => 'approved',
     });
     expect(await run.next()).toEqual({

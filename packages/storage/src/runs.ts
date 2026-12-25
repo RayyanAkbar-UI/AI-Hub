@@ -17,6 +17,7 @@ import {
   type Reservation,
   type UsageOutcome,
 } from '@ai-hub/ledger';
+import { requireContext, type ContextNeed } from './context.ts';
 import { asAccount, single, StorageError, type Client, type Pool } from './database.ts';
 
 export interface StoredRun {
@@ -31,6 +32,8 @@ export interface StoredRun {
   readonly errorCode: ErrorCode | null;
   readonly resultRefs: Job['resultRefs'];
   readonly cancelRequested: boolean;
+  /** A note or file that this run was given is deleted, so nothing it says is stored any more. */
+  readonly isContextRevoked: boolean;
   readonly createdAt: Date;
   readonly updatedAt: Date;
   readonly finishedAt: Date | null;
@@ -40,6 +43,7 @@ const RUN = `SELECT runs.id, runs.epoch, estimate_id AS "estimateId",
   reservations.id AS "reservationId", task_type AS "taskType",
   timeout_seconds AS "timeoutSeconds", runs.status,
   error_code AS "errorCode", result_refs AS "resultRefs", cancel_requested AS "cancelRequested",
+  context_revoked AS "isContextRevoked",
   runs.created_at AS "createdAt", runs.updated_at AS "updatedAt", finished_at AS "finishedAt"
   FROM runs JOIN reservations ON reservations.run_id = runs.id`;
 
@@ -91,11 +95,14 @@ export interface NewEstimate {
   /** The run is stopped after this time. */
   readonly timeoutSeconds: number;
   readonly lifetimeSeconds: number;
+  /** Set if the task uses the project of the person. */
+  readonly context?: ContextNeed | undefined;
 }
 
 export const saveEstimate = (app: Pool, estimate: NewEstimate): Promise<Date> =>
   asAccount(app, estimate.ownerId, async (client) => {
     await requireEpoch(client, estimate.ownerId, estimate.epoch);
+    if (estimate.context) await requireContext(client, estimate.ownerId, estimate.context);
     // Most estimates are only looked at. A run keeps the ID, not the row.
     await client.query('DELETE FROM estimates WHERE owner_id = $1 AND expires_at < now()', [
       estimate.ownerId,
@@ -149,6 +156,8 @@ export interface NewRun {
   readonly payloadHash: string;
   readonly estimateId: Uuid;
   readonly taskType: TaskType;
+  /** Checked again, because the consent or the files may have changed since the estimate. */
+  readonly context?: ContextNeed | undefined;
 }
 
 /**
@@ -184,6 +193,7 @@ export const reserveRun = (
         isNew: false,
       };
     }
+    if (run.context) await requireContext(client, ownerId, run.context);
 
     const { rows: estimates } = await client.query<{
       worst_case: SimulatedCredits;
@@ -354,6 +364,19 @@ const book = async (
   return 'close';
 };
 
+const stopped = (runId: Uuid): Omit<RunResult, 'usage'> => ({
+  status: 'cancelled',
+  events: [
+    {
+      runId,
+      seq: 1,
+      timestamp: new Date().toISOString(),
+      kind: 'run.cancelled',
+      payload: { reason: 'user' },
+    },
+  ],
+});
+
 export interface RunResult {
   readonly status: 'completed' | 'failed' | 'cancelled';
   readonly usage: UsageOutcome;
@@ -367,6 +390,10 @@ export interface RunResult {
  * Stores how a run ended, once. Whoever comes second, for example a stop during the completion,
  * changes nothing and gets the first result. A charge above the reservation turns the run into
  * a failed one, so the caller gives the events for that case as well.
+ *
+ * A run whose note or file was deleted before this never counts as completed, whatever the caller
+ * knew. It ends as stopped, and the answers that were complete are charged. The lock on the run
+ * decides which came first.
  */
 export const finishRun = (
   app: Pool,
@@ -382,11 +409,12 @@ export const finishRun = (
 }> =>
   asAccount(app, ownerId, async (client) => {
     const reservation = await lockReservation(client, ownerId, runId);
-    const { rows } = await client.query<{ finished_at: Date | null }>(
-      'SELECT finished_at FROM runs WHERE owner_id = $1 AND id = $2 FOR UPDATE',
+    const { rows } = await client.query<{ finished_at: Date | null; context_revoked: boolean }>(
+      'SELECT finished_at, context_revoked FROM runs WHERE owner_id = $1 AND id = $2 FOR UPDATE',
       [ownerId, runId],
     );
-    if (single(rows).finished_at) {
+    const { finished_at: finishedAt, context_revoked: isRevoked } = single(rows);
+    if (finishedAt) {
       const { rowCount: overruns } = await client.query(
         `SELECT FROM audit_events
          WHERE actor_id = $1 AND action = 'charge.above_reservation' AND resource_id = $2`,
@@ -399,7 +427,13 @@ export const finishRun = (
       };
     }
     const booking = await book(client, ownerId, reservation, result.usage);
-    const { status, errorCode, resultRefs = [], events } = booking === 'overrun' ? overrun : result;
+    const wanted = booking === 'overrun' ? overrun : result;
+    const {
+      status,
+      errorCode,
+      resultRefs = [],
+      events,
+    } = isRevoked && wanted.status === 'completed' ? stopped(runId) : wanted;
     await client.query(
       `UPDATE runs SET status = $3, error_code = $4, result_refs = $5, finished_at = now(), updated_at = now()
        WHERE owner_id = $1 AND id = $2`,
@@ -450,11 +484,15 @@ const insertEvent = (client: Client, ownerId: Uuid, event: RunEvent): Promise<un
     JSON.stringify(event),
   ]);
 
-/** False if the run has ended, so that no event can follow the last one. */
+/**
+ * False if the run has ended, so that no event can follow the last one, or if something that the
+ * run was given is deleted. The lock on the run puts this and a deletion in one order.
+ */
 export const appendEvent = (app: Pool, ownerId: Uuid, event: RunEvent): Promise<boolean> =>
   asAccount(app, ownerId, async (client) => {
     const { rowCount } = await client.query(
-      'SELECT FROM runs WHERE owner_id = $1 AND id = $2 AND finished_at IS NULL FOR SHARE',
+      `SELECT FROM runs WHERE owner_id = $1 AND id = $2 AND finished_at IS NULL
+         AND NOT context_revoked FOR SHARE`,
       [ownerId, event.runId],
     );
     if (rowCount !== 1) return false;

@@ -18,7 +18,14 @@ export type StorageRefusal =
   | 'invite_refused'
   | 'not_an_admin'
   | 'unfinished_runs'
-  | 'result_conflict';
+  | 'result_conflict'
+  /** No memory consent, or it was changed after the person acted. */
+  | 'memory_refused'
+  /** The project or an attached file does not exist, or not for this person. */
+  | 'unknown_context'
+  /** A new item with the ID of a deleted one. */
+  | 'id_refused'
+  | 'store_full';
 
 export class StorageError extends Error {
   readonly refusal: StorageRefusal;

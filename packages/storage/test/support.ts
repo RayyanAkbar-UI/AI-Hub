@@ -2,14 +2,20 @@ import { simulatedCredits, type Uuid } from '@ai-hub/contracts';
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
   createFirstInvite,
+  createProject,
   createPool,
+  deleteItem,
   hashInvite,
   migrate,
   openPeriod,
   redeemInvite,
   reserveRun,
   saveEstimate,
+  saveNote,
+  saveUpload,
+  setMemoryConsent,
   setRolePassword,
+  storeArtifact,
   type NewRun,
   type Pool,
   type Role,
@@ -135,6 +141,54 @@ export const startRun = async (
   const run = await prepareRun(database, person, worstCase);
   await reserveRun(database.app, run);
   return run;
+};
+
+/** Gives the person consent, a project with a note and a file, a created file and a deleted project. */
+export const fillLibrary = async (
+  { app }: TestDatabase,
+  { id: ownerId, epoch }: TestPerson,
+  runId: Uuid,
+): Promise<{ readonly projectId: Uuid; readonly noteId: Uuid; readonly fileId: Uuid }> => {
+  const own = { ownerId, epoch };
+  const consent = { consentVersion: 'test-1', displayedLocale: 'id', granted: true } as const;
+  await setMemoryConsent(app, { ...own, ...consent, memoryRevision: 0 });
+  const [projectId, noteId, fileId, gone]: Uuid[] = Array.from({ length: 4 }, () => randomUUID());
+  if (!projectId || !noteId || !fileId || !gone) throw new Error('Not possible');
+  await createProject(app, { ...own, id: projectId, title: 'Test project' });
+  await createProject(app, { ...own, id: gone, title: 'Deleted project' });
+  await deleteItem(app, { ...own, kind: 'project', id: gone });
+  const memoryRevision = 1;
+  await saveNote(app, { ...own, id: noteId, projectId, text: 'Test note', memoryRevision });
+  await saveUpload(app, {
+    ...own,
+    id: fileId,
+    projectId,
+    displayName: 'test.txt',
+    kind: 'txt',
+    content: Buffer.from('Test file'),
+    memoryRevision,
+  });
+  const created = {
+    id: randomUUID(),
+    displayName: 'test.pdf',
+    mime: 'application/pdf',
+    extension: 'pdf',
+    content: Buffer.from('Test artifact'),
+  };
+  await storeArtifact(app, ownerId, runId, created, ({ createdAt, runId: jobId, ...file }) => ({
+    kind: 'artifact.ready',
+    payload: {
+      artifact: {
+        ...file,
+        ownerId,
+        jobId,
+        storageKey: 'test',
+        sourceMode: 'mock',
+        createdAt: createdAt.toISOString(),
+      },
+    },
+  }));
+  return { projectId, noteId, fileId };
 };
 
 /** How many connections wait for a lock that another one holds. */
