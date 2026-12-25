@@ -1,4 +1,4 @@
-import type { Job, Uuid } from '@ai-hub/contracts';
+import type { Job, Library, Uuid } from '@ai-hub/contracts';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -25,6 +25,8 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
   let run: Job;
   let waiting: Job;
   let estimateId: Uuid;
+  /** What the first person keeps on the server. */
+  let kept: Record<'project' | 'note' | 'file' | 'artifact', Uuid>;
 
   beforeAll(async () => {
     server = await createTestServer();
@@ -36,6 +38,7 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
     waiting = await start(first, taskRequest('wait rahasia-orang-pertama-5150'));
     const { epoch } = first.account;
     const request = taskRequest('answer');
+    kept = await keepSomething(first);
     ({ estimateId } = await first.json<{ estimateId: Uuid }>('POST', '/estimates', {
       request,
       epoch,
@@ -46,11 +49,63 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
     await server.stop();
   });
 
+  /** A project with a note, an uploaded and a created file. All of them hold the planted text. */
+  const keepSomething = async (person: Person): Promise<typeof kept> => {
+    const { epoch } = person.account;
+    const [project, note, file]: [Uuid, Uuid, Uuid] = [randomUUID(), randomUUID(), randomUUID()];
+    const planted = 'rahasia-orang-pertama-5150';
+    await person.json('PUT', '/consents/project-memory', {
+      granted: true,
+      consentVersion: 'test-1',
+      displayedLocale: 'id',
+      memoryRevision: 0,
+      epoch,
+    });
+    await person.json('POST', '/projects', { id: project, title: planted, epoch });
+    const memoryRevision = 1;
+    await person.json('PUT', `/projects/${project}/notes/${note}`, {
+      text: planted,
+      memoryRevision,
+      epoch,
+    });
+    await person.json('POST', `/projects/${project}/files`, {
+      id: file,
+      name: `${planted}.txt`,
+      contentBase64: btoa(planted),
+      memoryRevision,
+      epoch,
+    });
+    const { id } = await start(person, taskRequest(`file ${planted}`));
+    await person.events(id);
+    const { artifacts } = await person.json<Library>('GET', '/library');
+    return { project, note, file, artifact: artifacts[0]?.id ?? '' };
+  };
+
   /** Every route of the server that needs a person, called for the data of the first one. */
   const attempts = (): readonly (readonly [method: string, path: string, body?: unknown])[] => {
     const request = taskRequest('answer');
     const { epoch } = first.account;
+    const own = second.account.epoch;
+    const { project, note, file, artifact } = kept;
+    const text = { text: 'x', memoryRevision: 1 };
+    const upload = { id: randomUUID(), name: 'x.txt', contentBase64: 'eA==', memoryRevision: 1 };
+    const consent = { granted: false, consentVersion: 'test-1', displayedLocale: 'id' };
+    // Each one with the epoch of the first person, and where it names an item also with the own one.
+    const changes = [epoch, own].flatMap((tried) => [
+      ['DELETE', `/projects/${project}`, { epoch: tried }] as const,
+      ['PUT', `/projects/${project}/notes/${note}`, { ...text, epoch: tried }] as const,
+      ['DELETE', `/projects/${project}/notes/${note}`, { epoch: tried }] as const,
+      ['POST', `/projects/${project}/files`, { ...upload, epoch: tried }] as const,
+      ['DELETE', `/files/${file}`, { epoch: tried }] as const,
+      ['DELETE', `/artifacts/${artifact}`, { epoch: tried }] as const,
+    ]);
     return [
+      ['GET', '/library'],
+      ['GET', `/files/${file}/download`],
+      ['GET', `/artifacts/${artifact}/download`],
+      ['POST', '/projects', { id: project, title: 'x', epoch }],
+      ['PUT', '/consents/project-memory', { ...consent, memoryRevision: 1, epoch }],
+      ...changes,
       ['GET', '/me'],
       ['GET', '/me/data'],
       ['GET', '/models'],
@@ -79,11 +134,14 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
     run.id,
     waiting.id,
     estimateId,
+    ...Object.values(kept),
+    btoa('rahasia-orang-pertama-5150'),
   ];
   const rowsOfFirst = async (): Promise<string> => {
     const tables = ['accounts', 'allowances', 'estimates', 'runs', 'run_events', 'reservations'];
+    const library = ['projects', 'notes', 'files', 'artifacts', 'deleted_items', 'memory_consents'];
     const found = await Promise.all(
-      [...tables, 'ledger_entries', 'consents'].map((table) => {
+      [...tables, ...library, 'ledger_entries', 'consents'].map((table) => {
         const column = table === 'accounts' ? 'id' : 'owner_id';
         return owner.query(`SELECT * FROM ${table} WHERE ${column} = $1 ORDER BY 1, 2`, [
           first.account.id,
@@ -102,7 +160,7 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
         // An address that the second person already knows is not an answer.
         expect(text, `${method} ${path}`).not.toContain(secret);
       }
-      const isOwnData = ['/me', '/me/data', '/models', '/credits'].includes(path);
+      const isOwnData = ['/me', '/me/data', '/models', '/credits', '/library'].includes(path);
       expect(response.ok, `${method} ${path}: ${response.status}`).toBe(isOwnData);
     }
     expect(await rowsOfFirst()).toBe(before);
@@ -114,7 +172,8 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
       ([, method = '', path = '']) => `${method.toUpperCase()} ${path}`,
     );
     const asked = attempts().map(
-      ([method, path]) => `${method} ${path.replace(/\/runs\/[0-9a-f-]{36}/, '/runs/:id')}`,
+      ([method, path]) =>
+        `${method} ${path.replace(/\/notes\/[0-9a-f-]{36}/, '/notes/:noteId').replace(/[0-9a-f]{8}-[0-9a-f-]{27}/, ':id')}`,
     );
     const own = [
       'POST /auth/invite/redeem',
@@ -156,16 +215,19 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
       // The audit itself asks by owner, so it has to see the same rows with and without the patch.
       const ask = `SELECT id FROM runs WHERE owner_id IN ('${first.account.id}') ORDER BY id`;
       const { rows } = await owner.query(ask);
-      expect(rows).toHaveLength(2);
+      expect(rows).toHaveLength(3);
+      const before = await rowsOfFirst();
       changed = 0;
       for (const [method, path, body] of attempts()) {
         const response = await second.send(method, path, body);
         const text = await response.text();
         for (const secret of secrets()) expect(text, `${method} ${path}`).not.toContain(secret);
-        if (path.startsWith('/runs')) expect(response.status, `${method} ${path}`).not.toBe(200);
+        if (/^\/(runs|projects|files|artifacts)/.test(path))
+          expect(response.status, `${method} ${path}`).not.toBe(200);
       }
       expect(changed).toBeGreaterThan(5);
       expect((await owner.query(ask)).rows).toEqual(rows);
+      expect(await rowsOfFirst()).toBe(before);
       expect(await first.json<Job>('GET', `/runs/${waiting.id}`)).toMatchObject({
         status: 'running',
         cancelRequested: false,
