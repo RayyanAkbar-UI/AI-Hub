@@ -1,7 +1,7 @@
 import { AxeBuilder } from '@axe-core/playwright';
 import { test as base, chromium, expect, type BrowserContext, type Page } from '@playwright/test';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer, type IncomingMessage, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type RequestListener, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,14 +17,16 @@ export interface Site {
   /** Another host than AI Hub, so that access to 127.0.0.1 never helps to read it. */
   readonly url: string;
   readonly port: number;
+  /** The same pages and the same host, but another port, like another program. */
+  readonly otherPortUrl: string;
   readonly requests: IncomingMessage[];
   show: (body: string) => void;
 }
 
-const startSite = async (): Promise<{ site: Site; server: Server }> => {
+const startSite = async (): Promise<{ site: Site; servers: readonly Server[] }> => {
   let body = '';
   const requests: IncomingMessage[] = [];
-  const server = createServer((request, response) => {
+  const answer: RequestListener = (request, response) => {
     requests.push(request);
     const isPdf = request.url === '/contoh.pdf';
     response.setHeader('content-type', isPdf ? 'application/pdf' : 'text/html; charset=utf-8');
@@ -33,19 +35,31 @@ const startSite = async (): Promise<{ site: Site; server: Server }> => {
       response.end('%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>');
       return;
     }
-    response.end(request.url === '/frame' ? '<p id="inner">Teks di dalam bingkai</p>' : body);
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as AddressInfo;
+    const { pathname, searchParams } = new URL(request.url ?? '/', 'http://localhost');
+    if (pathname === '/frame') {
+      response.end('<p id="inner">Teks di dalam bingkai</p>');
+    } else if (pathname === '/around') {
+      // A frame with another one inside.
+      response.end(`<iframe src="${searchParams.get('inner') ?? ''}"></iframe>`);
+    } else response.end(body);
+  };
+  const servers = [createServer(answer), createServer(answer)];
+  const [port = 0, otherPort = 0] = await Promise.all(
+    servers.map(async (server) => {
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      return (server.address() as AddressInfo).port;
+    }),
+  );
   const site: Site = {
     url: `http://localhost:${port}/`,
     port,
+    otherPortUrl: `http://localhost:${otherPort}/`,
     requests,
     show: (next) => {
       body = `<!doctype html><title>Halaman contoh</title>${next}`;
     },
   };
-  return { site, server };
+  return { site, servers };
 };
 
 /** In one page only: the usual way opens a tab for the results, and that closes the popup. */
@@ -91,10 +105,12 @@ export const test = base.extend<
   isAllowed: [true, { option: true }],
   // eslint-disable-next-line no-empty-pattern -- Playwright reads the names of the fixtures here.
   site: async ({}, use) => {
-    const { site, server } = await startSite();
+    const { site, servers } = await startSite();
     await use(site);
-    server.closeAllConnections();
-    await new Promise((resolve) => server.close(resolve));
+    for (const server of servers) {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
   },
   extension: async ({ isAllowed }, use) => {
     const folder = mkdtempSync(join(tmpdir(), 'ai-hub-extension-'));

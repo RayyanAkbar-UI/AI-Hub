@@ -17,9 +17,16 @@ const MAX_READ_CHARS = 100_000;
 /**
  * Runs once in every frame of the page that Chrome opens to the extension, apart from the scripts
  * of the page. It changes nothing and reads only the selection. Chrome sends its source text into
- * the page, so it must not use anything from outside.
+ * the page, so it must not use anything from outside. `null`: this frame is not for reading.
  */
-export const readFrame = (maxChars: number): FrameAnswer => {
+export const readFrame = (maxChars: number): FrameAnswer | null => {
+  // First of all, and whatever Chrome allows: with the access to 127.0.0.1 it also opens such
+  // frames inside pages of other sites. Only a frame whose surrounding pages all have its own
+  // origin goes on. For any other, the browser gives no `frameElement`.
+  for (let view: Window = window; view !== view.parent; view = view.parent) {
+    if (view.frameElement === null) return null;
+  }
+
   // Not `document.activeElement`: a page can put an element of that name in its place.
   // Not `instanceof` either: the page around a frame has classes of its own.
   const activeIn = (root: Document | ShadowRoot): Element | null =>
@@ -38,7 +45,6 @@ export const readFrame = (maxChars: number): FrameAnswer => {
 
   let hasFocus = !['IFRAME', 'FRAME', 'OBJECT', 'EMBED'].includes(active?.tagName ?? '');
   for (let view: Window = window; hasFocus && view !== view.parent; view = view.parent) {
-    // Null for a frame inside a page of another site. Then nobody can tell.
     const frame = view.frameElement;
     hasFocus = frame !== null && activeIn(frame.ownerDocument) === frame;
   }

@@ -183,19 +183,77 @@ test('a password that lost the focus is not read either', async ({ extension, si
 
 test.describe('without access to 127.0.0.1', () => {
   test.use({ isAllowed: false });
-  test('text in a frame of another site is not read, and it says so', async ({
-    extension,
-    site,
-  }) => {
-    site.show(`<p>Luar</p><iframe src="http://127.0.0.1:${site.port}/frame"></iframe>`);
-    const page = await extension.context.newPage();
-    await page.goto(site.url);
-    await page.frameLocator('iframe').locator('#inner').dblclick();
-    const popup = await extension.click(page);
-    await expect(problem(popup)).toContainText('bagian halaman yang berasal dari situs lain');
-    expect(await popup.locator('body').innerText()).not.toContain('bingkai');
-  });
 });
+
+// With the access to 127.0.0.1, Chrome itself opens such a frame inside any page.
+for (const isAllowed of [false, true]) {
+  test.describe(isAllowed ? 'with access to 127.0.0.1' : 'without access to 127.0.0.1', () => {
+    test.use({ isAllowed });
+
+    const FRAMES: readonly (readonly [
+      string,
+      (own: string, other: string, otherPort: string) => string[],
+      boolean,
+    ])[] = [
+      ['a frame of the same address', (own) => [`${own}frame`], true],
+      ['a frame in a frame of the same address', (own) => [`${own}around`, `${own}frame`], true],
+      ['a frame of another site', (_own, other) => [`${other}frame`], false],
+      ['a frame of another port', (_own, _other, otherPort) => [`${otherPort}frame`], false],
+      [
+        'a frame of another site in a frame of the same address',
+        (own, other) => [`${own}around`, `${other}frame`],
+        false,
+      ],
+      [
+        'a frame of the same address in a frame of another site',
+        (own, other) => [`${other}around`, `${own}frame`],
+        false,
+      ],
+    ];
+    for (const [name, addresses, isRead] of FRAMES) {
+      test(`${isRead ? 'it reads' : 'it does not read'} ${name}`, async ({ extension, site }) => {
+        const [first = '', second] = addresses(
+          site.url,
+          `http://127.0.0.1:${site.port}/`,
+          site.otherPortUrl,
+        );
+        const src = second ? `${first}?inner=${encodeURIComponent(second)}` : first;
+        site.show(`<p id="outer">Luar</p><iframe src="${src}"></iframe>`);
+        const page = await extension.context.newPage();
+        await page.goto(site.url);
+        const frame = page.frameLocator('iframe');
+        await (second ? frame.frameLocator('iframe') : frame).locator('#inner').dblclick();
+        const popup = await extension.click(page);
+        if (isRead) {
+          await expect(shown(popup)).toHaveText(/^(?:Teks|di|dalam|bingkai)$/);
+          return;
+        }
+        await expect(problem(popup)).toContainText('bagian halaman yang berasal dari situs lain');
+        expect(await popup.locator('body').innerText()).not.toMatch(/Teks di|dalam bingkai/);
+        await expect(popup.locator('#text')).toHaveCount(0);
+      });
+    }
+
+    test('a selection in another site never takes the place of the own one', async ({
+      extension,
+      site,
+    }) => {
+      site.show(
+        `<iframe src="http://127.0.0.1:${site.port}/frame"></iframe><p id="outer">Luar</p>`,
+      );
+      const page = await extension.context.newPage();
+      await page.goto(site.url);
+      await page.frameLocator('iframe').locator('#inner').dblclick();
+      // The focus is back in the page, and nothing is selected there.
+      await page.locator('#outer').click();
+      const popup = await extension.click(page);
+      await expect(problem(popup)).toContainText(NOTHING);
+      await popup.close();
+      await page.locator('#outer').dblclick();
+      await expect(shown(await extension.click(page))).toHaveText('Luar');
+    });
+  });
+}
 
 test('a long selection is refused and never cut', async ({ extension, site }) => {
   site.show('<p id="a"></p>');

@@ -14,7 +14,8 @@ ADR-019 fixes what the extension may do: it reads selected text after a click, s
 
 - The button opens a popup. The extension has no background worker and no script that runs on pages by itself.
 - One script runs once in every frame that Chrome opens after the click. It is apart from the scripts of the page and changes nothing. It returns the selection of the frame, or only its length above 100,000 characters.
-- The frame with the focus counts, or else the first one with a selection. If the focus is in a frame of another site, Chrome keeps it closed, and the popup says so.
+- The frame with the focus counts, or else the first one with a selection. If the focus is in a frame of another site, the popup says that this part can't be read.
+- A frame is read only if it and all pages around it have the same origin, so the same address up to the port. The script checks this before it reads anything. Chrome alone is not enough: with the access to 127.0.0.1 it also opens such frames inside pages of other sites.
 - The script finds the focused field first, also inside closed parts of a page, and reads nothing from a password field. A field that is marked as a password or a one-time code counts as one, also while the page shows it as plain text.
 - The text is read once. If the page changes it afterwards, the popup still has the old text, and exactly that is sent.
 - `cleanSelection` takes out what nobody can see: control, direction, tag and other hidden signs, and joiners and variation selectors where no writing or emoji needs them. The popup says how many were left out. The contract refuses text that is not clean, so the page of AI Hub does not depend on the extension for this.
@@ -54,6 +55,7 @@ ADR-019 fixes what the extension may do: it reads selected text after a click, s
 | Attempt | Result |
 | --- | --- |
 | Show other text than it lets the person select | Possible on any page. The popup shows what was really selected, before anything is sent |
+| Embed a page of 127.0.0.1 or of another site, also in several layers | Its selection is not read, with and without the access to 127.0.0.1 |
 | Change the selection after the click | No effect |
 | Hide signs in the text | Taken out and counted |
 | Write instructions to an AI into the text | They arrive as text that the person sees. After "Put into the instructions" they are part of the question, like anything pasted |
@@ -66,7 +68,7 @@ ADR-019 fixes what the extension may do: it reads selected text after a click, s
 - Another extension with access to 127.0.0.1, or a program that controls the browser, can send a text to the page or read it there. The page only ever shows it.
 - Chrome's permission covers every port of 127.0.0.1. The code uses only the chosen one.
 - A password that a page shows as plain text in a field without the usual marks is read like any other text, if the person selects it.
-- PDF files, pages of Chrome, its store and frames of other sites can't be read.
+- PDF files, pages of Chrome, its store and frames of another origin, for example of a subdomain or another port, can't be read.
 - A joiner at the very end of a word is taken out. A few older spellings, for example in Malayalam, look slightly different then.
 - If the person closes the popup while it sends, the text can still arrive, but the tab does not come to the front.
 
