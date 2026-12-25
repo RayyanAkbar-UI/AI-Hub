@@ -123,17 +123,43 @@ describe.skipIf(!canRunPostgres)('the client of the local server', () => {
     expect(await client.creditsOf(id)).toEqual({ used: 7, released: 0, held: 0 });
   });
 
-  it('keeps the finished answer of a review that is stopped, and says what it cost', async () => {
+  it.each([
+    ['after its first word', 'hang@review'],
+    ['before its first word', 'silent@review'],
+  ])('stores a review that is stopped %s, and says what the answer cost', async (_name, prompt) => {
     const { client } = await enter();
-    const { id } = await begin(client, task('hang@review', { reviewModelId: 'mock-model-c' }));
-    await until(client, id, 'answer.completed');
+    const { id } = await begin(client, task(prompt, { reviewModelId: 'mock-model-c' }));
+    const events: RunEvent[] = [];
+    const isReviewing = () =>
+      events.some((event) => event.kind === 'answer.started' && event.payload.stage === 'review');
+    for await (const event of client.subscribe(id)) {
+      const isWriting = isReviewing() && event.kind === 'text.delta';
+      events.push(event);
+      if (isWriting || (prompt === 'silent@review' && isReviewing())) break;
+    }
+    const [answerId, reviewId] = events.flatMap((event) =>
+      event.kind === 'answer.started' ? [event.payload.messageId] : [],
+    );
     await client.cancel(id);
     const { messages } = await client.loadState();
-    expect(messages[1]).toMatchObject({ modelId: 'mock-model-a' });
-    expect(messages[1]).not.toHaveProperty('ending');
-    expect(
-      messages.slice(2).every(({ stage, ending }) => stage === 'review' && ending === 'stopped'),
-    ).toBe(true);
+    expect(messages).toHaveLength(3);
+    const [, answer, review] = messages;
+    const written = events.filter(
+      (event) => event.kind === 'text.delta' && event.payload.messageId === answerId,
+    );
+    expect(answer).toMatchObject({
+      id: answerId,
+      modelId: 'mock-model-a',
+      contentParts: [{ type: 'text', text: textIn(written) }],
+    });
+    expect(answer).not.toHaveProperty('ending');
+    expect(review).toMatchObject({
+      id: reviewId,
+      modelId: 'mock-model-c',
+      stage: 'review',
+      ending: 'stopped',
+    });
+    expect(review?.contentParts).toHaveLength(prompt === 'silent@review' ? 0 : 1);
     expect(await client.creditsOf(id)).toEqual({ used: 5, released: 2, held: 0 });
   });
 

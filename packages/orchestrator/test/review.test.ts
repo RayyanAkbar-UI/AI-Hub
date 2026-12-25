@@ -176,6 +176,34 @@ describe('a review', () => {
     expect(record.credits()).toBe(5);
   });
 
+  it('is stored from its beginning on, also without any text, but never before', () => {
+    const plan = planTask(reviewed);
+    const record = createTaskRecord(plan, ANSWERS, () => '');
+    const [answer = '', review = ''] = ANSWERS;
+    const stored = () => record.answers().map(({ id, stage, ending }) => [id, stage, ending]);
+    const start = (messageId: string, modelId: string, stage: 'review' | null) =>
+      record.apply({ kind: 'answer.started', payload: { messageId, modelId, stage } });
+    expect(stored()).toEqual([]);
+    start(answer, A, null);
+    expect(stored()).toEqual([[answer, null, 'stopped']]);
+    record.apply({ kind: 'text.delta', payload: { messageId: answer, text: 'Halo' } });
+    record.apply({
+      kind: 'answer.completed',
+      payload: {
+        messageId: answer,
+        charge: { kind: 'simulated', simulatedCredits: simulatedCredits(5) },
+      },
+    });
+    expect(stored()).toEqual([[answer, null, undefined]]);
+    start(review, B, 'review');
+    expect(stored()).toEqual([
+      [answer, null, undefined],
+      [review, 'review', 'stopped'],
+    ]);
+    expect(record.answers()[1]?.contentParts).toEqual([]);
+    expect(record.credits()).toBe(5);
+  });
+
   it('never begins after an answer that failed, and then nothing is charged', async () => {
     const { provider, calls } = watch({}, 'answer');
     const { code, record } = await play(reviewed, provider);

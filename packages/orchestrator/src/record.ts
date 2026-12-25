@@ -24,7 +24,10 @@ export interface TaskRecord {
   apply(event: EventBody): void;
   /** Ends the only answer of a run. The answers of the others end with their own events. */
   finish(result: 'completed' | 'failed'): void;
-  /** What there is to store: finished and failed answers, and those with some content. */
+  /**
+   * What there is to store: every answer that has begun, also without any text yet. An only answer
+   * says nothing when it begins, so it is stored once it has some content or an end.
+   */
   answers(): readonly RecordedAnswer[];
   citations(): readonly Citation[];
   artifacts(): readonly Artifact[];
@@ -58,6 +61,7 @@ export const createTaskRecord = (
     ...answer,
     id: answerIds[index] ?? '',
     parts: [] as ContentPart[],
+    hasStarted: false,
     result: undefined as 'completed' | 'failed' | undefined,
     charge: noCharge(plan.charge),
   }));
@@ -99,6 +103,8 @@ export const createTaskRecord = (
         if (completedSteps !== totalSteps) return;
         const text = summary('approved');
         add({ type: 'tool_call_result', toolCallId, outcome: 'succeeded', summary: text });
+      } else if (kind === 'answer.started') {
+        update(payload.messageId, (answer) => (answer.hasStarted = true));
       } else if (kind === 'answer.completed') {
         update(payload.messageId, (answer) => {
           answer.result = 'completed';
@@ -114,8 +120,8 @@ export const createTaskRecord = (
       if (isSingle) update(undefined, (answer) => (answer.result = result));
     },
     answers: () =>
-      answers.flatMap(({ id, modelId, stage, parts, result }) => {
-        if (!result && parts.length === 0) return [];
+      answers.flatMap(({ id, modelId, stage, parts, hasStarted, result }) => {
+        if (!result && !hasStarted && parts.length === 0) return [];
         const ending = result === 'failed' ? 'failed' : result ? undefined : 'stopped';
         return [{ id, modelId, stage, contentParts: [...parts], ...(ending && { ending }) }];
       }),

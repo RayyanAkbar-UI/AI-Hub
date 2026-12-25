@@ -217,4 +217,45 @@ describe('a review in the demo', () => {
     expect((await answersOf(client)).map(({ stage, ending }) => [stage, ending])).toEqual(stored);
     expect(await spentOf(client)).toBe(0);
   });
+
+  it('that is stopped before the first word of the review keeps it as stopped', async () => {
+    let isReviewing = false;
+    const client = setup({
+      scenario: (_request, stage) => {
+        isReviewing = stage === 'review';
+        return 'normal';
+      },
+      pause: (signal) =>
+        isReviewing && !signal.aborted
+          ? new Promise((resolve) =>
+              signal.addEventListener('abort', () => resolve(), { once: true }),
+            )
+          : Promise.resolve(),
+    });
+    const id = await run(client);
+    const events: RunEvent[] = [];
+    for await (const event of client.subscribe(id)) {
+      events.push(event);
+      if (event.kind === 'answer.started' && event.payload.stage === 'review') break;
+    }
+    const [answerId, reviewId] = events.flatMap((event) =>
+      event.kind === 'answer.started' ? [event.payload.messageId] : [],
+    );
+    await client.cancel(id);
+    const [answer, review, ...others] = await answersOf(client);
+    expect(others).toEqual([]);
+    const text = events
+      .map((event) => (event.kind === 'text.delta' ? event.payload.text : ''))
+      .join('');
+    expect(answer).toMatchObject({ id: answerId, contentParts: [{ type: 'text', text }] });
+    expect(answer).not.toHaveProperty('ending');
+    expect(review).toMatchObject({
+      id: reviewId,
+      modelId: 'mock-model-d',
+      stage: 'review',
+      ending: 'stopped',
+      contentParts: [],
+    });
+    expect(await spentOf(client)).toBe(0);
+  });
 });

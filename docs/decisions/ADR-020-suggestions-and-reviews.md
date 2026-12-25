@@ -53,6 +53,8 @@ A review follows the rules that exist for several answers. The demo and the serv
 | The server does not know the usage of a call | What is complete | Does not occur | Stays reserved, `UNKNOWN_USAGE` |
 
 - `run.completed` names the first answer and not the review.
+- An answer among several is stored from its `answer.started` event on. So a stop before the first
+  word leaves an empty answer that is marked as stopped, and one that never began leaves nothing.
 - The review has its own time limit. The limit of the whole task is the sum of both.
 
 ## Rejected
