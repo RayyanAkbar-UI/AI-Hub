@@ -1,7 +1,7 @@
 # ADR-015 — Created files, projects, memory and uploads
 
 Date: 2026-12-25
-Status: proposed. Rayyan decides with the merge of P3-00.
+Status: accepted by Rayyan on 2026-12-25, with the merge of P3-00 (PR 32).
 Owner: Coordinator (P3-00), reviewed by QA
 
 ## Problem

@@ -96,7 +96,7 @@ export const createTestExecutor = (): TestExecutor => {
       priceVersion: 'test-1',
       limits: { maxOutputTokens: 100, maxSteps: 1, timeoutSeconds: 30 },
       // Those that a test ends itself must not be stopped before that.
-      totalSeconds: /^(echo|late-file|wait kopi)/.test(prompt) ? 60 : 1,
+      totalSeconds: /^(echo|late-file|wait kopi|wait rahasia)/.test(prompt) ? 60 : 1,
       breakdown: [],
       featureFlags: [],
       warnings: ['simulated'],

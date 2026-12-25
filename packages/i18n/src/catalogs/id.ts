@@ -202,6 +202,8 @@ export const id = {
   'result.download': 'Unduh',
   'artifact.downloadNamed': 'Unduh {name}',
   'artifact.downloaded': '{name} diunduh.',
+  'document.simulated': 'Hasil simulasi. Tidak dibuat oleh model AI.',
+  'document.missingCharacters': 'Sebagian karakter tidak dapat ditampilkan dalam PDF ini.',
   'artifact.sample': 'Contoh simulasi',
   'artifact.origin': 'Asal: berkas contoh yang disertakan dalam demo ini.',
   'artifact.missing': 'Berkas contoh tidak ditemukan.',
