@@ -14,9 +14,9 @@ import {
   type Uuid,
 } from '@ai-hub/contracts';
 import type { PreferenceEpoch } from '@ai-hub/i18n';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import type { Readable, RunCredits, RunService, StoredSpace } from './extension.ts';
+import type { RunCredits, RunService, StoredSpace } from './extension.ts';
 import { saveFile } from './files.ts';
 import { checkRoom, CONSENT_VERSION, type UploadProblem } from './memory.ts';
 import { applyRunEvent, newRun, textOf, type ActiveRun } from './run-view.ts';
@@ -153,11 +153,6 @@ export interface Workspace {
   readonly deleteCreated: (id: Uuid) => Promise<boolean>;
 }
 
-const NO_SPACE: Readable<StoredSpace | null> = {
-  get: () => null,
-  subscribe: () => () => undefined,
-};
-
 const errorNotice = (
   error: unknown,
   fallback: 'storage' | 'unexpected',
@@ -180,6 +175,7 @@ export const useWorkspace = (
   service?: RunService,
 ): Workspace => {
   const [state, setState] = useState<LocalState | null>(null);
+  const [space, setSpace] = useState<StoredSpace | null>(null);
   const [draft, showDraft] = useState<Draft | null>(null);
   const [models, setModels] = useState<readonly ModelDescriptor[]>([]);
   const [samples, setSamples] = useState<readonly Artifact[]>([]);
@@ -198,6 +194,8 @@ export const useWorkspace = (
 
   const onState = useCallback(
     (next: LocalState): void => {
+      // Together with the state, so that both on the screen are from the same library.
+      setSpace(service?.space.get() ?? null);
       const previous = screen.current;
       const earlierError = readError.current;
       readError.current = null;
@@ -223,7 +221,7 @@ export const useWorkspace = (
         else setNotice(previous ? { kind: 'reset_elsewhere', taskStopped } : null);
       });
     },
-    [adoptEpoch],
+    [adoptEpoch, service],
   );
 
   useEffect(
@@ -611,8 +609,6 @@ export const useWorkspace = (
   );
   const files = client.files;
   const canStoreFiles = files !== undefined;
-  const spaceSource = service?.space ?? NO_SPACE;
-  const space = useSyncExternalStore(spaceSource.subscribe, spaceSource.get, spaceSource.get);
   const createProject = useCallback(
     (id: Uuid, title: string) =>
       change(
