@@ -1,4 +1,12 @@
-import type { Artifact, ConsentPurpose, Instruction, Project } from './content.ts';
+import type {
+  Artifact,
+  Citation,
+  ConsentPurpose,
+  Conversation,
+  Instruction,
+  Message,
+  Project,
+} from './content.ts';
 import type { ArtifactPreview } from './documents.ts';
 import type { StoredFile } from './files.ts';
 import type { Job, RunEvent } from './jobs.ts';
@@ -134,13 +142,36 @@ export interface InstructionStore {
   delete(input: DeleteInput): Promise<void>;
 }
 
+/**
+ * The one temporary chat of an open page. `LocalState` has no field for it, so nothing that stores,
+ * exports or shares a state can contain it.
+ */
+export interface TemporaryChat {
+  readonly conversation: Conversation;
+  readonly messages: readonly Message[];
+  readonly citations: readonly Citation[];
+}
+
+/**
+ * Keeps the chat of tasks with `isTemporary` in the memory of the page. The first such task begins
+ * it, and the next ones name its `conversationId`. The interface keeps the draft itself and never
+ * calls `saveDraft` with it. `StartRunInput.draftEditId` is ignored for these tasks.
+ */
+export interface TemporaryChatStore {
+  /** Null while there is none. The current value follows at once. */
+  subscribe(listener: (chat: TemporaryChat | null) => void): () => void;
+  /** Stops its tasks, forgets the chat and has the server delete what it still holds. */
+  end(): Promise<void>;
+}
+
 /** Stores workflows and their runs. It starts nothing: `packages/workflow` does that. */
 export interface WorkflowStore {
   save(input: { readonly workflow: Workflow; readonly epoch: Uuid }): Promise<void>;
   delete(input: DeleteInput): Promise<void>;
   /**
-   * Adds a run with revision 1, or replaces the revision before this one. Anything else throws
-   * INVALID_INPUT with `details.reason = "revision_changed"`, so two tabs never carry on one run.
+   * Stores a run if `isNextWorkflowRun` accepts it after the stored one, both read and written in
+   * one transaction. Anything else throws INVALID_INPUT, with `details.reason = "revision_changed"`
+   * if the revision is not the next one, so two tabs never carry on one run.
    */
   saveRun(input: { readonly run: WorkflowRun; readonly epoch: Uuid }): Promise<void>;
   /** Only a finished one. Its conversation stays. */
@@ -162,6 +193,7 @@ export interface AiHubClient {
   /** Absent if this client cannot do it yet. The interface then does not offer it. */
   readonly instructions?: InstructionStore;
   readonly workflows?: WorkflowStore;
+  readonly temporaryChat?: TemporaryChatStore;
   /** Suggests a model and starts nothing. Absent if this client has no suggestions yet. */
   suggestModel?(input: SuggestModelRequest): Promise<ModelSuggestion>;
   listModels(): Promise<readonly ModelDescriptor[]>;

@@ -84,8 +84,6 @@ export const ConversationSchema = z.strictObject({
   mode: RunModeSchema,
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
-  /** Exists only in the memory of one open page and is never stored. */
-  isTemporary: z.literal(true).optional(),
 });
 export type Conversation = z.infer<typeof ConversationSchema>;
 

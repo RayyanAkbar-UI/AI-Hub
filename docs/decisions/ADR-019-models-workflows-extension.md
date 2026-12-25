@@ -43,6 +43,7 @@ This record fixes the shared contract 2.7.0 and the rules. Several threads build
 ### Temporary chat
 
 - It is for questions, comparisons and councils. It uses no project, notes, files or instructions.
+- `AiHubClient.temporaryChat` is a place of its own for it. `LocalState` has no field for a temporary chat and refuses one, so nothing that stores, exports or shares a state can contain it.
 - The page keeps the conversation in its memory only, with the draft. Nothing goes to the storage of the browser, to other tabs or into the export. A reload or closing the page ends it, and the page says so first.
 - The local server never stored the question. It has to store the answer for a moment, so that a lost connection can go on. It deletes the text of the answer when the page confirms that it has it, at the latest 10 minutes after the end of the task, and also when it starts. The run without its text and the entries of the credits stay.
 - After that, the events of the run are refused with `INVALID_INPUT` and `details.reason = "content_deleted"`.
@@ -55,11 +56,13 @@ The page writes one conversation as a Markdown file. It says that the answers ar
 ### Workflows
 
 - A workflow has 1 to 10 steps. A step is a question, a comparison, a council, a new file, or a stop where the person decides whether to go on. Steps name the steps they wait for. A circle, an unknown step or a result that nobody waited for is refused when the workflow is saved.
-- **A prompt consists of typed parts:** text, the input of the person, and the result of an earlier step. There is no template language. Input and results are put in as marked data, a result with at most 8,000 characters. Nothing in them is ever read as a part, a step or an instruction.
+- **A prompt consists of typed parts:** text, the input of the person, and the result of an earlier step. There is no template language. Every step has at least one text, and uses the input and each result once at most.
+- **`composePrompt` is the only way to build the prompt.** Input and results stand between the signs `⟦` and `⟧`, which are replaced wherever else they occur, so data cannot end its own place or look like another part. Each has at most 8,000 characters, or an equal share of what the text leaves of the 32,000. What is longer is cut, and the mark says so. A workflow that can be saved therefore always gives a valid prompt. The marks protect the structure. They do not guarantee that a real model ignores an instruction inside the data.
 - **A dry run comes first.** It shows the order, the models, and the most that everything costs, and starts nothing. The person accepts that amount for the whole workflow.
 - `packages/workflow` runs the steps one after the other through `AiHubClient`. Each step is an ordinary task in one conversation, with its own estimate, reservation and charge. A step that would pass the accepted amount does not start.
 - If a step fails, everything after it is skipped, and the workflow ends as failed. What was complete stays and was charged. Nothing is repeated on its own.
 - The exact request is stored before a step starts. After a reload the same request goes out again, and the service finds the task that exists. Each change of a run raises its revision, and only one tab carries it on.
+- A stored run is checked as a whole: every request is exactly its step in its conversation, without a project, notes, files, instructions or a temporary chat. A step for a person has no request and no cost. IDs are used once, the status fits the steps, and the cost, with the limit of each step whose cost is not known, stays within the accepted amount. `isNextWorkflowRun` refuses a change of anything that was accepted, sent or finished.
 - Workflows and their runs are stored in the browser, like conversations. They need no change of the server. Deleting the data in the browser or the account deletes them, and the export contains them.
 - They start only by hand. A schedule belongs to Phase 5.
 
@@ -68,7 +71,7 @@ The page writes one conversation as a Markdown file. It says that the answers ar
 - It is a Manifest V3 extension for Chrome, built and tested in the cloud with Chromium. It is not installed on the laptop and not published.
 - **It reads only text that the person has selected, and only after a click on its button.** It has no script that runs on pages by itself. A summary of a whole page is not included.
 - Permissions: `activeTab` and `scripting`, which give access to the open tab after the click, and `storage` for the language and the choices of the person. The address of the local AI Hub (`http://127.0.0.1/*`) is an optional permission that Chrome asks for at the first handover. A match pattern without a port covers every port of this computer, so the extension opens only the port of AI Hub.
-- The extension first shows the text. The title and the address of the page are left out unless the person switches them on, and the address never contains its query or fragment.
+- The extension first shows the text. The title and the address of the page are left out unless the person switches them on, and the address never contains a name, a password, its query or its fragment. `sourceUrlOf` cleans it, and the page of AI Hub refuses every address that is not in this form.
 - After a second click, the extension opens or finds AI Hub and hands the text over as a window message, not through the address, which would stay in the history of the browser. It stores no selected text.
 - The page of AI Hub accepts such a message only from its own window, checks it, and treats it as text from outside. It shows it and puts it into the question only when the person agrees. **Nothing starts on its own.** While nobody is signed in, it takes nothing.
 - The extension has no key, no password and no session, and calls no server.
@@ -80,9 +83,9 @@ The page writes one conversation as a Markdown file. It says that the answers ar
 | Models | `ModelDescriptor.tier` and `answerCharge`, `RoutePreference`, `ModelSuggestion`, `POST /models/suggestion`, `AiHubClient.suggestModel` |
 | Tasks | `TaskRequest.reviewModelId`, `routePreference`, `instructionId`, `isTemporary`, the stage `review` |
 | Instructions | `Instruction`, `PUT` and `DELETE /instructions/:id`, `AiHubClient.instructions`, the source `instruction` in `UsedContext`, a list in `Library`, `LocalState` and `AccountExport` |
-| Temporary chat | `DELETE /runs/:id/content` |
-| Workflows | `Workflow`, `WorkflowRun`, `orderSteps`, `AiHubClient.workflows`, two lists in `LocalState` |
-| Extension | `SelectionHandoff`, `SelectionReceived` |
+| Temporary chat | `DELETE /runs/:id/content`, `AiHubClient.temporaryChat` |
+| Workflows | `Workflow`, `WorkflowRun`, `orderSteps`, `composePrompt`, `isNextWorkflowRun`, `AiHubClient.workflows`, two lists in `LocalState` |
+| Extension | `SelectionHandoff`, `SelectionReceived`, `sourceUrlOf` |
 
 `packages/workflow` and `apps/extension` now exist and are linked, but are empty. No package from outside is added.
 

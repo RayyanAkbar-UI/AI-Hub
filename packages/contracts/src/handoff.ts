@@ -2,6 +2,22 @@ import { z } from 'zod';
 import { UuidSchema } from './primitives.ts';
 
 export const MAX_SELECTION_CHARS = 8_000;
+const MAX_SOURCE_URL_CHARS = 2_000;
+
+/**
+ * The address of a page as it may be handed over: http or https, without name and password, query
+ * and fragment, and always written in the same way. Null if there is none.
+ */
+export const sourceUrlOf = (address: string): string | null => {
+  if (!URL.canParse(address)) return null;
+  const url = new URL(address);
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+  url.username = '';
+  url.password = '';
+  url.search = '';
+  url.hash = '';
+  return url.href.length <= MAX_SOURCE_URL_CHARS ? url.href : null;
+};
 
 /**
  * Text that a person has selected on a page and sends to AI Hub with the browser extension. The
@@ -18,10 +34,9 @@ export const SelectionHandoffSchema = z.strictObject({
   source: z
     .strictObject({
       title: z.string().max(300),
-      url: z
-        .url({ protocol: /^https?$/ })
-        .max(2_000)
-        .refine((url) => !/[?#]/.test(url), { error: 'Without query and fragment' }),
+      url: z.string().refine((url) => sourceUrlOf(url) === url, {
+        error: 'Only an address that sourceUrlOf returns',
+      }),
     })
     .nullable(),
 });

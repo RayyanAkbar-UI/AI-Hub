@@ -155,15 +155,24 @@ const crossFieldRules = {
     'step IDs differ, dependsOn names other steps of the workflow once each, and no steps wait for each other',
     'a step_result names a task in dependsOn that is not a comparison',
     'models, review and format of a step follow the rules of TaskRequest, and a comparison has at least two models',
-    'the text parts of one prompt together have at most 8000 characters',
+    'a prompt has at least one text part, at most 8000 characters of text, and uses the input and each result once at most',
   ],
   WorkflowRun: [
     'workflow follows the rules of Workflow, and request those of TaskRequest',
-    'steps are those of the workflow in its order',
+    'steps are those of the workflow in its order, and each begins only after the steps it waits for',
+    'request has the task type, models, review, format and prompt of its step (composePrompt), and no project, notes, files, instructions, temporary chat, suggestion or sample',
+    'an approval step has no request, runId, messageId and charge, and neither has a task step that is pending or skipped',
+    'a running step has a request, a completed one also runId, charge and, except for a comparison, messageId. Exactly a failed one has errorCode',
+    'running and waiting_approval have at most one active step, completed has only completed steps, failed has one failed step, and cancelled has no active or failed one',
     'finishedAt is null exactly while status is running or waiting_approval',
-    'every charge has the kind of maxCharge, and every request a mode that fits it',
+    'the first request begins the conversation, and all others name conversationId',
+    'every clientRequestId, runId and messageId is used once',
+    'every charge has the kind of maxCharge and is within its request, and all together, with the request limit of every step whose charge is null, are within maxCharge',
+    'input is not blank if a step uses it',
   ],
-  SelectionHandoff: ['source.url has no query and no fragment'],
+  SelectionHandoff: [
+    'source.url is http or https, without name, password, query and fragment, in the form that sourceUrlOf returns, with at most 2000 characters',
+  ],
   CreditStatement: ['balance.available is granted minus reserved minus settled'],
 } satisfies Partial<Record<keyof typeof schemas, readonly string[]>>;
 

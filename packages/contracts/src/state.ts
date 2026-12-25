@@ -40,7 +40,6 @@ export const LocalStateSchema = z.strictObject({
   epoch: UuidSchema,
   origin: StateOriginSchema,
   projects: z.array(ProjectSchema),
-  /** A temporary one is only added for the interface and never stored. */
   conversations: z.array(ConversationSchema),
   messages: z.array(MessageSchema),
   /** The three lists below came with contract 2.1.0. Data stored before it has none. */
