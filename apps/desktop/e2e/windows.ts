@@ -248,6 +248,24 @@ export const closeMainWindow = (
 };
 
 /**
+ * Sends a close message to the hidden window through which the threads of the app reach its
+ * window thread. A tool such as taskkill can pick that window instead of the visible one.
+ */
+export const closeHiddenWindow = async (): Promise<void> => {
+  const act = (action: string) =>
+    powershell(`
+      Add-Type -Namespace AiHub -Name Hidden -MemberDefinition '
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string type, IntPtr title);
+        [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr a, IntPtr b);'
+      $window = [AiHub.Hidden]::FindWindow('Tao Thread Event Target', [IntPtr]::Zero)
+      ${action}`);
+  act(`
+      if ($window -eq [IntPtr]::Zero) { throw 'No hidden window' }
+      [void][AiHub.Hidden]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)`);
+  await until('the hidden window is gone', () => act('$window -eq [IntPtr]::Zero') === 'True');
+};
+
+/**
  * Lets a script ask which process is in front and which kind of window has the keyboard focus.
  * The output of the tests is public, so it names no window titles.
  */

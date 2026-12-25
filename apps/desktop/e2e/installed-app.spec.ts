@@ -11,6 +11,7 @@ import {
   blockNetwork,
   canReachInternet,
   close,
+  closeHiddenWindow,
   closeMainWindow,
   describeFront,
   downloads,
@@ -310,6 +311,24 @@ test('stays open with a warning while the text cannot be stored', async () => {
   }
   const app = await start();
   await app.page.getByRole('textbox', { name: en('composer.promptLabel') }).fill('');
+  await expect(app.page.locator('html[data-unsaved]')).toHaveCount(0);
+  await close(app);
+});
+
+test('closes and keeps the text after its hidden window was closed', async () => {
+  const field = (page: Page) => page.getByRole('textbox', { name: en('composer.promptLabel') });
+  let app = await start();
+  await expect.poll(windowTitle).toBe(en('app.documentTitle'));
+  await field(app.page).focus();
+  await closeHiddenWindow();
+  expect(runningCount()).toBe(1);
+  closeMainWindow(en('app.documentTitle'), { keys: 'kept' });
+  await close(app);
+
+  app = await start();
+  await expect(app.page.locator('.credits')).toBeVisible();
+  await expect(field(app.page)).toHaveValue('kept');
+  await field(app.page).fill('');
   await expect(app.page.locator('html[data-unsaved]')).toHaveCount(0);
   await close(app);
 });
