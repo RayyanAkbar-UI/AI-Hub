@@ -15,6 +15,7 @@ import { Composer, EstimateLine, type Choices } from './Composer.tsx';
 import { Conversation } from './Conversation.tsx';
 import { isMedia, listedFiles, useFiles } from './files.ts';
 import { Introduction } from './Introduction.tsx';
+import { memoryConsentOf } from './memory.ts';
 import { usePreferences } from './preferences.tsx';
 import { navigate, type TaskView } from './route.ts';
 import { textOf, visibleRun } from './run-view.ts';
@@ -50,6 +51,7 @@ const NO_CHOICES: Choices = {
   synthesis: null,
   format: null,
   attachmentId: null,
+  fileIds: [],
   useNotes: false,
 };
 
@@ -119,12 +121,31 @@ export const TaskPage = ({
   const project = state.projects.find(
     ({ id }) => id === (conversation ? conversation.projectId : projectId),
   );
-  const notesAvailable =
-    project !== undefined &&
-    state.notes.some((note) => note.projectId === project.id) &&
-    state.consents.some(
-      ({ purpose, revokedAt }) => purpose === 'project_memory' && revokedAt === null,
-    );
+  const { canStoreFiles } = workspace;
+  const hasConsent = memoryConsentOf(state, canStoreFiles) !== undefined;
+  const isInProject = (item: { readonly projectId: Uuid }): boolean =>
+    item.projectId === project?.id;
+  const projectFiles = hasConsent ? state.files.filter(isInProject) : [];
+  const notesAvailable = hasConsent && (state.notes.some(isInProject) || projectFiles.length > 0);
+
+  // What was chosen counts only for this project, these files and this consent. A task never uses
+  // something else instead, and never leaves something out without a word.
+  const basis = `${project?.id} ${state.memoryRevision}`;
+  const [chosenBasis, setChosenBasis] = useState(basis);
+  const [hasLostChoice, setHasLostChoice] = useState(false);
+  const { fileIds = [], useNotes } = choices;
+  const isLost =
+    canStoreFiles &&
+    ((useNotes && !notesAvailable) ||
+      fileIds.some((id) => projectFiles.every((file) => file.id !== id)));
+  if (chosenBasis !== basis || isLost) {
+    const isSameProject = chosenBasis.split(' ')[0] === `${project?.id}`;
+    setChosenBasis(basis);
+    if (canStoreFiles && (useNotes || fileIds.length > 0)) {
+      setChoices({ ...choices, fileIds: [], useNotes: false });
+      setHasLostChoice(isSameProject);
+    }
+  }
 
   const additionalModelIds = (
     taskType === 'compare'
@@ -140,7 +161,9 @@ export const TaskPage = ({
     additionalModelIds,
     outputFormat: effective.format,
     attachmentId: taskType === 'ask' ? choices.attachmentId : null,
+    fileIds,
     useNotes: notesAvailable && choices.useNotes,
+    memoryRevision: state.memoryRevision,
   };
 
   const text = draft?.text.trim() ?? '';
@@ -191,15 +214,20 @@ export const TaskPage = ({
 
   const begin = (
     task: Pick<StartInput, 'prompt' | 'questionId' | 'parentId'>,
-    attachmentId = options.attachmentId,
+    attached: Pick<TaskOptions, 'attachmentId' | 'fileIds'> = options,
     onStarted?: () => void,
   ): void => {
+    setHasLostChoice(false);
     setIsQuoting(shown === null);
     // Whoever has moved to another view or conversation in the meantime stays there.
     const from = location.hash;
     void start({
       ...task,
-      options: { ...options, attachmentId },
+      options: {
+        ...options,
+        attachmentId: attached.attachmentId,
+        fileIds: attached.fileIds ?? [],
+      },
       uiLocale: locale,
       accepted: lastCost,
       onQuoted: (quoted) => {
@@ -220,14 +248,29 @@ export const TaskPage = ({
       const others = Object.entries(current).filter(([id]) => id !== questionId);
       return Object.fromEntries(text === null ? others : [...others, [questionId, text]]);
     });
+  /** The uploads that a stored question was asked with and that still exist. */
+  const filesOf = ({ contentParts }: Message): Uuid[] =>
+    contentParts.flatMap((part) =>
+      part.type === 'attachment_ref' && projectFiles.some(({ id }) => id === part.fileId)
+        ? [part.fileId]
+        : [],
+    );
   const sendEdit = (question: Message): void => {
-    const file = question.contentParts.find((part) => part.type === 'attachment_ref');
+    const sample = question.contentParts.find(
+      (part) =>
+        part.type === 'attachment_ref' &&
+        // The demo has only samples. Another file of this page may be deleted.
+        (!canStoreFiles || samples.some(({ id }) => id === part.fileId)),
+    );
     begin(
       {
         prompt: edits[question.id] ?? '',
         parentId: branch.turns.get(question.id)?.parentId ?? null,
       },
-      file?.fileId ?? null,
+      {
+        attachmentId: sample?.type === 'attachment_ref' ? sample.fileId : null,
+        fileIds: filesOf(question),
+      },
       () => setEdit(question.id, null),
     );
   };
@@ -301,7 +344,12 @@ export const TaskPage = ({
         models={models}
         run={shownRun}
         canAnswerAgain={!run && !isBlocked && view === 'chat' && chatMode === 'ask'}
-        onAgain={(question) => begin({ questionId: question.id, prompt: textOf(question) }, null)}
+        onAgain={(question) =>
+          begin(
+            { questionId: question.id, prompt: textOf(question) },
+            { attachmentId: null, fileIds: filesOf(question) },
+          )
+        }
         edits={edits}
         canSendEdit={!run && !isBlocked && !unavailable}
         estimate={isBlocked ? null : <EstimateLine shown={estimate} />}
@@ -346,13 +394,18 @@ export const TaskPage = ({
           isBlocked={isBlocked}
           choices={effective}
           attachments={attachments}
+          projectFiles={projectFiles}
           notesAvailable={notesAvailable}
+          hasLostChoice={hasLostChoice}
           running={run !== null}
           unavailable={unavailable}
           estimate={estimate}
           promptRef={prompt}
           onDraft={(change) => setDraft({ taskType, ...change })}
-          onChoices={(change) => setChoices((current) => ({ ...current, ...change }))}
+          onChoices={(change) => {
+            setHasLostChoice(false);
+            setChoices((current) => ({ ...current, ...change }));
+          }}
           onStart={() => begin({ parentId: branch.messages.at(-1)?.id ?? null })}
           onStop={stop}
         />

@@ -107,8 +107,13 @@ export interface TaskOptions {
   /** compare: the second model. council: the models of the critique and the synthesis. */
   readonly additionalModelIds: readonly string[];
   readonly outputFormat: OutputFormat | null;
+  /** A sample file. */
   readonly attachmentId: Uuid | null;
+  /** Files of the project that the person has chosen one by one. */
+  readonly fileIds?: readonly Uuid[];
   readonly useNotes: boolean;
+  /** Of the state in which the person has chosen the notes and files. */
+  readonly memoryRevision?: number;
 }
 
 export const buildRequest = ({
@@ -136,6 +141,7 @@ export const buildRequest = ({
 }): TaskRequest => {
   const { taskType, conversationId, projectId, additionalModelIds, outputFormat } = options;
   const demoSample = findSample(prompt, taskType);
+  const { attachmentId, fileIds = [], useNotes, memoryRevision } = options;
   const severalModels = taskType === 'compare' || taskType === 'council';
   return {
     clientRequestId: crypto.randomUUID(),
@@ -150,9 +156,11 @@ export const buildRequest = ({
     taskType,
     prompt,
     ...(demoSample && { demoSample }),
-    attachmentIds: options.attachmentId ? [options.attachmentId] : [],
+    attachmentIds: [...(attachmentId ? [attachmentId] : []), ...fileIds],
     ...(outputFormat && { outputFormat }),
-    memoryScope: options.useNotes ? 'project' : 'none',
+    memoryScope: useNotes ? 'project' : 'none',
+    // Never of a newer state, so that a task never uses data under a consent nobody saw.
+    ...((useNotes || fileIds.length > 0) && memoryRevision !== undefined && { memoryRevision }),
     maxCharge: { kind: 'simulated', simulatedCredits: maxCredits },
     maxOutputTokens: Math.min(MAX_OUTPUT_TOKENS, model.maxOutputTokens),
     toolPolicy: {

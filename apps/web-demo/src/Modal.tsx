@@ -56,7 +56,7 @@ export const ConfirmDialog = ({
   onConfirm,
 }: {
   readonly title: string;
-  readonly body: string;
+  readonly body: ReactNode;
   readonly cancel: string;
   readonly confirm: string;
   readonly onCancel: () => void;
@@ -76,6 +76,6 @@ export const ConfirmDialog = ({
       </>
     }
   >
-    <p>{body}</p>
+    {typeof body === 'string' ? <p>{body}</p> : body}
   </Modal>
 );

@@ -10,6 +10,7 @@ import {
   type ModelDescriptor,
   type RunEvent,
   type SimulatedCredits,
+  type StoredFile,
   type Uuid,
 } from '@ai-hub/contracts';
 import type { PreferenceEpoch } from '@ai-hub/i18n';
@@ -17,12 +18,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { RunCredits, RunService } from './extension.ts';
 import { saveFile } from './files.ts';
+import { checkRoom, CONSENT_VERSION, type UploadProblem } from './memory.ts';
 import { applyRunEvent, newRun, textOf, type ActiveRun } from './run-view.ts';
 import { chosenModel, quoteTask, simulatedAmount, type TaskOptions } from './task-request.ts';
 import { guardLeaving, setDraftFailed, trackSave } from './unsaved.ts';
 
-/** Stored with a consent. Change it whenever the meaning of the consent text changes. */
-const CONSENT_VERSION = 'project-memory-1';
+/** The consent of the person was changed somewhere else between two steps of one action. */
+class MemoryChangedError extends Error {}
 
 type SimpleNotice =
   | 'empty_prompt'
@@ -34,6 +36,11 @@ type SimpleNotice =
   | 'note_declined'
   | 'note_deleted'
   | 'consent_withdrawn'
+  | 'file_deleted'
+  /** The next three are refusals of a service that stores projects itself. */
+  | 'project_limit'
+  | 'note_limit'
+  | 'item_gone'
   /** The service never got the last task, which this page had begun before a reload. */
   | 'not_started';
 
@@ -86,7 +93,29 @@ export interface StartInput {
   readonly onAccepted: (conversationId: Uuid, questionId: Uuid | null) => void;
 }
 
+export interface NoteInput {
+  /** The same one for every try, so that a lost answer never makes two notes. */
+  readonly id: Uuid;
+  readonly projectId: Uuid;
+  readonly text: string;
+  /** Set if the person has just agreed in this language. */
+  readonly consentLocale?: Locale | undefined;
+  /** The one on the screen, like in every action below. A newer one is known here before it shows. */
+  readonly memoryRevision: number;
+}
+
+export interface UploadInput {
+  readonly id: Uuid;
+  readonly projectId: Uuid;
+  readonly name: string;
+  readonly bytes: Uint8Array<ArrayBuffer>;
+  /** The one on the screen when the person chose the file. */
+  readonly memoryRevision: number;
+}
+
 export interface Workspace {
+  /** The service keeps projects, notes and files itself, so this page offers uploads. */
+  readonly canStoreFiles: boolean;
   readonly state: LocalState | null;
   /** The text on this screen. Another tab may have stored a different draft. */
   readonly draft: Draft | null;
@@ -104,12 +133,18 @@ export interface Workspace {
   /** The next calls return whether the change was stored. A failure is shown as a notice. */
   readonly deleteConversation: (id: Uuid) => Promise<boolean>;
   readonly createProject: (id: Uuid, title: string) => Promise<boolean>;
+  /** Returns whether the project is gone from the screen. */
   readonly deleteProject: (id: Uuid) => Promise<boolean>;
-  /** `consentLocale` is set if the person has just agreed in this language. */
-  readonly saveNote: (projectId: Uuid, text: string, consentLocale?: Locale) => Promise<boolean>;
+  readonly saveNote: (input: NoteInput) => Promise<boolean>;
   readonly declineNote: () => void;
   readonly deleteNote: (id: Uuid) => Promise<boolean>;
-  readonly withdrawConsent: (uiLocale: Locale) => Promise<boolean>;
+  readonly withdrawConsent: (uiLocale: Locale, memoryRevision: number) => Promise<boolean>;
+  /** Stores the consent. Returns the revision that belongs to it, or null after a failure. */
+  readonly allowMemory: (uiLocale: Locale, memoryRevision: number) => Promise<number | null>;
+  /** Null if the file is stored. */
+  readonly uploadFile: (input: UploadInput) => Promise<UploadProblem | null>;
+  readonly downloadStored: (file: StoredFile) => Promise<void>;
+  readonly deleteFile: (id: Uuid) => Promise<boolean>;
 }
 
 const errorNotice = (
@@ -117,7 +152,12 @@ const errorNotice = (
   fallback: 'storage' | 'unexpected',
 ): Extract<Notice, { readonly kind: 'error' }> => ({
   kind: 'error',
-  code: error instanceof AiHubError ? error.data.code : fallback,
+  code:
+    error instanceof AiHubError
+      ? error.data.code
+      : error instanceof MemoryChangedError
+        ? 'FORBIDDEN'
+        : fallback,
 });
 
 export const useWorkspace = (
@@ -136,6 +176,8 @@ export const useWorkspace = (
   const screen = useRef<{ readonly state: LocalState; readonly draft: Draft } | null>(null);
   const activeTask = useRef<Task | null>(null);
   const resetting = useRef(false);
+  /** False once the workspace has left the screen, for example because the session ended. */
+  const isOnScreen = useRef(false);
   /** Shown because the Windows app could not close safely. Goes once the draft is stored. */
   const closeRefused = useRef<Notice | null>(null);
   /** Set while the stored state cannot be read. Nothing may start from an old screen. */
@@ -182,6 +224,13 @@ export const useWorkspace = (
       }),
     [client, onState],
   );
+
+  useEffect(() => {
+    isOnScreen.current = true;
+    return () => {
+      isOnScreen.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     let ignore = false;
@@ -513,7 +562,12 @@ export const useWorkspace = (
 
   /** One change of the stored state, bound to the state on the screen. */
   const change = useCallback(
-    async (action: (epoch: Uuid) => Promise<unknown>, done: SimpleNotice): Promise<boolean> => {
+    async (
+      action: (epoch: Uuid) => Promise<unknown>,
+      done: SimpleNotice | null,
+      /** Refusals that mean something else here than in general. */
+      refusals: Partial<Record<ErrorCode, SimpleNotice>> = {},
+    ): Promise<boolean> => {
       if (!screen.current || resetting.current) return false;
       const { epoch } = screen.current.state;
       setNotice(readError.current);
@@ -521,7 +575,7 @@ export const useWorkspace = (
         const saving = action(epoch);
         trackSave(saving);
         await saving;
-        if (screen.current.state.epoch === epoch) {
+        if (done && screen.current.state.epoch === epoch) {
           // If the change also ended a running task, that message says more.
           setNotice((current) =>
             current?.kind === 'cancelled' || current?.kind === 'ended' ? current : { kind: done },
@@ -529,7 +583,8 @@ export const useWorkspace = (
         }
         return true;
       } catch (error) {
-        noticeFor(epoch, errorNotice(error, 'storage'));
+        const refusal = error instanceof AiHubError ? refusals[error.data.code] : undefined;
+        noticeFor(epoch, refusal ? { kind: refusal } : errorNotice(error, 'storage'));
         return false;
       }
     },
@@ -541,53 +596,147 @@ export const useWorkspace = (
       change((epoch) => client.deleteConversation({ id, epoch }), 'conversation_deleted'),
     [client, change],
   );
+  const files = client.files;
+  const canStoreFiles = files !== undefined;
   const createProject = useCallback(
     (id: Uuid, title: string) =>
-      change((epoch) => client.createProject({ id, title, epoch }), 'project_created'),
-    [client, change],
+      change(
+        (epoch) => client.createProject({ id, title, epoch }),
+        'project_created',
+        canStoreFiles ? { QUOTA_EXCEEDED: 'project_limit' } : {},
+      ),
+    [client, change, canStoreFiles],
   );
   const deleteProject = useCallback(
-    (id: Uuid) => change((epoch) => client.deleteProject({ id, epoch }), 'project_deleted'),
-    [client, change],
+    async (id: Uuid): Promise<boolean> => {
+      const isDeleted = await change(
+        (epoch) => client.deleteProject({ id, epoch }),
+        'project_deleted',
+      );
+      if (isDeleted) return true;
+      const isGone = screen.current?.state.projects.every((project) => project.id !== id) ?? false;
+      // The service goes on with it, and the banner says so.
+      if (isGone && canStoreFiles) {
+        setNotice((current) =>
+          current?.kind === 'error' && current.code === 'SERVER_FAILED' ? null : current,
+        );
+      }
+      return isGone;
+    },
+    [client, change, canStoreFiles],
+  );
+  /** Only inside `change`. Returns the revision of the consent that was just stored. */
+  const storeConsent = useCallback(
+    async (
+      epoch: Uuid,
+      granted: boolean,
+      displayedLocale: Locale,
+      before: number,
+    ): Promise<number> => {
+      await client.setConsent({
+        purpose: 'project_memory',
+        granted,
+        consentVersion: CONSENT_VERSION[canStoreFiles ? 'server' : 'demo'],
+        displayedLocale,
+        memoryRevision: before,
+        epoch,
+      });
+      // The service has shown the new state before it answers. If somebody has decided again since
+      // then, what follows would belong to a consent that the person has not seen.
+      const after = screen.current?.state.memoryRevision ?? 0;
+      if (granted && canStoreFiles && after !== before + 1) throw new MemoryChangedError();
+      return after;
+    },
+    [client, canStoreFiles],
   );
   const saveNote = useCallback(
-    (projectId: Uuid, text: string, consentLocale?: Locale) =>
-      change(async (epoch) => {
-        if (consentLocale) {
-          await client.setConsent({
-            purpose: 'project_memory',
-            granted: true,
-            consentVersion: CONSENT_VERSION,
-            displayedLocale: consentLocale,
-            epoch,
-          });
-        }
-        await client.saveNote({ id: crypto.randomUUID(), projectId, text, epoch });
-      }, 'note_saved'),
-    [client, change],
+    ({ id, projectId, text, consentLocale, memoryRevision: shown }: NoteInput) =>
+      change(
+        async (epoch) => {
+          const memoryRevision = consentLocale
+            ? await storeConsent(epoch, true, consentLocale, shown)
+            : shown;
+          await client.saveNote({ id, projectId, text, memoryRevision, epoch });
+        },
+        'note_saved',
+        canStoreFiles ? { QUOTA_EXCEEDED: 'note_limit', INVALID_INPUT: 'item_gone' } : {},
+      ),
+    [client, change, storeConsent, canStoreFiles],
   );
   const declineNote = useCallback((): void => setNotice({ kind: 'note_declined' }), []);
   const deleteNote = useCallback(
-    (id: Uuid) => change((epoch) => client.deleteNote({ id, epoch }), 'note_deleted'),
-    [client, change],
+    (id: Uuid) =>
+      change(
+        (epoch) => client.deleteNote({ id, epoch }),
+        'note_deleted',
+        canStoreFiles ? { INVALID_INPUT: 'item_gone' } : {},
+      ),
+    [client, change, canStoreFiles],
   );
   const withdrawConsent = useCallback(
-    (uiLocale: Locale) =>
-      change(
-        (epoch) =>
-          client.setConsent({
-            purpose: 'project_memory',
-            granted: false,
-            consentVersion: CONSENT_VERSION,
-            displayedLocale: uiLocale,
-            epoch,
-          }),
-        'consent_withdrawn',
-      ),
-    [client, change],
+    (uiLocale: Locale, memoryRevision: number) =>
+      change((epoch) => storeConsent(epoch, false, uiLocale, memoryRevision), 'consent_withdrawn'),
+    [change, storeConsent],
+  );
+  const allowMemory = useCallback(
+    async (uiLocale: Locale, memoryRevision: number): Promise<number | null> => {
+      let revision: number | null = null;
+      await change(async (epoch) => {
+        revision = await storeConsent(epoch, true, uiLocale, memoryRevision);
+      }, null);
+      return revision;
+    },
+    [change, storeConsent],
+  );
+  const uploadFile = useCallback(
+    async (input: UploadInput): Promise<UploadProblem | null> => {
+      if (!files || !screen.current || resetting.current) return 'unexpected';
+      const { state: current } = screen.current;
+      const problem = checkRoom(current, input.projectId, input.bytes.length);
+      if (problem) return problem;
+      try {
+        const saving = files.upload({ ...input, epoch: current.epoch });
+        trackSave(saving);
+        await saving;
+        return null;
+      } catch (error) {
+        if (!(error instanceof AiHubError)) return 'unexpected';
+        const { code } = error.data;
+        if (code !== 'QUOTA_EXCEEDED') return code;
+        // Filled from somewhere else. The state on the screen is the one after the refusal.
+        return checkRoom(screen.current.state, input.projectId, input.bytes.length) ?? 'room';
+      }
+    },
+    [files],
+  );
+  const downloadStored = useCallback(
+    async ({ id, displayName }: StoredFile): Promise<void> => {
+      if (!files) return;
+      const epoch = screen.current?.state.epoch;
+      try {
+        const { bytes } = await files.download(id);
+        // Nobody gets a file after the workspace has left the screen or was emptied.
+        if (!isOnScreen.current || screen.current?.state.epoch !== epoch) return;
+        // A type that no browser opens by itself, whatever is in the file.
+        saveFile(displayName, 'application/octet-stream', bytes);
+        noticeFor(epoch, { kind: 'downloaded', name: displayName });
+      } catch (error) {
+        const isGone = error instanceof AiHubError && error.data.code === 'INVALID_INPUT';
+        noticeFor(epoch, isGone ? { kind: 'item_gone' } : errorNotice(error, 'unexpected'));
+      }
+    },
+    [files, noticeFor],
+  );
+  const deleteFile = useCallback(
+    (id: Uuid) =>
+      change(async (epoch) => files?.delete({ id, epoch }), 'file_deleted', {
+        INVALID_INPUT: 'item_gone',
+      }),
+    [files, change],
   );
 
   return {
+    canStoreFiles,
     state,
     draft,
     models,
@@ -608,5 +757,9 @@ export const useWorkspace = (
     declineNote,
     deleteNote,
     withdrawConsent,
+    allowMemory,
+    uploadFile,
+    downloadStored,
+    deleteFile,
   };
 };

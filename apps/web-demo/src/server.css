@@ -58,3 +58,62 @@ input[aria-invalid='true'] {
   flex: none;
   font-variant-numeric: tabular-nums;
 }
+
+/* The box for files. The border only helps people with a mouse, so the text names it as well. */
+.drop-zone {
+  border-style: dashed;
+}
+
+.drop-zone-over {
+  border-color: var(--ah-accent);
+  background: var(--ah-surface-hover);
+}
+
+.item-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: var(--ah-space-2);
+}
+
+.upload-status:empty {
+  display: contents;
+}
+
+.upload-state {
+  display: flex;
+  gap: var(--ah-space-2);
+}
+
+.file-choice {
+  display: grid;
+  gap: var(--ah-space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.file-choice > div {
+  display: grid;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.file-choice legend {
+  padding: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.file-choice .checkbox {
+  overflow-wrap: anywhere;
+  font-weight: 400;
+}
+
+.used-context {
+  display: grid;
+  gap: var(--ah-space-1);
+  padding-left: var(--ah-space-6);
+  overflow-wrap: anywhere;
+}

@@ -1,7 +1,15 @@
-import type { Artifact, Draft, ModelDescriptor, OutputFormat, TaskType } from '@ai-hub/contracts';
-import { MAX_PROMPT_CHARS } from '@ai-hub/contracts';
+import type {
+  Artifact,
+  Draft,
+  ModelDescriptor,
+  OutputFormat,
+  StoredFile,
+  TaskType,
+  Uuid,
+} from '@ai-hub/contracts';
+import { MAX_CONTEXT_ITEMS, MAX_PROMPT_CHARS } from '@ai-hub/contracts';
 import { ERROR_MESSAGE_KEYS } from '@ai-hub/i18n';
-import { CircleOff, Play, Square } from 'lucide-react';
+import { CircleAlert, CircleOff, Play, Square } from 'lucide-react';
 import { useId, type KeyboardEvent, type Ref } from 'react';
 import { formatText } from './demo-text.ts';
 import { usePreferences } from './preferences.tsx';
@@ -121,8 +129,57 @@ export interface Choices {
   readonly synthesis: string | null;
   readonly format: OutputFormat | null;
   readonly attachmentId: string | null;
+  /** Files of the project. */
+  readonly fileIds?: readonly Uuid[];
   readonly useNotes: boolean;
 }
+
+const NO_FILES: readonly StoredFile[] = [];
+
+/** Every file is chosen on its own, and only as many as one task can use. */
+const ProjectFileChoice = ({
+  files,
+  chosen,
+  disabled,
+  onChange,
+}: {
+  readonly files: readonly StoredFile[];
+  readonly chosen: readonly Uuid[];
+  readonly disabled: boolean;
+  readonly onChange: (fileIds: readonly Uuid[]) => void;
+}) => {
+  const { t } = usePreferences();
+  const id = useId();
+  const isFull = chosen.length >= MAX_CONTEXT_ITEMS;
+  return (
+    <fieldset className="file-choice" aria-describedby={`${id}-limit`}>
+      <legend>{t('context.choose')}</legend>
+      <p id={`${id}-limit`} className="helper">
+        {t('context.limit', { count: MAX_CONTEXT_ITEMS })}
+      </p>
+      <div>
+        {files.map((file) => {
+          const isChosen = chosen.includes(file.id);
+          return (
+            <label key={file.id} className="checkbox">
+              <input
+                type="checkbox"
+                checked={isChosen}
+                disabled={disabled || (isFull && !isChosen)}
+                onChange={() =>
+                  onChange(
+                    isChosen ? chosen.filter((other) => other !== file.id) : [...chosen, file.id],
+                  )
+                }
+              />
+              {file.displayName}
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+};
 
 export const Composer = ({
   draft,
@@ -132,7 +189,9 @@ export const Composer = ({
   isBlocked,
   choices,
   attachments,
+  projectFiles = NO_FILES,
   notesAvailable,
+  hasLostChoice = false,
   running,
   unavailable,
   estimate,
@@ -151,7 +210,11 @@ export const Composer = ({
   readonly isBlocked: boolean;
   readonly choices: Choices;
   readonly attachments: readonly Artifact[];
+  /** Uploads that this task may use, if the person chooses them. */
+  readonly projectFiles?: readonly StoredFile[];
   readonly notesAvailable: boolean;
+  /** What the person had chosen from the project was changed somewhere else. */
+  readonly hasLostChoice?: boolean;
   readonly running: boolean;
   /** The service cannot run this kind of task yet. */
   readonly unavailable: boolean;
@@ -274,6 +337,20 @@ export const Composer = ({
           </label>
         )}
       </div>
+      {projectFiles.length > 0 && (
+        <ProjectFileChoice
+          files={projectFiles}
+          chosen={choices.fileIds ?? []}
+          disabled={running}
+          onChange={(fileIds) => onChoices({ fileIds })}
+        />
+      )}
+      {hasLostChoice && (
+        <p role="alert" className="warning">
+          <CircleAlert size={20} aria-hidden="true" />
+          {t('memory.choiceLost')}
+        </p>
+      )}
       {isBlocked && (
         <p id={`${id}-blocked`} className="warning">
           <CircleOff size={20} aria-hidden="true" />
