@@ -43,7 +43,18 @@
       "displayName has no control characters and no dot or space at its end"
     ],
     "UploadFileRequest": [
-      "name follows the rule of StoredFile.displayName"
+      "name follows the rule of StoredFile.displayName",
+      "the decoded content has at most MAX_UPLOAD_BYTES (1048576) bytes"
+    ],
+    "UsedContextList": [
+      "usedChars together are at most 12000",
+      "every sourceId is listed once"
+    ],
+    "Message": [
+      "usedContext follows the rules of UsedContextList"
+    ],
+    "RunEvent": [
+      "items of context.used follow the rules of UsedContextList"
     ],
     "CreditStatement": [
       "balance.available is granted minus reserved minus settled"
@@ -1122,11 +1133,6 @@
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
               },
-              "label": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 150
-              },
               "usedChars": {
                 "type": "integer",
                 "exclusiveMinimum": 0,
@@ -1139,7 +1145,6 @@
             "required": [
               "source",
               "sourceId",
-              "label",
               "usedChars",
               "isPartial"
             ],
@@ -1876,11 +1881,6 @@
                         "format": "uuid",
                         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                       },
-                      "label": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 150
-                      },
                       "usedChars": {
                         "type": "integer",
                         "exclusiveMinimum": 0,
@@ -1893,7 +1893,6 @@
                     "required": [
                       "source",
                       "sourceId",
-                      "label",
                       "usedChars",
                       "isPartial"
                     ],
@@ -3645,11 +3644,6 @@
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     },
-                    "label": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 150
-                    },
                     "usedChars": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
@@ -3662,7 +3656,6 @@
                   "required": [
                     "source",
                     "sourceId",
-                    "label",
                     "usedChars",
                     "isPartial"
                   ],
@@ -5610,11 +5603,6 @@
                                     "format": "uuid",
                                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                                   },
-                                  "label": {
-                                    "type": "string",
-                                    "minLength": 1,
-                                    "maxLength": 150
-                                  },
                                   "usedChars": {
                                     "type": "integer",
                                     "exclusiveMinimum": 0,
@@ -5627,7 +5615,6 @@
                                 "required": [
                                   "source",
                                   "sourceId",
-                                  "label",
                                   "usedChars",
                                   "isPartial"
                                 ],
@@ -7470,44 +7457,42 @@
       ],
       "additionalProperties": false
     },
-    "UsedContext": {
+    "UsedContextList": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "type": "object",
-      "properties": {
-        "source": {
-          "type": "string",
-          "enum": [
-            "note",
-            "file"
-          ]
+      "maxItems": 8,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "note",
+              "file"
+            ]
+          },
+          "sourceId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "usedChars": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 12000
+          },
+          "isPartial": {
+            "type": "boolean"
+          }
         },
-        "sourceId": {
-          "type": "string",
-          "format": "uuid",
-          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-        },
-        "label": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 150
-        },
-        "usedChars": {
-          "type": "integer",
-          "exclusiveMinimum": 0,
-          "maximum": 12000
-        },
-        "isPartial": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "source",
-        "sourceId",
-        "label",
-        "usedChars",
-        "isPartial"
-      ],
-      "additionalProperties": false
+        "required": [
+          "source",
+          "sourceId",
+          "usedChars",
+          "isPartial"
+        ],
+        "additionalProperties": false
+      }
     },
     "StoredFile": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -7694,6 +7679,7 @@
                         "maxItems": 200,
                         "type": "array",
                         "items": {
+                          "maxItems": 12,
                           "type": "array",
                           "items": {
                             "type": "string",
@@ -7861,6 +7847,7 @@
                         "maxItems": 200,
                         "type": "array",
                         "items": {
+                          "maxItems": 12,
                           "type": "array",
                           "items": {
                             "type": "string",
@@ -7960,6 +7947,7 @@
                     "maxItems": 2000,
                     "type": "array",
                     "items": {
+                      "maxItems": 30,
                       "type": "array",
                       "items": {
                         "oneOf": [
@@ -8351,6 +8339,7 @@
                         "maxItems": 10,
                         "type": "array",
                         "items": {
+                          "maxItems": 6,
                           "type": "array",
                           "items": {
                             "type": "string",
@@ -8415,6 +8404,7 @@
                               "maxLength": 60
                             },
                             "values": {
+                              "maxItems": 24,
                               "type": "array",
                               "items": {
                                 "type": "number"
@@ -8590,6 +8580,7 @@
                             "maxItems": 200,
                             "type": "array",
                             "items": {
+                              "maxItems": 12,
                               "type": "array",
                               "items": {
                                 "type": "string",
@@ -8757,6 +8748,7 @@
                             "maxItems": 200,
                             "type": "array",
                             "items": {
+                              "maxItems": 12,
                               "type": "array",
                               "items": {
                                 "type": "string",
@@ -8856,6 +8848,7 @@
                         "maxItems": 2000,
                         "type": "array",
                         "items": {
+                          "maxItems": 30,
                           "type": "array",
                           "items": {
                             "oneOf": [
@@ -9247,6 +9240,7 @@
                             "maxItems": 10,
                             "type": "array",
                             "items": {
+                              "maxItems": 6,
                               "type": "array",
                               "items": {
                                 "type": "string",
@@ -9311,6 +9305,7 @@
                                   "maxLength": 60
                                 },
                                 "values": {
+                                  "maxItems": 24,
                                   "type": "array",
                                   "items": {
                                     "type": "number"
@@ -9666,6 +9661,11 @@
             "additionalProperties": false
           }
         },
+        "memoryRevision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
         "storedBytes": {
           "type": "integer",
           "minimum": 0,
@@ -9683,6 +9683,7 @@
         "files",
         "artifacts",
         "memoryConsents",
+        "memoryRevision",
         "storedBytes",
         "maxStoredBytes"
       ],
@@ -9724,6 +9725,11 @@
           "minLength": 1,
           "maxLength": 4000
         },
+        "memoryRevision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
         "epoch": {
           "type": "string",
           "format": "uuid",
@@ -9732,6 +9738,7 @@
       },
       "required": [
         "text",
+        "memoryRevision",
         "epoch"
       ],
       "additionalProperties": false
@@ -9759,6 +9766,11 @@
           "contentEncoding": "base64",
           "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
         },
+        "memoryRevision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
         "epoch": {
           "type": "string",
           "format": "uuid",
@@ -9769,6 +9781,7 @@
         "id",
         "name",
         "contentBase64",
+        "memoryRevision",
         "epoch"
       ],
       "additionalProperties": false
@@ -9807,6 +9820,11 @@
             "en"
           ]
         },
+        "memoryRevision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
         "epoch": {
           "type": "string",
           "format": "uuid",
@@ -9817,6 +9835,7 @@
         "granted",
         "consentVersion",
         "displayedLocale",
+        "memoryRevision",
         "epoch"
       ],
       "additionalProperties": false
@@ -10417,11 +10436,6 @@
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     },
-                    "label": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 150
-                    },
                     "usedChars": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
@@ -10434,7 +10448,6 @@
                   "required": [
                     "source",
                     "sourceId",
-                    "label",
                     "usedChars",
                     "isPartial"
                   ],
@@ -11890,11 +11903,6 @@
                                     "format": "uuid",
                                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                                   },
-                                  "label": {
-                                    "type": "string",
-                                    "minLength": 1,
-                                    "maxLength": 150
-                                  },
                                   "usedChars": {
                                     "type": "integer",
                                     "exclusiveMinimum": 0,
@@ -11907,7 +11915,6 @@
                                 "required": [
                                   "source",
                                   "sourceId",
-                                  "label",
                                   "usedChars",
                                   "isPartial"
                                 ],

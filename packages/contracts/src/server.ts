@@ -131,6 +131,13 @@ export type DecideActionRequest = z.infer<typeof DecideActionRequestSchema>;
 /* Projects, notes and files (ADR-015). The page chooses new IDs, so a repeated call changes nothing. */
 
 /**
+ * Rises by one with every change of the memory consent. A request that adds something names the
+ * revision that its page knew. So a late request from before a withdrawal restores nothing, also
+ * if the person has consented again since.
+ */
+const MemoryRevisionSchema = CountSchema;
+
+/**
  * GET /library: everything a person keeps on the server, without the bytes of the files. Every
  * change below answers with the new library.
  */
@@ -141,6 +148,7 @@ export const LibrarySchema = z.strictObject({
   artifacts: z.array(ArtifactSchema),
   /** Every decision about `project_memory`. At most one is not revoked. */
   memoryConsents: z.array(StoredConsentSchema),
+  memoryRevision: MemoryRevisionSchema,
   storedBytes: CountSchema,
   maxStoredBytes: CountSchema,
 });
@@ -157,9 +165,14 @@ export type CreateProjectRequest = z.infer<typeof CreateProjectRequestSchema>;
 /** PUT /projects/:projectId/notes/:noteId. Adds the note or replaces its text. */
 export const SaveNoteRequestSchema = z.strictObject({
   text: NoteSchema.shape.text,
+  memoryRevision: MemoryRevisionSchema,
   epoch: UuidSchema,
 });
 export type SaveNoteRequest = z.infer<typeof SaveNoteRequestSchema>;
+
+/** The size after decoding, known without decoding. */
+const bytesOfBase64 = (encoded: string): number =>
+  (encoded.length / 4) * 3 - (/={0,2}$/.exec(encoded)?.[0].length ?? 0);
 
 /** POST /projects/:projectId/files. The server decides the kind, the size and the hash. */
 export const UploadFileRequestSchema = z.strictObject({
@@ -168,7 +181,11 @@ export const UploadFileRequestSchema = z.strictObject({
   contentBase64: z
     .base64()
     .min(1)
-    .max(4 * Math.ceil(MAX_UPLOAD_BYTES / 3)),
+    .max(4 * Math.ceil(MAX_UPLOAD_BYTES / 3))
+    .refine((encoded) => bytesOfBase64(encoded) <= MAX_UPLOAD_BYTES, {
+      error: 'The file is too large',
+    }),
+  memoryRevision: MemoryRevisionSchema,
   epoch: UuidSchema,
 });
 export type UploadFileRequest = z.infer<typeof UploadFileRequestSchema>;
@@ -177,12 +194,16 @@ export type UploadFileRequest = z.infer<typeof UploadFileRequestSchema>;
 export const DeleteItemRequestSchema = z.strictObject({ epoch: UuidSchema });
 export type DeleteItemRequest = z.infer<typeof DeleteItemRequestSchema>;
 
-/** PUT /consents/project-memory */
+/**
+ * PUT /consents/project-memory. `memoryRevision` is the one before this decision, so a repeated
+ * call changes nothing and a late one never brings a withdrawn consent back.
+ */
 export const SetMemoryConsentRequestSchema = z.strictObject({
   granted: z.boolean(),
   consentVersion: ConsentRecordSchema.shape.consentVersion,
   /** Language on the screen when the person decided. */
   displayedLocale: LocaleSchema,
+  memoryRevision: MemoryRevisionSchema,
   epoch: UuidSchema,
 });
 export type SetMemoryConsentRequest = z.infer<typeof SetMemoryConsentRequestSchema>;

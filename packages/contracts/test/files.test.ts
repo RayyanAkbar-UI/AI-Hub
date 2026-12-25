@@ -5,9 +5,13 @@ import {
   DocumentPlanSchema,
   FileNameSchema,
   LocalStateSchema,
+  MAX_CONTEXT_CHARS,
   MAX_CONTEXT_ITEMS,
   MAX_UPLOAD_BYTES,
+  MessageSchema,
   RunEventSchema,
+  SaveNoteRequestSchema,
+  SetMemoryConsentRequestSchema,
   UploadFileRequestSchema,
 } from '../src/index.ts';
 
@@ -190,40 +194,86 @@ describe('files and context', () => {
     }
   });
 
-  it('limits an upload before it is decoded', () => {
+  it('limits an upload to the exact byte before it is decoded', () => {
     const upload = (contentBase64: string) => ({
       id: uuid(1),
       name: 'a.txt',
       contentBase64,
+      memoryRevision: 1,
       epoch: uuid(2),
     });
     const base64 = (bytes: number) => Buffer.alloc(bytes, 'a').toString('base64');
-    expect(accepts(UploadFileRequestSchema, upload(base64(MAX_UPLOAD_BYTES)))).toBe(true);
-    expect(accepts(UploadFileRequestSchema, upload(base64(MAX_UPLOAD_BYTES + 3)))).toBe(false);
-    expect(accepts(UploadFileRequestSchema, upload(''))).toBe(false);
-    expect(accepts(UploadFileRequestSchema, upload('not base64!'))).toBe(false);
+    for (const bytes of [1, 2, 3, MAX_UPLOAD_BYTES - 1, MAX_UPLOAD_BYTES]) {
+      expect(accepts(UploadFileRequestSchema, upload(base64(bytes))), `${bytes}`).toBe(true);
+    }
+    for (const over of [1, 2, 3, 4]) {
+      const content = base64(MAX_UPLOAD_BYTES + over);
+      expect(accepts(UploadFileRequestSchema, upload(content)), `+${over}`).toBe(false);
+    }
+    for (const content of ['', 'not base64!', 'YQ', 'YQ=', '====']) {
+      expect(accepts(UploadFileRequestSchema, upload(content)), content).toBe(false);
+    }
   });
 
-  it('names the sources of a task, and never their text', () => {
-    const item = {
-      source: 'file',
-      sourceId: uuid(3),
-      label: 'catatan.txt',
-      usedChars: 120,
-      isPartial: true,
-    };
-    const event = (items: unknown[]) => ({
-      runId: uuid(1),
-      seq: 2,
-      timestamp: at,
-      kind: 'context.used',
-      payload: { items },
-    });
-    expect(accepts(RunEventSchema, event([]))).toBe(true);
-    expect(accepts(RunEventSchema, event([item]))).toBe(true);
-    expect(accepts(RunEventSchema, event([{ ...item, text: 'isi' }]))).toBe(false);
-    const many = Array.from({ length: MAX_CONTEXT_ITEMS + 1 }, () => item);
-    expect(accepts(RunEventSchema, event(many))).toBe(false);
+  it('needs the revision of the consent for everything that adds or allows', () => {
+    const consent = { granted: true, consentVersion: '1', displayedLocale: 'id', epoch: uuid(2) };
+    for (const [schema, body] of [
+      [SaveNoteRequestSchema, { text: 'Catatan', epoch: uuid(2) }],
+      [SetMemoryConsentRequestSchema, consent],
+      [
+        UploadFileRequestSchema,
+        { id: uuid(1), name: 'a.txt', contentBase64: 'YQ==', epoch: uuid(2) },
+      ],
+    ] as const) {
+      expect(accepts(schema, body)).toBe(false);
+      expect(accepts(schema, { ...body, memoryRevision: 0 })).toBe(true);
+    }
+  });
+
+  const item = (n: number, usedChars = 1) => ({
+    source: 'note',
+    sourceId: uuid(n),
+    usedChars,
+    isPartial: false,
+  });
+  const contextEvent = (items: unknown[]) => ({
+    runId: uuid(1),
+    seq: 2,
+    timestamp: at,
+    kind: 'context.used',
+    payload: { items },
+  });
+  const answer = (usedContext: unknown[]) => ({
+    id: uuid(1),
+    conversationId: uuid(2),
+    parentId: null,
+    role: 'assistant',
+    contentParts: [{ type: 'text', text: 'Jawaban' }],
+    modelId: 'mock-a',
+    mode: 'mock',
+    createdAt: at,
+    usedContext,
+  });
+
+  it.each([
+    ['event', RunEventSchema, contextEvent],
+    ['stored answer', MessageSchema, answer],
+  ] as const)('limits what a task was given, in the %s', (_name, schema, wrap) => {
+    const fits = (items: unknown[]) => accepts(schema, wrap(items));
+    const full = Array.from({ length: MAX_CONTEXT_ITEMS }, (_, n) => item(n + 10));
+    expect(fits([])).toBe(true);
+    expect(fits(full)).toBe(true);
+    expect(fits([...full, item(99)])).toBe(false);
+    expect(fits([item(1, MAX_CONTEXT_CHARS)])).toBe(true);
+    expect(fits([item(1, MAX_CONTEXT_CHARS - 1), item(2)])).toBe(true);
+    expect(fits([item(1, MAX_CONTEXT_CHARS), item(2)])).toBe(false);
+    expect(fits([item(1), item(1)])).toBe(false);
+  });
+
+  it('keeps no name or text of a source', () => {
+    for (const extra of [{ text: 'isi' }, { label: 'Kata pertama' }, { name: 'a.txt' }]) {
+      expect(accepts(RunEventSchema, contextEvent([{ ...item(1), ...extra }]))).toBe(false);
+    }
   });
 
   it('reads a state and an export that were made before 2.5.0', () => {

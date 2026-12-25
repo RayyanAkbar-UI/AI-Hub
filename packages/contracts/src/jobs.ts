@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ArtifactSchema, CitationSchema, MAX_CONTEXT_ITEMS, UsedContextSchema } from './content.ts';
+import { ArtifactSchema, CitationSchema, UsedContextListSchema } from './content.ts';
 import { ErrorSchema } from './errors.ts';
 import { ChargeSchema } from './money.ts';
 import {
@@ -91,13 +91,13 @@ export const RunEventSchema = z.discriminatedUnion('kind', [
     payload: z.strictObject({ modelId: ModelIdSchema, mode: RunModeSchema }),
   }),
   /**
-   * Sent once, before the first answer, by a task with `memoryScope: 'project'`. An empty list
-   * means that nothing in the project fits.
+   * Sent once, before the first answer, by a task with `memoryScope: 'project'` or with uploaded
+   * files attached. An empty list means that nothing in the project fits.
    */
   z.strictObject({
     ...envelope,
     kind: z.literal('context.used'),
-    payload: z.strictObject({ items: z.array(UsedContextSchema).max(MAX_CONTEXT_ITEMS) }),
+    payload: z.strictObject({ items: UsedContextListSchema }),
   }),
   z.strictObject({
     ...envelope,

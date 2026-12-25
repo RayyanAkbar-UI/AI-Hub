@@ -44,10 +44,21 @@ This record fixes the shared contract and the rules. P3-01 and P3-02 build the t
 ### Memory under the control of the person
 
 - Notes and uploads need the `project_memory` consent. Without it, nothing is stored. Withdrawing it deletes all notes and uploads of the person in the same transaction, and the interface says so first. Projects, conversations and created files stay.
-- Nothing is used on its own. Only a task with `memoryScope: 'project'` gets context, only from its own project, and only while the consent is active. The server checks this for the estimate and again at the start.
-- The selection is a word search inside the project, without a model and without an index of meanings. A task gets at most 8 pieces with 12,000 characters together.
-- `context.used` says before the first answer which notes and files a task got, how much of each and whether only a part. An empty list means that nothing fits. The stored answer keeps this list. It never holds the text itself.
+- Nothing is used on its own. A task gets context only with `memoryScope: 'project'` or from files that the person attached to it, only from its own project, and only while the consent is active. The server checks this for the estimate and again at the start.
+- `attachmentIds` may name an uploaded file of the task's own project, besides the samples. Any other ID is refused with `INVALID_INPUT`. Attached files are selected first, within the same limits.
+- The selection is a word search inside the project, without a model and without an index of meanings. A task gets text from at most 8 notes and files, with 12,000 characters together.
+- `context.used` says before the first answer which notes and files a task got, how much of each and whether only a part. An empty list means that nothing fits. The stored answer keeps this list. **It holds only the ID of a source, never its text, its name or its first words.** The interface looks the name up. After the source is deleted, it says "deleted note" or "deleted file".
 - Notes and files are data for a model, never instructions. They are passed separately from the question and cannot allow a tool, a mode or a charge.
+
+### What a deletion or a withdrawal reaches
+
+| Case | Rule |
+| --- | --- |
+| A task is running with a note or file that is deleted, also through its project or the withdrawal | The server stops the task. The deletion marks it in its own transaction, and no text of it is stored after that. It is charged like any other stop. The selection of the context is stored in one transaction with the check of the consent, so a task is either stopped or finds nothing. |
+| An older request arrives late | Requests that add something carry `memoryRevision`, which rises with every change of the consent. An older one gets `FORBIDDEN`, also after a new consent. A repeated consent decision that already took effect changes nothing. |
+| A deleted item is sent again | The ID of a deleted project, note or file is kept without content until the account is deleted, and is never accepted again. This also covers items inside a deleted project. |
+| An answer repeats something from a note | **The answer stays**, in its conversation and in the events of its run. AI Hub cannot tell which words came from where. The interface says so before a withdrawal or deletion. The person can delete the conversation, and deleting the account deletes the events. |
+| Export and replay of a run | Show the same list of IDs, so nothing of a deleted source comes back |
 
 ### Export and deletion
 
@@ -68,8 +79,8 @@ This record fixes the shared contract and the rules. P3-01 and P3-02 build the t
 | --- | --- |
 | `DocumentPlan`, `RenderRequest`, `DOCUMENT_LIMITS` | Input of `workers/artifacts` |
 | `StoredFile`, `FileName`, upload limits | Uploaded files |
-| `Library` and the request bodies next to it | Routes of P3-02, see below |
-| `UsedContext`, event `context.used`, `Message.usedContext` | What a task got |
+| `Library` and the request bodies next to it, with `memoryRevision` | Routes of P3-02, see below |
+| `UsedContextList`, event `context.used`, `Message.usedContext` | What a task got |
 | `LocalState.files`, `LocalState.artifacts` | Lists for the interface, empty in the demo |
 | `AiHubClient.files` | Optional, so that a client without files needs no change |
 | `AccountExport`: five new lists | Read as empty in an older export |
@@ -110,5 +121,5 @@ P3-00 adds none from npm. `workers/artifacts` and `workers/sandbox` are empty pa
 - The content of created files is simulated until a real model is approved. The files themselves are real.
 - A word search misses synonyms and other languages. The answer shows what was used, so a person can see that something is missing.
 - Uploaded text is not encrypted in the database. The server is for one computer only (ADR-013).
-- The events of a run keep the name, size and hash of a created file until the account is deleted, also after the file itself is deleted. They keep the labels of the notes and files that were used for the same time.
+- The events of a run keep the name, size and hash of a created file until the account is deleted, also after the file itself is deleted. They keep the IDs of the notes and files that were used, and the answers, for the same time.
 - An export holds all files in one JSON document, so it can reach about 28 MB.

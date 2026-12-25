@@ -47,7 +47,7 @@ const isRectangular = ({
 
 const table = (maxColumns: number, maxRows: number) => ({
   header: z.array(line(200)).min(1).max(maxColumns),
-  rows: z.array(z.array(cellText)).min(1).max(maxRows),
+  rows: z.array(z.array(cellText).max(maxColumns)).min(1).max(maxRows),
 });
 const NOT_RECTANGULAR = { error: 'Every row needs one cell for each column', path: ['rows'] };
 
@@ -140,7 +140,10 @@ export const SheetSchema = z
       )
       .min(1)
       .max(DOCUMENT_LIMITS.sheetColumns),
-    rows: z.array(z.array(SheetCellSchema)).min(1).max(DOCUMENT_LIMITS.sheetRows),
+    rows: z
+      .array(z.array(SheetCellSchema).max(DOCUMENT_LIMITS.sheetColumns))
+      .min(1)
+      .max(DOCUMENT_LIMITS.sheetRows),
     /** An editable chart of columns in this sheet. */
     chart: z
       .strictObject({
@@ -213,7 +216,12 @@ export const SlideSchema = z.discriminatedUnion('layout', [
       chartType: ChartTypeSchema,
       labels: z.array(line(60)).min(1).max(DOCUMENT_LIMITS.chartPoints),
       series: z
-        .array(z.strictObject({ name: line(60), values: z.array(z.number()) }))
+        .array(
+          z.strictObject({
+            name: line(60),
+            values: z.array(z.number()).max(DOCUMENT_LIMITS.chartPoints),
+          }),
+        )
         .min(1)
         .max(DOCUMENT_LIMITS.chartSeries),
       notes,

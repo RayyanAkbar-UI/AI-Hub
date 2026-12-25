@@ -8,7 +8,7 @@ import {
   NoteSchema,
   ProjectSchema,
   StoredConsentSchema,
-  UsedContextSchema,
+  UsedContextListSchema,
 } from './content.ts';
 import { DocumentPlanSchema, RenderRequestSchema } from './documents.ts';
 import { ErrorSchema } from './errors.ts';
@@ -75,7 +75,7 @@ const schemas = {
   CreatedInvite: CreatedInviteSchema,
   PauseRequest: PauseRequestSchema,
   BetaSpend: BetaSpendSchema,
-  UsedContext: UsedContextSchema,
+  UsedContextList: UsedContextListSchema,
   StoredFile: StoredFileSchema,
   DocumentPlan: DocumentPlanSchema,
   RenderRequest: RenderRequestSchema,
@@ -121,7 +121,13 @@ const crossFieldRules = {
   ],
   RenderRequest: ['plan follows the rules of DocumentPlan'],
   StoredFile: ['displayName has no control characters and no dot or space at its end'],
-  UploadFileRequest: ['name follows the rule of StoredFile.displayName'],
+  UploadFileRequest: [
+    'name follows the rule of StoredFile.displayName',
+    'the decoded content has at most MAX_UPLOAD_BYTES (1048576) bytes',
+  ],
+  UsedContextList: ['usedChars together are at most 12000', 'every sourceId is listed once'],
+  Message: ['usedContext follows the rules of UsedContextList'],
+  RunEvent: ['items of context.used follow the rules of UsedContextList'],
   CreditStatement: ['balance.available is granted minus reserved minus settled'],
 } satisfies Partial<Record<keyof typeof schemas, readonly string[]>>;
 

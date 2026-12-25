@@ -24,21 +24,32 @@ export const ContentPartSchema = z.discriminatedUnion('type', [
 ]);
 export type ContentPart = z.infer<typeof ContentPartSchema>;
 
-/** Most pieces of notes and files that one task may use, and their characters together. */
+/** Most notes and files that one task may use, and the most characters of all of them together. */
 export const MAX_CONTEXT_ITEMS = 8;
 export const MAX_CONTEXT_CHARS = 12_000;
 
-/** A piece of a note or file that a task was given. It names the source and holds no text of it. */
+/**
+ * A note or file that a task was given. It holds no text and no name, because it stays in the
+ * answer and the run after its source is deleted. The interface looks the name up while it exists.
+ */
 export const UsedContextSchema = z.strictObject({
   source: z.enum(['note', 'file']),
   sourceId: UuidSchema,
-  /** The name of the file, or the first words of the note, at the time of the task. */
-  label: z.string().min(1).max(150),
   usedChars: z.int().positive().max(MAX_CONTEXT_CHARS),
   /** Only a part of the source was used. */
   isPartial: z.boolean(),
 });
 export type UsedContext = z.infer<typeof UsedContextSchema>;
+
+export const UsedContextListSchema = z
+  .array(UsedContextSchema)
+  .max(MAX_CONTEXT_ITEMS)
+  .refine((items) => items.reduce((sum, item) => sum + item.usedChars, 0) <= MAX_CONTEXT_CHARS, {
+    error: 'The task was given too much text',
+  })
+  .refine((items) => new Set(items.map(({ sourceId }) => sourceId)).size === items.length, {
+    error: 'Every source is listed once',
+  });
 
 export const MessageRoleSchema = z.enum(['user', 'assistant', 'tool', 'system']);
 
@@ -61,7 +72,7 @@ export const MessageSchema = z.strictObject({
   /** Set if the answer is not complete. Absent for every other message. */
   ending: z.enum(['stopped', 'failed']).optional(),
   /** What this answer was given from the project. Absent if the task did not ask for it. */
-  usedContext: z.array(UsedContextSchema).max(MAX_CONTEXT_ITEMS).optional(),
+  usedContext: UsedContextListSchema.optional(),
 });
 export type Message = z.infer<typeof MessageSchema>;
 
