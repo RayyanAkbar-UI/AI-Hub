@@ -55,6 +55,12 @@ export const messageParams = {
   'context.limit': { count: 'number' },
   'context.note': { text: 'string' },
   'context.file': { name: 'string' },
+  'extension.count': { count: 'number' },
+  'extension.removed': { count: 'number' },
+  'extension.tooLong': { count: 'number', limit: 'number' },
+  'extension.notRunning': { port: 'string' },
+  'extension.notReady': { port: 'string' },
+  'selection.tooLong': { limit: 'number' },
 } as const satisfies Partial<Record<MessageKey, Readonly<Record<string, ParamType>>>>;
 
 type Declared = typeof messageParams;
