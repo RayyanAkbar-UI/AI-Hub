@@ -146,6 +146,9 @@ describe.skipIf(!canRunPostgres)('projects, notes and files on the server', () =
       epoch,
     });
   };
+  /** Other requests, for example for the credits, may come before or after it. */
+  const isRequested = ({ requests }: Profile): boolean =>
+    requests.some(({ path }) => /download$/.test(path));
   const titles = ({ projects }: LocalState): string[] => projects.map(({ title }) => title);
   const onServer = (profile: Profile): Promise<Library> =>
     profile.network.json<Library>('GET', '/library');
@@ -212,7 +215,7 @@ describe.skipIf(!canRunPostgres)('projects, notes and files on the server', () =
       () => 'delivered',
       (error: unknown) => error,
     );
-    await expect.poll(() => profile.requests.at(-1)?.path).toMatch(/download$/);
+    await expect.poll(() => isRequested(profile)).toBe(true);
     profile.network.cookie = '';
     await client.refreshCredits();
     await expect.poll(tab.view).toMatchObject({ status: 'signed_out', reason: 'ended' });
@@ -226,7 +229,7 @@ describe.skipIf(!canRunPostgres)('projects, notes and files on the server', () =
     const other = await profile.openTab();
     const release = profile.hold(/^GET \/files/);
     const downloading = client.files.download(file.id);
-    await expect.poll(() => profile.requests.at(-1)?.path).toMatch(/download$/);
+    await expect.poll(() => isRequested(profile)).toBe(true);
     let hasLeft = false;
     const leaving = other.session.signOut().then(() => {
       hasLeft = true;
