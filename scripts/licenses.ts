@@ -39,8 +39,8 @@ interface Package {
 const platformFamily = (name: string): string =>
   name.replace(/-(?:linux|darwin|win32|android|freebsd|openharmony|wasm32)-.*$/, '-<platform>');
 
-/** What a person gets who opens the demo or installs the Windows app. */
-const SHIPPED_APPS = ['@ai-hub/web-demo...', '@ai-hub/desktop...'];
+/** What a person gets who opens the demo, installs the Windows app or loads the extension. */
+const SHIPPED_APPS = ['@ai-hub/web-demo...', '@ai-hub/desktop...', '@ai-hub/extension...'];
 
 const listPackages = (options: readonly string[]): Package[] => {
   const output = execFileSync('pnpm', ['-r', ...options, 'licenses', 'list', '--json'], {

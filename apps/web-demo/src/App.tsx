@@ -14,7 +14,7 @@ import { navigate, onMoved, parseRoute, useHash } from './route.ts';
 import { SettingsPage } from './SettingsPage.tsx';
 import { StopBar } from './StopBar.tsx';
 import { TaskPage } from './TaskPage.tsx';
-import { viewOfTask } from './task-request.ts';
+import { VIEW_TASK, viewOfTask } from './task-request.ts';
 import { useWorkspace } from './use-workspace.ts';
 
 const START = { view: 'chat', conversation: null, project: null } as const;
@@ -154,6 +154,21 @@ export const App = ({
     });
   };
 
+  const Selection = extension?.selection;
+  /** Leads to the question, or to the title of a view without one. */
+  const focusQuestion = (): void =>
+    void setTimeout(() => {
+      const find = (selector: string) => main.current?.querySelector<HTMLElement>(selector);
+      (find('.composer textarea') ?? find('h1'))?.focus();
+    });
+  const useSelection = (text: string): void => {
+    const view = 'conversation' in route ? route.view : 'chat';
+    const isShownHere = draft !== null && viewOfTask(draft.taskType) === view;
+    workspace.setDraft({ text, ...(!isShownHere && { taskType: VIEW_TASK[view] }) });
+    if (view !== route.view) navigate(START);
+    focusQuestion();
+  };
+
   return (
     <FilesContext value={files}>
       <a
@@ -191,6 +206,10 @@ export const App = ({
             {notice ? noticeText(t, notice) : run ? t('run.running') : null}
             {!state && !notice && t('app.loading')}
           </div>
+
+          {state && draft && Selection && (
+            <Selection question={draft.text} onUse={useSelection} onDismiss={focusQuestion} />
+          )}
 
           {/* The views with a composer have their own stop button. */}
           {running && !('conversation' in route) && <StopBar onStop={stop} />}

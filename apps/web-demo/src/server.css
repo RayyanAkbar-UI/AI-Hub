@@ -207,3 +207,23 @@ input[aria-invalid='true'] {
   padding-top: var(--ah-space-2);
   border-top: 1px dashed var(--ah-control-border);
 }
+
+/* Text from the browser extension. */
+.selection-status:empty {
+  display: contents;
+}
+
+.selection-text {
+  max-height: 320px;
+  padding: var(--ah-space-3) var(--ah-space-4);
+  overflow: auto;
+  border: 1px solid var(--ah-control-border);
+  border-radius: var(--ah-radius-medium);
+  background: var(--ah-canvas);
+  white-space: pre-wrap;
+}
+
+.selection-source {
+  display: grid;
+  gap: var(--ah-space-1);
+}

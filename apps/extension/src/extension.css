@@ -1,0 +1,286 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--ah-canvas);
+  color: var(--ah-text);
+  font: 400 var(--ah-type-body) / 1.6 var(--ah-font-ui);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+}
+
+body,
+h1,
+h2,
+p,
+fieldset {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  /* Chrome makes the text of extensions smaller. */
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+
+/* Chrome shows at most 800 by 600 pixels, so this still fits at 200%. */
+.popup {
+  width: 400px;
+  max-width: 100%;
+}
+
+.access {
+  max-width: 720px;
+  margin-inline: auto;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ah-space-2);
+  padding: var(--ah-space-3) var(--ah-space-4);
+  border-bottom: 1px solid var(--ah-border);
+  background: var(--ah-surface);
+}
+
+.wordmark {
+  flex: 1 1 100%;
+  font: 700 var(--ah-type-h3) / 26px var(--ah-font-display);
+  letter-spacing: -0.035em;
+}
+
+main {
+  display: grid;
+  gap: var(--ah-space-3);
+  padding: var(--ah-space-4);
+}
+
+main > * {
+  min-width: 0;
+}
+
+h1,
+h2 {
+  font-family: var(--ah-font-display);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+}
+
+h1 {
+  font-size: var(--ah-type-h2);
+  line-height: 30px;
+}
+
+h1:focus-visible {
+  outline: none;
+}
+
+h2 {
+  font-size: var(--ah-type-body);
+  line-height: 22px;
+}
+
+button,
+input {
+  color: inherit;
+  font: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ah-focus);
+  outline-offset: 3px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.segmented {
+  display: flex;
+  flex-wrap: wrap;
+  border: 1px solid var(--ah-control-border);
+  border-radius: var(--ah-radius-medium);
+}
+
+.segmented label {
+  position: relative;
+  display: flex;
+}
+
+.segmented input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.segmented span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 42px;
+  padding: 0 var(--ah-space-3);
+  border-radius: 9px;
+  color: var(--ah-text-secondary);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+}
+
+.segmented input:checked + span {
+  background: var(--ah-accent-soft);
+  color: var(--ah-accent-text);
+  /* Selection is not shown by color alone. */
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.segmented input:focus-visible + span {
+  outline: 2px solid var(--ah-focus);
+  outline-offset: 3px;
+}
+
+/* All of the text can be reached, also with the keyboard. */
+.text {
+  max-height: 200px;
+  padding: var(--ah-space-3);
+  overflow: auto;
+  border: 1px solid var(--ah-control-border);
+  border-radius: var(--ah-radius-medium);
+  background: var(--ah-surface);
+  white-space: pre-wrap;
+}
+
+.source {
+  display: grid;
+  gap: var(--ah-space-1);
+  padding: var(--ah-space-3);
+  border-radius: var(--ah-radius-medium);
+  background: var(--ah-surface-raised);
+}
+
+.mono {
+  font-family: var(--ah-font-mono);
+  font-size: var(--ah-type-small);
+  line-height: 19px;
+}
+
+.helper {
+  color: var(--ah-text-secondary);
+  font-size: var(--ah-type-small);
+  line-height: 19px;
+}
+
+.warning,
+.status {
+  padding: var(--ah-space-3) var(--ah-space-4);
+  border-radius: var(--ah-radius-medium);
+}
+
+.warning {
+  background: var(--ah-warning-bg);
+  color: var(--ah-warning);
+}
+
+.status {
+  background: var(--ah-info-bg);
+  color: var(--ah-info);
+}
+
+.status:empty {
+  display: contents;
+}
+
+.status-error {
+  background: var(--ah-danger-bg);
+  color: var(--ah-danger);
+}
+
+.checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ah-space-2);
+  min-height: 44px;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.checkbox input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--ah-accent);
+}
+
+.button {
+  min-height: 44px;
+  padding: var(--ah-space-2) var(--ah-space-5);
+  border: 1px solid transparent;
+  border-radius: var(--ah-radius-medium);
+  background: var(--ah-accent);
+  color: var(--ah-on-accent);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.button-secondary {
+  border-color: var(--ah-control-border);
+  background: var(--ah-surface);
+  color: var(--ah-text);
+}
+
+.button[aria-disabled='true'] {
+  background: var(--ah-disabled-bg);
+  color: var(--ah-disabled-text);
+  cursor: not-allowed;
+}
+
+summary {
+  width: fit-content;
+  min-height: 24px;
+  cursor: pointer;
+}
+
+form {
+  display: grid;
+  gap: var(--ah-space-2);
+  padding-top: var(--ah-space-3);
+}
+
+form label {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+input[type='text'] {
+  width: 100%;
+  min-height: var(--ah-layout-input-min-height);
+  padding: var(--ah-space-3);
+  border: 1px solid var(--ah-control-border);
+  border-radius: var(--ah-radius-medium);
+  background: var(--ah-surface);
+}
+
+input[aria-invalid='true'] {
+  border-color: var(--ah-danger);
+}

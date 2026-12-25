@@ -599,6 +599,74 @@ export const en = {
   'created.sheets': 'Sheets',
   'created.slides': 'Slides',
 
+  'extension.description': 'Sends text that you select on a page to AI Hub on this computer.',
+  'extension.title': 'Send text to AI Hub',
+  'extension.reading': 'Reading the selected text…',
+  'extension.textTitle': 'Text that will be sent',
+  'extension.count': 'Characters: {count, number}',
+  'extension.removed':
+    'Invisible characters left out: {count, number}. What is sent is exactly the text above.',
+  'extension.addSource': 'Include the title and address of the page',
+  'extension.sourceNote':
+    'The address is sent without a user name, a password, and anything after ? or #.',
+  'extension.nothingStarts': 'AI Hub only shows this text. No task is started.',
+  'extension.send': 'Send to AI Hub',
+  'extension.sending': 'Sending to AI Hub…',
+  'extension.sent': 'AI Hub now shows the text.',
+  'extension.openHub': 'Open AI Hub',
+  'extension.noSelection':
+    'No text is selected. Select text on the page, then click the AI Hub button again. Text in images and PDF files cannot be read.',
+  'extension.tooLong':
+    'The selected text is too long: {count, number} characters, and the limit is {limit, number}. Nothing was cut or sent. Select a shorter part, then click the AI Hub button again.',
+  'extension.protected':
+    'Chrome does not let extensions read this page. Copy the text and paste it into AI Hub yourself.',
+  'extension.password':
+    'Password fields are never read. Select other text on the page, then click the AI Hub button again.',
+  'extension.frame':
+    'Your cursor is in a part of the page that comes from another site. Chrome does not let the extension read it. Copy the text and paste it into AI Hub yourself.',
+  'extension.notRunning':
+    'AI Hub does not answer on port {port}. Start the local AI Hub server, then try again.',
+  'extension.signedOut':
+    'Nobody is signed in to AI Hub, so the text was not sent. Open AI Hub and sign in, then try again from this page.',
+  'extension.noAnswer': 'AI Hub has not confirmed that it received the text. Open AI Hub to check.',
+  'extension.notReady':
+    'The page on port {port} is not ready to take text. The text was not sent. Open the page to check.',
+  'extension.needsAccess':
+    'Chrome has not allowed this extension to open AI Hub on this computer yet. You only need to allow it once.',
+  'extension.allow': 'Set up access',
+  'extension.accessTitle': 'Allow access to AI Hub',
+  'extension.accessBody':
+    'Chrome will ask whether this extension may read and change your data on 127.0.0.1. That is the address of your own computer, where AI Hub runs.',
+  'extension.accessScope':
+    "Chrome's permission covers every port of that address. This extension only opens the port of AI Hub.",
+  'extension.accessAsk': "Continue to Chrome's question",
+  'extension.accessDenied':
+    'Access was not given, so no text can be sent to AI Hub. Nothing has changed. You can try again at any time.',
+  'extension.accessGranted':
+    'Access was given. Go back to your page, then click the AI Hub button again.',
+  'extension.accessClose': 'Close this page',
+  'extension.port': 'Port of AI Hub',
+  'extension.portHint': 'Normally 8787. Change it only if your local server uses another port.',
+  'extension.portInvalid': 'Enter a number from 1 to 65535.',
+  'extension.portSave': 'Save port',
+  'extension.portSaved': 'Port saved.',
+  'extension.notSaved': 'This choice could not be saved.',
+  'selection.title': 'Text from the browser extension',
+  'selection.outside':
+    'This text comes from outside AI Hub. Check it before you use it. No task has been started.',
+  'selection.source': 'Page it comes from, according to the extension',
+  'selection.noSource': 'The page it comes from was not included.',
+  'selection.hasText': 'You have already written instructions. Choose what happens to them.',
+  'selection.use': 'Put into the instructions',
+  'selection.add': 'Add below my text',
+  'selection.replace': 'Replace my text',
+  'selection.dismiss': 'Discard this text',
+  'selection.tooLong':
+    'Together with your text, the instructions would be longer than {limit, number} characters. Shorten your text, or replace it with this one.',
+  'selection.used': 'The text is now in the instructions. The task has not been started.',
+  'selection.dismissed': 'The text from the extension was discarded.',
+  'selection.replaced': 'This text replaces the one before, which you had not used yet.',
+
   'error.title': 'Something went wrong',
   'error.invalidInput': 'The request is not valid. Check your input and try again.',
   'error.notSignedIn': 'You are not signed in, or your session has ended. Sign in to continue.',
