@@ -310,6 +310,7 @@ for (const locale of ['id', 'en'] as const) {
     await expect(other.getByRole('heading', { level: 1 })).toHaveText(PROJECT);
     await saveNote(page, locale, NOTE);
     await allow(page, locale);
+    await expect(notice(page)).toHaveText(t('note.saved'));
     await choose(page, locale, [FILE]);
     const expectAll = async (where: Page): Promise<void> => {
       await expect(where.getByRole('heading', { level: 1 })).toHaveText(PROJECT);
@@ -592,6 +593,7 @@ for (const locale of ['id', 'en'] as const) {
       await saveNote(page, locale, 'Catatan'.repeat(20));
       expect(await findClipped(page), 'consent').toEqual([]);
       await allow(page, locale);
+      await expect(notice(page)).toHaveText(t('note.saved'));
       await choose(page, locale, [
         textFile(`${'berkas'.repeat(20)}.txt`, 'Isi'),
         textFile(`${'gambar'.repeat(20)}.png`, 'x'),
