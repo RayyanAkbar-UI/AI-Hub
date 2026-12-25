@@ -121,14 +121,96 @@ export const startAgain = async ({ context, page }: App): Promise<Page> => {
   return second;
 };
 
+/**
+ * Lists the windows of the app from front to back, hidden helper windows included. The output of
+ * the tests is public, so it names the kind of each window and never its title.
+ */
+const WINDOWS = `
+    Add-Type -Namespace AiHub -Name Windows -MemberDefinition '
+      delegate bool Visit(System.IntPtr window, System.IntPtr extra);
+      [DllImport("user32.dll")] static extern bool EnumWindows(Visit visit, System.IntPtr extra);
+      [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(System.IntPtr window, out uint process);
+      [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(System.IntPtr window, System.Text.StringBuilder name, int size);
+      [DllImport("user32.dll")] static extern bool IsWindowVisible(System.IntPtr window);
+      [DllImport("user32.dll")] static extern bool IsWindowEnabled(System.IntPtr window);
+      [DllImport("user32.dll")] static extern System.IntPtr SendMessageTimeout(System.IntPtr window, uint message, System.IntPtr a, System.IntPtr b, uint flags, uint timeout, out System.IntPtr result);
+      public static string Describe(uint wanted) {
+        System.Text.StringBuilder text = new System.Text.StringBuilder();
+        EnumWindows(delegate(System.IntPtr window, System.IntPtr extra) {
+          uint process;
+          GetWindowThreadProcessId(window, out process);
+          if (process != wanted) return true;
+          System.Text.StringBuilder type = new System.Text.StringBuilder(256);
+          GetClassName(window, type, 256);
+          System.IntPtr result;
+          bool answers = SendMessageTimeout(window, 0, System.IntPtr.Zero, System.IntPtr.Zero, 2, 1000, out result) != System.IntPtr.Zero;
+          text.Append(" [" + type + " visible=" + IsWindowVisible(window) + " enabled=" + IsWindowEnabled(window) + " answers=" + answers + "]");
+          return true;
+        }, System.IntPtr.Zero);
+        return text.Length == 0 ? " none" : text.ToString();
+      }'`;
+
+/** What to look at when the app stays open: its windows, its threads and its WebView2. */
+const describeOpenApp = (): string =>
+  powershell(`
+    ${WINDOWS}
+    foreach ($app in @(Get-Process ai-hub-demo -ErrorAction SilentlyContinue)) {
+      "App $($app.Id), windows from front to back:$([AiHub.Windows]::Describe($app.Id))"
+      $threads = $app.Threads | Group-Object { "$($_.ThreadState) $($_.WaitReason)" } | ForEach-Object { "$($_.Count) $($_.Name)" }
+      "App $($app.Id), threads: $($threads -join ', ')"
+    }
+    $web = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -like '*aihub.desktop.demo*' })
+    "WebView2 processes: $($web.Count)"
+    exit 0`);
+
+/** Whether the page still runs, and the mark from unsaved.ts that the app reads before it closes. */
+const describePage = async (): Promise<string> => {
+  const browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`, {
+    noDefaults: true,
+    timeout: 5_000,
+  });
+  try {
+    const marks = browser
+      .contexts()
+      .flatMap(appPages)
+      .map((page) => page.evaluate(() => document.documentElement.getAttribute('data-unsaved')));
+    return JSON.stringify(await Promise.race([Promise.all(marks), sleep(5_000, 'no answer')]));
+  } finally {
+    await browser.close();
+  }
+};
+
+/** Prints why the app may still be open. Changes nothing, and never hides the first error. */
+const diagnoseOpenApp = async (): Promise<void> => {
+  // Without the text of an error, which would repeat the whole command.
+  const problem = (error: unknown) =>
+    `no diagnosis, ${error instanceof Error ? error.name : typeof error}`;
+  try {
+    console.log(describeOpenApp());
+  } catch (error) {
+    console.log(`App: ${problem(error)}`);
+  }
+  console.log(`Pages, unsaved marks: ${await describePage().catch(problem)}`);
+};
+
 /** Closes the windows as a person would. */
 export const close = async ({ browser }: App): Promise<void> => {
   await browser.close();
-  await until('the app has closed', () => {
-    // Asks one window of each program to close, so a second window needs a second time.
-    spawnSync('taskkill', ['/IM', 'ai-hub-demo.exe']);
-    return runningCount() === 0;
-  });
+  let answer = '';
+  try {
+    await until('the app has closed', () => {
+      // Asks one window of each program to close, so a second window needs a second time.
+      const { status, stdout, stderr } = spawnSync('taskkill', ['/IM', 'ai-hub-demo.exe'], {
+        encoding: 'utf8',
+      });
+      answer = `${status} ${stdout.trim()} ${stderr.trim()}`;
+      return runningCount() === 0;
+    });
+  } catch (error) {
+    console.log(`The app did not close. Last answer of taskkill: ${answer}`);
+    await diagnoseOpenApp();
+    throw error;
+  }
   // The WebView2 processes write the last data and end shortly after the window.
   await until(
     'WebView2 has closed',
