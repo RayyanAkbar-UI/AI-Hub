@@ -1,7 +1,7 @@
 # ADR-024 — How the controlled browser works, what it refuses, and how a task is paused
 
 Date: 2026-12-26
-Status: proposed. The use of `playwright-core` 1.63.0 in the local server was approved by Rayyan on 2026-12-26. Everything else waits for the merge of step B of P5-01.
+Status: accepted by Rayyan on 2026-12-26, with the merge of step B of P5-01 (PR 55). The use of `playwright-core` 1.63.0 in the local server was approved by Rayyan on the same day, before the merge.
 Owner: AGENT (P5-01), reviewed by QA
 
 ## Problem

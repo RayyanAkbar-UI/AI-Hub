@@ -11,10 +11,12 @@ import { usePreferences } from './preferences.tsx';
 import { ProjectsPage } from './ProjectsPage.tsx';
 import { ConversationList, newestFirst, Rail } from './Rail.tsx';
 import { navigate, onMoved, parseRoute, useHash } from './route.ts';
+import { ScheduleQuestions, SchedulesPage } from './SchedulesPage.tsx';
 import { SettingsPage } from './SettingsPage.tsx';
 import { StopBar } from './StopBar.tsx';
 import { TaskPage } from './TaskPage.tsx';
 import { VIEW_TASK, viewOfTask } from './task-request.ts';
+import { useSchedules } from './use-schedules.ts';
 import { useWorkflows, type CostOf } from './use-workflows.ts';
 import { TemporaryBanner } from './Temporary.tsx';
 import { InstructionsPage, useInstructionEdits } from './InstructionsPage.tsx';
@@ -44,6 +46,7 @@ export const App = ({
     workspace.change,
     extension?.service.readBalance,
   );
+  const schedules = useSchedules(client, workspace.state, workspace.change);
   const { temporary } = workspace;
   const [instructionEdits, setInstructionEdits] = useInstructionEdits(workspace.state?.epoch);
   const extraPages = extension?.pages ?? NO_PAGES;
@@ -102,6 +105,8 @@ export const App = ({
         navigate({ view: 'projects', project: null }, { replace: true });
       } else if (current.view === 'workflows') {
         navigate({ view: 'workflows', page: 'list', id: null }, { replace: true });
+      } else if (current.view === 'schedules') {
+        navigate({ view: 'schedules', page: 'list', id: null, dueAt: null }, { replace: true });
       }
     } else if (location.hash === '' && draft && draft.text.trim() !== '') {
       // Opens where the unfinished instructions were written.
@@ -231,6 +236,7 @@ export const App = ({
           open={railOpen}
           extraPages={extraPages}
           hasWorkflows={client.workflows !== undefined}
+          hasSchedules={client.schedules !== undefined}
           onDelete={onDelete}
         />
         <main id="main" ref={main} tabIndex={-1}>
@@ -252,6 +258,10 @@ export const App = ({
 
           {/* The views with a composer have their own stop button. */}
           {running && !('conversation' in route) && !isTemporary && <StopBar onStop={stop} />}
+
+          {state && client.schedules && (
+            <ScheduleQuestions route={route} state={state} schedules={schedules} />
+          )}
 
           {state && route.view !== 'workflows' && (
             <WorkflowBanner runs={state.workflowRuns} workflows={workflows} />
@@ -339,6 +349,15 @@ export const App = ({
               state={state}
               models={workspace.models}
               workflows={workflows}
+            />
+          )}
+          {state && route.view === 'schedules' && client.schedules && (
+            <SchedulesPage
+              route={route}
+              state={state}
+              models={workspace.models}
+              workflows={workflows}
+              schedules={schedules}
             />
           )}
           {state && route.view === 'settings' && (

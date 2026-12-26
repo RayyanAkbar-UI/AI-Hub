@@ -55,6 +55,19 @@ export type SimpleNotice =
   | 'workflow_unsaved'
   | 'workflow_changed'
   | 'workflow_run_limit'
+  | 'schedule_saved'
+  | 'schedule_deleted'
+  | 'schedule_on'
+  | 'schedule_off'
+  | 'schedule_skipped'
+  | 'schedule_unsaved'
+  | 'schedule_limit'
+  | 'schedule_workflow_gone'
+  /** The next four are reasons why the store has refused a decision about a planned time. */
+  | 'schedule_superseded'
+  | 'schedule_decided'
+  | 'schedule_changed'
+  | 'schedule_gone'
   | 'instruction_saved'
   | 'instruction_declined'
   | 'instruction_deleted'
@@ -170,7 +183,7 @@ export type ChangeState = (
   action: (epoch: Uuid) => Promise<unknown>,
   done: SimpleNotice | null,
   /** Refusals that mean something else here than in general. */
-  refusals?: Partial<Record<ErrorCode, SimpleNotice>>,
+  refusals?: Partial<Record<ErrorCode, SimpleNotice | ((error: AiHubError) => SimpleNotice)>>,
 ) => Promise<boolean>;
 
 export interface Workspace {
@@ -770,8 +783,13 @@ export const useWorkspace = (
         }
         return true;
       } catch (error) {
-        const refusal = error instanceof AiHubError ? refusals[error.data.code] : undefined;
-        noticeFor(epoch, refusal ? { kind: refusal } : errorNotice(error, 'storage'));
+        const known = error instanceof AiHubError ? refusals[error.data.code] : undefined;
+        const refusal =
+          typeof known === 'function' && error instanceof AiHubError ? known(error) : known;
+        noticeFor(
+          epoch,
+          typeof refusal === 'string' ? { kind: refusal } : errorNotice(error, 'storage'),
+        );
         return false;
       }
     },

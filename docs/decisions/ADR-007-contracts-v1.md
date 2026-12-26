@@ -31,7 +31,7 @@ After an approved change, raise `CONTRACT_VERSION`, run `pnpm contracts:write` a
 | 2.6.0 | `ArtifactPreview`, `GET /artifacts/:id/preview` and `FileStore.previewArtifact`, for P3-03, see below. No existing field changed. |
 | 2.7.0 | Suggested models, the review of an answer, instructions, temporary chats, workflows and the handover from the browser extension, for Phase 4. [ADR-019](ADR-019-models-workflows-extension.md) lists them. |
 | 2.8.0 | `cleanSelection`: the text and the title of a `SelectionHandoff` have no hidden or direction characters and no space at their ends, for P4-02. `SELECTION_STATE_ATTRIBUTE`: the page of AI Hub says whether it takes a selection. [ADR-021](ADR-021-browser-extension.md) has the reasons. |
-| 2.9.0 | The cost of an answer in a stored message, research sources, the plan and the log of a browser task, a pause, options for media, and schedules, for Phase 5. [ADR-023](ADR-023-research-browser-media-schedules.md) lists them. |
+| 2.9.0 | The cost of an answer in a stored message, research sources, the plan and the log of a browser task, a pause, options for media, and schedules, for Phase 5. [ADR-023](ADR-023-research-browser-media-schedules.md) lists them. With step A of P5-03, before any release, the store of schedules got `setActive` and the optional `replaces` of `save` ([ADR-025](ADR-025-voice-schedules-media.md)). No stored data and no message changed, so the number stays. |
 
 ### Error codes of 2.2.0
 

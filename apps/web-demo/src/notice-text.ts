@@ -1,4 +1,4 @@
-import { WORKFLOW_LIMITS } from '@ai-hub/contracts';
+import { SCHEDULE_LIMITS, WORKFLOW_LIMITS } from '@ai-hub/contracts';
 import { ERROR_MESSAGE_KEYS, type Translate } from '@ai-hub/i18n';
 import type { Notice, RunEnding } from './use-workspace.ts';
 
@@ -16,6 +16,13 @@ export const isErrorNotice = (notice: Notice | null): boolean =>
   notice?.kind === 'export_failed' ||
   notice?.kind === 'workflow_changed' ||
   notice?.kind === 'workflow_run_limit' ||
+  notice?.kind === 'schedule_unsaved' ||
+  notice?.kind === 'schedule_limit' ||
+  notice?.kind === 'schedule_workflow_gone' ||
+  notice?.kind === 'schedule_superseded' ||
+  notice?.kind === 'schedule_decided' ||
+  notice?.kind === 'schedule_changed' ||
+  notice?.kind === 'schedule_gone' ||
   notice?.kind === 'workflow_balance' ||
   notice?.kind === 'workflow_balance_unknown' ||
   (notice?.kind === 'ended' &&
@@ -140,6 +147,30 @@ export const noticeText = (t: Translate, notice: Notice): string => {
       return t('workflow.changedNotice');
     case 'workflow_run_limit':
       return t('workflow.runLimit');
+    case 'schedule_saved':
+      return t('schedule.savedNotice');
+    case 'schedule_deleted':
+      return t('schedule.deletedNotice');
+    case 'schedule_on':
+      return t('schedule.turnedOn');
+    case 'schedule_off':
+      return t('schedule.turnedOff');
+    case 'schedule_skipped':
+      return t('schedule.skippedNotice');
+    case 'schedule_unsaved':
+      return t('schedule.unsavedNotice');
+    case 'schedule_limit':
+      return t('schedule.limit', { count: SCHEDULE_LIMITS.schedules });
+    case 'schedule_workflow_gone':
+      return t('schedule.workflowGone');
+    case 'schedule_superseded':
+      return t('schedule.superseded');
+    case 'schedule_decided':
+      return t('schedule.alreadyDecided');
+    case 'schedule_changed':
+      return t('schedule.changedNotice');
+    case 'schedule_gone':
+      return t('schedule.goneNotice');
     case 'workflow_run_deleted':
       return t('workflow.runDeleted');
     case 'workflow_balance_unknown':

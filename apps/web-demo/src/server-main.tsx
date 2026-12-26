@@ -33,6 +33,7 @@ import { Gate, GateFrame } from './Gate.tsx';
 import './server.css';
 import { closeWhileSignedOut, SelectionPanel } from './selection.tsx';
 import { createGateStores, SETTINGS } from './server-stores.ts';
+import { forgetOpenSince } from './open-since.ts';
 import { SERVER_TEXTS } from './server-texts.ts';
 import { costFrom } from './use-workflows.ts';
 
@@ -250,7 +251,9 @@ const ServerPage = ({ session }: { readonly session: Session }) => {
   const reason = isSignedOut ? view.reason : null;
   useEffect(() => {
     // The address can name a conversation of the person who was here.
-    if (reason !== null) history.replaceState(null, '', location.pathname);
+    if (reason === null) return;
+    history.replaceState(null, '', location.pathname);
+    forgetOpenSince();
   }, [reason]);
 
   switch (view.status) {

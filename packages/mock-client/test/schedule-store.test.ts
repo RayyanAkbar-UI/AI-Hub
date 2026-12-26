@@ -155,6 +155,140 @@ describe('saving a schedule', () => {
   });
 });
 
+describe('a schedule that another tab has changed', () => {
+  it('is not replaced by an editor that has not seen the change', async () => {
+    const { schedules, epoch, schedule, stored, state } = await setUp();
+    const seen = schedule.updatedAt;
+    const theirs = { ...schedule, input: 'Theirs', updatedAt: day(27) };
+    await schedules.save({ schedule: theirs, replaces: seen, epoch });
+    const mine = { ...schedule, input: 'Mine', updatedAt: day(28) };
+    await expect(schedules.save({ schedule: mine, replaces: seen, epoch })).rejects.toMatchObject(
+      refused('schedule_changed'),
+    );
+    expect(await stored()).toMatchObject({ input: 'Theirs' });
+    // Whoever has seen it can decide to replace it.
+    await schedules.save({ schedule: mine, replaces: day(27), epoch });
+    expect(await stored()).toMatchObject({ input: 'Mine' });
+
+    await schedules.delete({ id: schedule.id, epoch });
+    await expect(
+      schedules.save({ schedule: mine, replaces: day(28), epoch }),
+    ).rejects.toMatchObject(refused('schedule_changed'));
+    expect((await state()).schedules).toEqual([]);
+    await schedules.save({ schedule: mine, replaces: null, epoch });
+    expect((await state()).schedules).toHaveLength(1);
+  });
+
+  it.each([
+    ['within one tick of the clock', START],
+    ['after the clock was set back', '2026-12-25T12:00:00.000Z'],
+  ])('is another version, also if it was changed %s', async (_, now) => {
+    const { schedules, epoch, schedule, stored, clock } = await setUp();
+    clock.now = now;
+    const seen = [schedule.updatedAt];
+    const theirs = { ...schedule, input: 'Theirs', updatedAt: now };
+    const changes = [
+      () => schedules.save({ schedule: theirs, replaces: schedule.updatedAt, epoch }),
+      () => schedules.setActive({ id: schedule.id, isActive: false, epoch }),
+      () => schedules.save({ schedule: theirs, epoch }),
+    ];
+    for (const change of changes) {
+      await change();
+      const current = await stored();
+      // No version that somebody has seen before can replace this one.
+      for (const old of seen) {
+        await expect(
+          schedules.save({ schedule: { ...schedule, updatedAt: now }, replaces: old, epoch }),
+        ).rejects.toMatchObject(refused('schedule_changed'));
+      }
+      expect(await stored()).toEqual(current);
+      seen.push(String(current?.updatedAt));
+    }
+    expect(seen).toEqual(seen.toSorted());
+    expect(new Set(seen).size).toBe(4);
+    // Whoever has seen the last one still can.
+    await schedules.save({ schedule: theirs, replaces: String(seen.at(-1)), epoch });
+    expect(await stored()).toMatchObject({ input: 'Theirs' });
+  });
+
+  it('keeps every other field when it is switched, and records what was missed', async () => {
+    const { schedules, epoch, schedule, stored, state, clock } = await setUp();
+    await schedules.save({
+      schedule: { ...schedule, input: 'Theirs', time: '07:00', updatedAt: START },
+      epoch,
+    });
+    clock.now = '2026-12-27T00:05:00.000Z';
+    await schedules.setActive({ id: schedule.id, isActive: false, epoch });
+    const off = await stored();
+    expect(off).toEqual({
+      ...schedule,
+      input: 'Theirs',
+      isActive: false,
+      openAfter: clock.now,
+      updatedAt: clock.now,
+    });
+    expect((await state()).occurrences).toMatchObject([{ dueAt: day(27), outcome: 'missed' }]);
+    // The same again changes nothing, whenever it comes.
+    clock.now = '2026-12-28T00:05:00.000Z';
+    await schedules.setActive({ id: schedule.id, isActive: false, epoch });
+    expect(await stored()).toEqual(off);
+  });
+
+  it('opens no old time when it is switched on, also with a clock that was set back', async () => {
+    const { schedules, epoch, schedule, stored, clock } = await setUp();
+    clock.now = '2026-12-28T00:05:00.000Z';
+    await schedules.setActive({ id: schedule.id, isActive: false, epoch });
+    clock.now = START;
+    await schedules.setActive({ id: schedule.id, isActive: true, epoch });
+    expect(await stored()).toMatchObject({ isActive: true, openAfter: '2026-12-28T00:05:00.000Z' });
+  });
+
+  it('does not come back when it is switched', async () => {
+    const { schedules, epoch, schedule, state } = await setUp();
+    await schedules.delete({ id: schedule.id, epoch });
+    for (const isActive of [true, false]) {
+      await expect(schedules.setActive({ id: schedule.id, isActive, epoch })).rejects.toMatchObject(
+        refused('unknown_schedule'),
+      );
+    }
+    expect((await state()).schedules).toEqual([]);
+  });
+
+  it('loses nothing in any order of two tabs', async () => {
+    for (let round = 0; round < 24; round += 1) {
+      const factory = new IDBFactory();
+      const setup = await setUp(createIndexedDbStateStore(factory));
+      const { epoch, schedule, clock, state } = setup;
+      const [first, second] = [1, 2].map(() => open(createIndexedDbStateStore(factory), clock));
+      if (!first || !second) throw new Error('Two tabs');
+      const isDeletion = round % 2 === 0;
+      const wait = async (tab: typeof first, turns: number) => {
+        for (let turn = 0; turn < turns; turn += 1) await tab.client.loadState();
+      };
+      const [switched] = await Promise.allSettled([
+        wait(first, round % 5).then(() =>
+          first.schedules.setActive({ id: schedule.id, isActive: false, epoch }),
+        ),
+        wait(second, round % 3).then(() =>
+          isDeletion
+            ? second.schedules.delete({ id: schedule.id, epoch })
+            : second.schedules.save({
+                schedule: { ...schedule, input: 'Theirs', updatedAt: day(27) },
+                epoch,
+              }),
+        ),
+      ]);
+      const { schedules: left } = await state();
+      if (isDeletion) {
+        expect(left).toEqual([]);
+        if (switched.status === 'rejected') {
+          expect(switched.reason).toMatchObject(refused('unknown_schedule'));
+        }
+      } else expect(left).toMatchObject([{ input: 'Theirs' }]);
+    }
+  });
+});
+
 describe('deciding a planned time', () => {
   it('stores the decision and the run together and closes the time', async () => {
     const { schedules, epoch, workflow, schedule, state, clock } = await setUp();

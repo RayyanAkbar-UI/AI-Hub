@@ -19,6 +19,8 @@ export type ExtraView = 'credits' | 'account';
 const WORKFLOW_PAGES = ['new', 'example', 'edit', 'start', 'run'] as const;
 export type WorkflowPage = 'list' | (typeof WORKFLOW_PAGES)[number];
 
+const SCHEDULE_PAGES = ['new', 'edit', 'due'] as const;
+
 /** Views whose address says nothing more. */
 const PLAIN_VIEWS = ['conversations', 'settings', 'instructions', 'temporary'] as const;
 
@@ -41,13 +43,21 @@ export type Route =
       readonly page: WorkflowPage;
       /** The workflow or its run. Null on the pages that need none. */
       readonly id: Uuid | null;
+    }
+  | {
+      readonly view: 'schedules';
+      readonly page: 'list' | (typeof SCHEDULE_PAGES)[number];
+      /** The schedule, or on the page `new` its workflow if one is chosen already. */
+      readonly id: Uuid | null;
+      /** The planned time on the page `due`, in milliseconds as in the address. */
+      readonly dueAt: number | null;
     };
 
 const HOME: Route = { view: 'chat', conversation: null, project: null };
 
 /** Anything unknown leads to the start, like an unknown path does. */
 export const parseRoute = (hash: string, extraViews: readonly ExtraView[] = []): Route => {
-  const [view, first = '', second = ''] = hash.replace(/^#/, '').split('/');
+  const [view, first = '', second = '', third = ''] = hash.replace(/^#/, '').split('/');
   const plainView = PLAIN_VIEWS.find((known) => known === view);
   if (plainView) return { view: plainView };
   const extraView = extraViews.find((known) => known === view);
@@ -58,12 +68,25 @@ export const parseRoute = (hash: string, extraViews: readonly ExtraView[] = []):
     if (page === 'new' || page === 'example') return { view, page, id: null };
     return page && second ? { view, page, id: second } : { view, page: 'list', id: null };
   }
+  if (view === 'schedules') {
+    const page = SCHEDULE_PAGES.find((known) => known === first);
+    const dueAt = /^\d{1,14}$/.test(third) ? Number(third) : null;
+    if (page === 'new') return { view, page, id: second || null, dueAt: null };
+    if (page === 'edit' && second) return { view, page, id: second, dueAt: null };
+    if (page === 'due' && second && dueAt !== null) return { view, page, id: second, dueAt };
+    return { view, page: 'list', id: null, dueAt: null };
+  }
   const taskView = TASK_VIEWS.find((known) => known === view);
   if (!taskView) return HOME;
   return { view: taskView, conversation: first || null, project: second || null };
 };
 
 export const routeHref = (route: Route): string => {
+  if (route.view === 'schedules') {
+    if (route.page === 'list') return '#schedules';
+    const parts = [route.page, route.id, route.dueAt].filter((part) => part !== null);
+    return `#schedules/${parts.join('/')}`;
+  }
   if ('page' in route) {
     if (route.page === 'list') return '#workflows';
     return `#workflows/${route.page}${route.id === null ? '' : `/${route.id}`}`;
