@@ -14,7 +14,7 @@ const REASONS: Localized<Readonly<Record<Reason | Undone, string>>> = {
     timeout: 'waktu habis',
     page_error: 'halaman tidak dapat dipakai atau sudah berubah',
     denied: 'tidak dilakukan, karena Anda tidak menyetujuinya',
-    skipped: 'tidak dilakukan, karena tugas berakhir sebelumnya',
+    skipped: 'tidak dilakukan, karena rencana berakhir sebelumnya',
   },
   en: {
     address_not_allowed: 'its address may not be opened',
@@ -24,8 +24,14 @@ const REASONS: Localized<Readonly<Record<Reason | Undone, string>>> = {
     timeout: 'out of time',
     page_error: 'the page cannot be used or has changed',
     denied: 'not done, because you did not approve it',
-    skipped: 'not done, because the task ended before it',
+    skipped: 'not done, because the plan ended before it',
   },
+};
+
+/** The answer can be late although the form arrived. Without a yes, nothing was sent. */
+const NO_ANSWER: Localized<string> = {
+  id: 'waktu habis; jika Anda sudah menyetujuinya, formulirnya mungkin tetap terkirim',
+  en: 'out of time; if you had approved it, the form may have been sent all the same',
 };
 
 const LABELS: Localized<{
@@ -77,7 +83,8 @@ const lineOf = (step: BrowserStepResult, index: number, locale: Locale): string 
   const ending = (): string => {
     if (outcome === 'done') return '';
     if (outcome === 'denied' || outcome === 'skipped') return `: ${REASONS[locale][outcome]}`;
-    const why = REASONS[locale][reason ?? 'page_error'];
+    const isLate = step.action.type === 'submit' && reason === 'timeout';
+    const why = isLate ? NO_ANSWER[locale] : REASONS[locale][reason ?? 'page_error'];
     return `: ${outcome === 'blocked' ? texts.blocked(why) : texts.failed(why)}`;
   };
   return `\n${index + 1}. ${nameOf(step, locale)}${ending()}`;

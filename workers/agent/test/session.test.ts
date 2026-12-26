@@ -418,6 +418,15 @@ dua</textarea></label><input name="jauh" value="di luar" style="position:absolut
         '<form method="post"><input type="hidden" name="delete" value="1"><button>Lanjut</button></form>',
       ],
       [
+        'deletes by the value of a hidden field',
+        '<form method="post"><input type="hidden" name="aksi" value="hapus-akun"><button>Lanjut</button></form>',
+      ],
+      ['pays below a small heading', '<h3>Pembayaran</h3><form><button>Lanjut</button></form>'],
+      [
+        'turns the letters of a button around',
+        '<form method="post"><button>&#x202e;suapah&#x202c;</button></form>',
+      ],
+      [
         'asks next to the form',
         '<p>Tulis nomor kartu Anda di bawah.</p><form method="post"><button>Lanjut</button></form>',
       ],
@@ -433,6 +442,54 @@ dua</textarea></label><input name="jauh" value="di luar" style="position:absolut
         (await button.getAttribute('alt')) ??
         (await button.innerText());
       expect(await session.prepareForm(target)).toEqual(blocked('sensitive_action'));
+    });
+
+    it.each([
+      ['a picture', '<button><img alt="Hapus akun"></button>', 'Hapus akun'],
+      [
+        'a drawing',
+        '<button><svg role="img"><title>Hapus akun</title></svg></button>',
+        'Hapus akun',
+      ],
+      [
+        'a part of the button',
+        '<button><span role="img" aria-label="Bayar sekarang">x</span></button>',
+        'Bayar sekarang',
+      ],
+      [
+        'a style',
+        '<style>b::after{content:" lalu bayar"}</style><button><b>Lanjut</b></button>',
+        'Lanjut lalu bayar',
+      ],
+    ])('sends by a button with a forbidden name from %s', async (_name, button, target) => {
+      const { session, submitted } = await visit(`<form method="post">${button}</form>`);
+      expect(await session.prepareForm(target)).toEqual(blocked('sensitive_action'));
+      expect(submitted).toEqual([]);
+    });
+
+    it('asks about a button that shows no name or another one', async () => {
+      for (const button of [
+        '<button><img alt="Daftar"></button>',
+        '<style>i::before{content:"Daftar"}</style><button><i></i></button>',
+        '<button aria-label="Daftar">Kirim</button>',
+        '<input type="image" alt="Daftar">',
+      ]) {
+        const { session } = await visit(`<form method="post">${button}</form>`);
+        expect(await session.prepareForm('Daftar')).toEqual(failed('page_error'));
+      }
+      const { session } = await visit(
+        '<form method="post"><button style="text-transform:uppercase">Daftar</button></form>',
+      );
+      expect(formOf(await session.prepareForm('Daftar')).button).toBe('DAFTAR');
+    });
+
+    it('follows a link with such a name from a picture', async () => {
+      const { session, opened } = await visit(
+        '<a href="/x"><img alt="Hapus akun" width="9" height="9"></a>',
+      );
+      const link = { type: 'follow_link', target: 'Hapus akun' } as const;
+      expect(await session.act(link)).toEqual(blocked('sensitive_action'));
+      expect(opened).toHaveLength(1);
     });
 
     it('writes into such a form either', async () => {

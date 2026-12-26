@@ -139,7 +139,7 @@ export const inspectElement = (element: Element): ElementFacts => {
   return {
     address: location.href,
     title: textOf(find('title')[0]),
-    headings: find('h1, h2, legend').map(textOf),
+    headings: find('h1, h2, h3, h4, h5, h6, legend, [role=heading]').map(textOf),
     pageText: find('body').map(textOf).join('\n'),
     hasPasswordField: find('input').some(
       (input) => (input as HTMLInputElement).type === 'password',
