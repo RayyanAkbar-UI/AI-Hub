@@ -33,7 +33,7 @@ export interface DocumentOptions {
   readonly locale: Locale;
   readonly mode: RunMode;
   readonly signal: AbortSignal;
-  readonly checkRoom: (file?: CreatedFile) => Promise<void>;
+  readonly checkRoom: (...files: readonly CreatedFile[]) => Promise<void>;
   readonly storeFile: (file: CreatedFile) => Promise<Artifact>;
   readonly log?: Log | undefined;
 }

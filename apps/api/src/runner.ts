@@ -32,10 +32,10 @@ import {
   markDispatched,
   pauseRun,
   requestCancel,
-  requireRoomFor,
+  requireRoomForAll,
   selectContext,
   setRunStatus,
-  storeArtifact,
+  storeArtifacts,
   StorageError,
   type ContextPiece,
   type DecidedEvent,
@@ -408,9 +408,12 @@ export const createRunner = (options: RunnerOptions): Runner => {
         error instanceof StorageError && error.refusal === 'store_full' ? 'store_full' : undefined,
       );
 
-    const checkRoom = async (file?: CreatedFile): Promise<void> => {
-      const sized = file && { content: Buffer.from(file.content), preview: file.preview };
-      await requireRoomFor(app, ownerId, sized).catch((error: unknown) => {
+    const checkRoom = async (...files: readonly CreatedFile[]): Promise<void> => {
+      const sized = files.map(({ content, preview }) => ({
+        content: Buffer.from(content),
+        preview,
+      }));
+      await requireRoomForAll(app, ownerId, sized).catch((error: unknown) => {
         throw refuseFor(error);
       });
     };
@@ -435,8 +438,7 @@ export const createRunner = (options: RunnerOptions): Runner => {
       throw refuse('SERVER_FAILED');
     };
 
-    const storeFile = async (file: CreatedFile): Promise<Artifact> => {
-      const content = Buffer.from(file.content);
+    const requireValid = (file: CreatedFile): void => {
       const isValid = (artifact: Artifact): boolean =>
         ArtifactSchema.safeParse(artifact).success &&
         FileNameSchema.safeParse(artifact.displayName).success &&
@@ -444,21 +446,36 @@ export const createRunner = (options: RunnerOptions): Runner => {
         artifact.sizeBytes > 0;
       const { id, displayName, mime, extension } = file;
       const draft = { id, displayName, mime, extension, runId, createdAt: new Date() };
-      const described = { ...draft, sha256: '0'.repeat(64), sizeBytes: content.length };
-      if (signal.aborted) throw refuse('JOB_CANCELLED');
+      const described = { ...draft, sha256: '0'.repeat(64), sizeBytes: file.content.length };
       const isFit =
         isValid(toArtifact(ownerId, described)) &&
         ArtifactPreviewSchema.safeParse(file.preview).success;
       if (!isFit) throw refuse('VALIDATION_FAILED');
-      const stored = await storeArtifact(app, ownerId, runId, { ...file, content }, (artifact) => ({
+    };
+
+    const storeFiles = async (files: readonly CreatedFile[]): Promise<readonly Artifact[]> => {
+      if (signal.aborted) throw refuse('JOB_CANCELLED');
+      for (const file of files) requireValid(file);
+      const contents = files.map((file) => ({ ...file, content: Buffer.from(file.content) }));
+      const stored = await storeArtifacts(app, ownerId, runId, contents, (artifact) => ({
         kind: 'artifact.ready',
         payload: { artifact: toArtifact(ownerId, artifact) },
       })).then(
-        (result) => result && { ...result, artifact: toArtifact(ownerId, result.artifact) },
-        (error: unknown) => {
+        (result) =>
+          result && {
+            seq: result.seq,
+            artifacts: result.artifacts.map((artifact) => toArtifact(ownerId, artifact)),
+          },
+        async (error: unknown) => {
           if (error instanceof StorageError) throw refuseFor(error);
           log('run.file_failed', { runId, ...describeError(error) });
-          return recoverStored(id);
+          // They were stored together, so either all of them are found or none.
+          const found: Awaited<ReturnType<typeof recoverStored>>[] = [];
+          for (const { id } of files) found.push(await recoverStored(id));
+          return {
+            seq: Math.max(...found.map((one) => one.seq)),
+            artifacts: found.map(({ artifact }) => artifact),
+          };
         },
       );
       if (!stored) {
@@ -467,10 +484,17 @@ export const createRunner = (options: RunnerOptions): Runner => {
         throw refuse('JOB_CANCELLED');
       }
       ({ seq } = stored);
-      storedFiles.add(id);
-      results.set(id, { type: 'artifact', artifactId: id });
+      for (const { id } of stored.artifacts) {
+        storedFiles.add(id);
+        results.set(id, { type: 'artifact', artifactId: id });
+      }
       wake(runId);
-      return stored.artifact;
+      return stored.artifacts;
+    };
+    const storeFile = async (file: CreatedFile): Promise<Artifact> => {
+      const [artifact] = await storeFiles([file]);
+      if (!artifact) throw refuse('SERVER_FAILED');
+      return artifact;
     };
 
     /**
@@ -596,6 +620,7 @@ export const createRunner = (options: RunnerOptions): Runner => {
         signal,
         context,
         storeFile,
+        storeFiles,
         checkRoom,
         pausing,
         // Settles only after the decision was stored, so nothing happens without a record of it.

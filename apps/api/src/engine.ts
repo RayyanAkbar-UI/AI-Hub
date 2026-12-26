@@ -3,12 +3,10 @@ import {
   BROWSER_LIMITS,
   type DocumentPlan,
   type ErrorCode,
-  type Locale,
   type SimulatedCredits,
   type TaskRequest,
   type Usage,
 } from '@ai-hub/contracts';
-import { sampleFileFor } from '@ai-hub/fixtures';
 import { resolveResponseLanguage } from '@ai-hub/i18n';
 import {
   createTaskRecord,
@@ -40,6 +38,7 @@ import { createDocumentWork, DocumentError } from './documents.ts';
 import { errorData } from './errors.ts';
 import type { ExecutionUsage, FailureReason, RunExecutor } from './executor.ts';
 import type { Log } from './log.ts';
+import { createMediaWork } from './media.ts';
 
 export interface EngineOptions {
   /** Another simulated provider, for tests. */
@@ -92,10 +91,6 @@ const documentFormatOf = ({
   outputFormat !== 'audio'
     ? outputFormat
     : undefined;
-
-/** Media is not created yet, so these tasks deliver a prepared sample. */
-const sampleOf = ({ taskType, outputFormat = 'image' }: TaskRequest, locale: Locale) =>
-  taskType === 'studio' ? sampleFileFor(outputFormat, locale) : null;
 
 /** Without the IDs, which a model does not need. */
 const toGivenTexts = (context: readonly ContextPiece[]): GivenText[] =>
@@ -212,13 +207,15 @@ export const createEngine = (options: EngineOptions = {}): RunExecutor => {
       const locale = resolveResponseLanguage(request.prompt, request.language);
       const format = documentFormatOf(request);
       let isUnknown = false;
+      const makesFile = format !== undefined || request.taskType === 'studio';
       const file = { isStored: false };
       /** The answers that were delivered. Each one has its agreed price. */
       const usage = (): ExecutionUsage => {
         if (isUnknown) return { kind: 'unknown' };
-        // A task that creates a file costs nothing without it (ADR-018). That is only certain for
+        // A task that creates files costs nothing without them (ADR-018, ADR-025). That is only certain for
         // a simulated call. A real provider wants its money for the answer all the same.
-        if (format && !file.isStored) return { kind: request.mode === 'mock' ? 'none' : 'unknown' };
+        if (makesFile && !file.isStored)
+          return { kind: request.mode === 'mock' ? 'none' : 'unknown' };
         return usageOf(plan, record.credits());
       };
       const document =
@@ -237,6 +234,22 @@ export const createEngine = (options: EngineOptions = {}): RunExecutor => {
           },
           log: options.log,
         });
+      const media =
+        request.taskType === 'studio'
+          ? createMediaWork({
+              runId,
+              request,
+              locale,
+              signal,
+              checkRoom: input.checkRoom,
+              storeFiles: async (created) => {
+                const artifacts = await input.storeFiles(created);
+                file.isStored = true;
+                return artifacts;
+              },
+              log: options.log,
+            })
+          : undefined;
 
       const browser =
         request.taskType === 'agent' && options.browser
@@ -245,17 +258,18 @@ export const createEngine = (options: EngineOptions = {}): RunExecutor => {
 
       try {
         // Before the model is called, which would be in vain.
-        if (document) await input.checkRoom();
+        if (makesFile) await input.checkRoom();
         const events = runTask({
           ...selection,
           request,
           runId,
           answerIds,
           locale,
-          file: sampleOf(request, locale),
+          file: null,
           document,
           browser,
           pausing: input.pausing,
+          media,
           given: contextNeedOf(request)?.project && toGivenTexts(input.context),
           instruction: input.context.find(({ role }) => role === 'instruction')?.text,
           signal,

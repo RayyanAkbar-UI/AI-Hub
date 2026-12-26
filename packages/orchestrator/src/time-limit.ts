@@ -4,7 +4,7 @@ import { APPROVAL_LIMIT_MS, CLEANUP_LIMIT_MS, PAUSES_PER_STAGE } from './run-tas
 
 /** An answer that is never silent for too long may still take this many silences in total. */
 const SILENCES_PER_ANSWER = 4;
-/** For making a file. ADR-016 allows 20 seconds for the largest one. */
+/** For making the files of a task. ADR-016 allows 20 seconds for the largest document. */
 const FILE_LIMIT_MS = 30_000;
 
 /**
@@ -23,7 +23,12 @@ export const totalSeconds = (
   const pausesMs = (flow?.stages.length ?? 0) * PAUSES_PER_STAGE * pauseMs;
   const approvalMs = flow?.approval ? APPROVAL_LIMIT_MS : 0;
   const makesFile = flow?.stages.includes('building_file') ?? false;
-  const fileMs = makesFile ? SILENCE_LIMIT_SECONDS[mode] * 1_000 + FILE_LIMIT_MS : 0;
+  const makesMedia = flow?.stages.includes('rendering') ?? false;
+  const fileMs = makesFile
+    ? SILENCE_LIMIT_SECONDS[mode] * 1_000 + FILE_LIMIT_MS
+    : makesMedia
+      ? FILE_LIMIT_MS
+      : 0;
   const reads = flow?.stages.includes('reading_sources') ?? false;
   const researchMs = reads ? (SILENCE_LIMIT_SECONDS[mode] + RESEARCH_LIMITS.seconds) * 1_000 : 0;
   const browses = flow?.stages.includes('opening_page') ?? false;

@@ -17,6 +17,7 @@
     "@ai-hub/fixtures": "workspace:*",
     "@ai-hub/i18n": "workspace:*",
     "@ai-hub/ledger": "workspace:*",
+    "@ai-hub/media": "workspace:*",
     "@ai-hub/orchestrator": "workspace:*",
     "@ai-hub/providers": "workspace:*",
     "@ai-hub/storage": "workspace:*",

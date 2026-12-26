@@ -120,10 +120,12 @@ export interface RunExecutor {
      * there is no file. After UNKNOWN_USAGE, nobody knows. One call after the other.
      */
     readonly storeFile: (file: CreatedFile) => Promise<Artifact>;
+    /** The same for files that belong together: it stores all of them or none. */
+    readonly storeFiles: (files: readonly CreatedFile[]) => Promise<readonly Artifact[]>;
     /**
-     * Throws AiHubError if there is no room for this file, or for any file at all without one.
+     * Throws AiHubError if there is no room for these files, or for any file at all without one.
      * `storeFile` checks it again, because another run can take the room in between.
      */
-    readonly checkRoom: (file?: CreatedFile) => Promise<void>;
+    readonly checkRoom: (...files: readonly CreatedFile[]) => Promise<void>;
   }) => AsyncGenerator<EventBody, ExecutionResult>;
 }

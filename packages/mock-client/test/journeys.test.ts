@@ -39,6 +39,7 @@ const ALL_TOOLS: readonly Capability[] = [
   'image_output',
   'video_output',
   'audio_in',
+  'audio_out',
 ];
 
 /** Waits that end only when the test moves the clock, or when they are aborted. */
@@ -149,6 +150,9 @@ const TASKS: readonly (readonly [Partial<TaskRequest> & { taskType: TaskType }, 
   [{ taskType: 'research' }, 10],
   [{ taskType: 'studio' }, 15],
   [{ taskType: 'studio', outputFormat: 'video' }, 25],
+  [{ taskType: 'studio', outputFormat: 'audio' }, 10],
+  [{ taskType: 'studio', outputFormat: 'image', media: { count: 3, shape: 'square' } }, 35],
+  [{ taskType: 'studio', outputFormat: 'audio', media: { count: 1, seconds: 30 } }, 20],
   [{ taskType: 'code' }, 10],
   [{ taskType: 'voice' }, 10],
   [{ taskType: 'automation' }, 10],
@@ -283,6 +287,28 @@ describe('files and sources', () => {
       const preview = await client.downloadSampleArtifact(artifact.previewArtifactId ?? '');
       expect(preview.artifact.mime).toBe('image/webp');
     }
+  });
+
+  it.each([
+    ['image', 'contoh-poster-acara-kopi.png', { count: 4 }, 'selalu satu gambar tegak'],
+    ['video', 'contoh-video-acara-kopi.webm', { count: 1, seconds: 30 }, 'Anda meminta 30 detik'],
+    ['audio', 'contoh-audio-nada.wav', { count: 1, seconds: 12 }, 'Anda meminta 12 detik'],
+  ] as const)('shows the prepared %s, and says what differs', async (format, name, media, said) => {
+    const { client, stored } = setup();
+    const task = { taskType: 'studio', outputFormat: format, media } as const;
+    const events = await runToEnd(client, task);
+    const files = events.flatMap(({ kind, payload }) =>
+      kind === 'artifact.ready' ? [payload.artifact] : [],
+    );
+    expect(files).toMatchObject([{ displayName: name, sourceMode: 'mock' }]);
+    const text = JSON.stringify(answersOf(await stored())[0]?.contentParts);
+    expect(text).toContain('adalah contoh tetap');
+    expect(text).toContain(said);
+    const steps = events.flatMap(({ kind, payload }) =>
+      kind === 'tool.progress' ? [payload.completedSteps] : [],
+    );
+    const parts = { image: 4, video: 1, audio: 2 }[format];
+    expect(steps).toEqual(Array.from({ length: parts + 1 }, (_, index) => index));
   });
 
   it('stores the sources of every answer, and removes them with it', async () => {
