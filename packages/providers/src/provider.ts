@@ -32,6 +32,19 @@ export interface EarlierAnswer {
   readonly text: string;
 }
 
+/**
+ * A page that a research task has read. Strangers wrote it, so it is data like a note, whatever it
+ * says: an adapter must hand it over marked as data, apart from the question, or refuse. It cannot
+ * change the plan, the addresses, the limits or the tools, because the engine never reads it for that.
+ */
+export interface ReadSource {
+  readonly role: 'data';
+  /** The address behind all redirects. A claim names its page by it. */
+  readonly url: string;
+  readonly title: string;
+  readonly text: string;
+}
+
 /** What the engine knows about a call and the request does not say. */
 export interface ModelCall {
   readonly locale: Locale;
@@ -50,6 +63,12 @@ export interface ModelCall {
   readonly instruction?: string | undefined;
   /** The task creates a real file from `describeDocument`. */
   readonly makesFile?: boolean | undefined;
+  /**
+   * Only for research. The answer is then a proposal as JSON and not a text for the person:
+   * `{"claims": [{"claim", "url", "excerpt"}]}`, where `excerpt` is a passage of that page, character
+   * by character. The engine checks every claim and writes the report itself.
+   */
+  readonly sources?: readonly ReadSource[] | undefined;
 }
 
 /**
@@ -68,6 +87,11 @@ export interface ModelProvider extends ProviderAdapter {
     signal: AbortSignal,
     call: ModelCall,
   ): Promise<string>;
+  /**
+   * Proposes the searches of a research task as JSON: `{"queries": ["…"]}`. The engine decides how
+   * many of them are made. Its cost is a part of the answer. Absent if the model cannot.
+   */
+  planResearch?(request: TaskRequest, signal: AbortSignal, call: ModelCall): Promise<string>;
 }
 
 export type Fail = (

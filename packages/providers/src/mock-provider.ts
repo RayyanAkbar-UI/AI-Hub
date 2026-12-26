@@ -11,8 +11,9 @@ import {
   instructionSummary,
   findScript,
   mockModels,
+  sampleClaimsOf,
+  sampleQueriesFor,
   samplePlanFor,
-  type Script,
 } from '@ai-hub/fixtures';
 import { chunkText, DEFAULT_SEED } from './chunks.ts';
 import { mockPriceOf } from './prices.ts';
@@ -54,8 +55,15 @@ const REFUSALS: Partial<Record<MockScenario, readonly [ErrorCode, string, retrya
 };
 const SLOW_PAUSES = 8;
 
-/** The simulated model only counts what it was given. Nothing in it can change what it does. */
-const aboutGiven = ({ given, instruction, locale }: ModelCall): Script => {
+/**
+ * The simulated model only counts what it was given. Nothing in it can change what it does. In a
+ * research task, the engine says this, because the model writes no text for the person.
+ */
+export const aboutGiven = ({
+  given,
+  instruction,
+  locale,
+}: Pick<ModelCall, 'given' | 'instruction' | 'locale'>): readonly string[] => {
   const count = (kind: 'note' | 'file') => given?.filter(({ source }) => source === kind).length;
   return [
     ...(instruction === undefined ? [] : [`\n\n${instructionSummary(locale)}`]),
@@ -64,6 +72,12 @@ const aboutGiven = ({ given, instruction, locale }: ModelCall): Script => {
       : []),
   ];
 };
+
+/** Prepared claims for the pages it knows. It does not read the text of any page. */
+const proposalOf = ({ sources = [] }: ModelCall): string =>
+  JSON.stringify({
+    claims: sources.flatMap(({ url }) => sampleClaimsOf(url).map((claim) => ({ ...claim, url }))),
+  });
 
 /**
  * Returns prepared text for one model call. It opens no connection, and nothing in this
@@ -107,19 +121,23 @@ export const createMockProvider = (options: MockProviderOptions): MockProvider =
       return;
     }
 
-    const script = findScript({
-      ...call,
-      taskType: request.taskType,
-      sample: request.demoSample,
-      outputFormat: request.outputFormat,
-      modelId: request.modelId,
-    });
-    for (const part of [...script, ...aboutGiven(call)]) {
-      if (typeof part !== 'string') {
-        yield event('citation.added', part);
-        continue;
-      }
-      for (const text of chunkText(part, seed)) {
+    const { taskType } = request;
+    const script =
+      taskType === 'research'
+        ? [proposalOf(call)]
+        : [
+            findScript({
+              ...call,
+              taskType,
+              sample: request.demoSample,
+              outputFormat: request.outputFormat,
+              modelId: request.modelId,
+            }),
+            ...aboutGiven(call),
+          ];
+    for (const part of script) {
+      // Nobody watches a proposal being written, so it comes in one piece.
+      for (const text of taskType === 'research' ? [part] : chunkText(part, seed)) {
         for (let count = scenario === 'slow' ? SLOW_PAUSES : 1; count > 0; count -= 1) {
           await pause(signal);
           if (signal.aborted) return;
@@ -172,6 +190,14 @@ export const createMockProvider = (options: MockProviderOptions): MockProvider =
       if (refusal) throw fail(...refusal);
       await pause(signal);
       return JSON.stringify(samplePlanFor(format, locale));
+    },
+    // It searches for the words of the person, as they are, or for the prepared ones of a sample.
+    planResearch: async (request, signal, { stage, locale }) => {
+      const refusal = REFUSALS[options.scenario?.(request, stage) ?? 'normal'];
+      if (refusal) throw fail(...refusal);
+      await pause(signal);
+      const prepared = sampleQueriesFor(request.demoSample, locale);
+      return JSON.stringify({ queries: prepared ?? [request.prompt] });
     },
     // An estimate covers all answers of a task and belongs to an epoch. See the orchestrator.
     estimate: unsupported,

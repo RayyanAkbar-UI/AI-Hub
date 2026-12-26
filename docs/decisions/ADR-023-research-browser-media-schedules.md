@@ -1,7 +1,7 @@
 # ADR-023 — Research, a controlled browser, media, voice and schedules
 
 Date: 2026-12-26
-Status: proposed. Accepted only if Rayyan says so, with the merge of P5-00
+Status: accepted by Rayyan on 2026-12-26, with the merge of P5-00 (PR 52). The part "How research is built" is proposed with P5-01, step A
 Owner: Coordinator (P5-00), reviewed by QA
 
 ## Problem
@@ -27,6 +27,17 @@ This record fixes the shared contract 2.9.0 and the rules. Several threads build
 - **A claim must quote a passage that was really read, character by character.** Otherwise it is dropped, and the report says how many were dropped. A citation keeps the passage and its hash.
 - Every source that was looked at is listed with its outcome: used, not used, blocked or failed, with the reason. If nothing fits, the report says so and claims nothing.
 - The checks prove that a passage was in the source. They do not prove that the source is right.
+
+### How research is built (P5-01, step A)
+
+- Research is a module of `packages/orchestrator` and not `workers/agent`: the demo runs it inside the browser, where there is no worker, and it only reads pages from memory. `workers/agent` is for the browser of step B.
+- **The model proposes twice, both times as JSON:** first searches, then claims with an address and a passage. It gets the pages as `sources` with the role `data`, apart from the question. The engine never reads a page for anything but its text, title, type and redirect.
+- **The report is written by fixed code.** It holds fixed sentences and the claims that were checked, and no free text of the model. So nothing without a source can get in between. A prepared conclusion, which the demo showed before, is gone for that reason.
+- Only a plain address passes: `http` or `https`, then exactly a host of the library in ASCII letters, then the path. The rule does not list what is forbidden, so a new notation for a private address is not a gap. An address with a port, even the usual one, is refused.
+- A passage has at least 20 and at most 1,000 characters. Shorter ones are in almost every text. The address, the title and the hash of a citation come from what was read. Its address is the one behind all redirects, while `source.checked` names the address that the search gave.
+- Sources above the limit, and those that were not opened when the 60 seconds were over, are `blocked` as `limit_reached`. The page that was open at that moment is `failed` as `timeout`. The 60 seconds are for reading all sources. For the two calls of the model, its own limit of silence counts.
+- **Searches and claims above their limits have no address**, so they cannot be a `source.checked`. The report says how many there were. A search can name at most 10 addresses. Further ones are not looked at and not listed.
+- If nobody can read a proposal, the task fails as `PROVIDER_FAILED` and costs nothing. If the model fails after reading, the sources are still listed, as not used. After a stop, only what was told before it is stored.
 
 ### Controlled browser
 

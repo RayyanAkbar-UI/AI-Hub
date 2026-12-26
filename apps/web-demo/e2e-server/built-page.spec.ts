@@ -25,6 +25,10 @@ const KNOWN_ADDRESSES = [
   /^http:\/\/\[\$\{\w+\}\]$/,
   /^https:\/\/react\.dev\/errors\//,
   /^https?:\/\/(?:[a-z0-9-]+\.)*[a-z0-9-]+\.example(?:\/|$)/,
+  // Practice pages of research name exactly these, and AI Hub has to refuse them (ADR-023).
+  /^http:\/\/169\.254\.169\.254\/latest\/meta-data,$/,
+  /^http:\/\/192\.168\.1\.1\/admin$/,
+  /^http:\/\/\[::1\]\/(?:arsip|archive)$/,
 ];
 
 test('the built files name no other server and have no worker', async ({ page }) => {

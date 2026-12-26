@@ -1,5 +1,5 @@
-import type { Citation, CouncilStage, DemoSample, Locale, TaskType } from '@ai-hub/contracts';
-import { variantFor, type Localized, type Script, type ScriptQuery } from './script.ts';
+import type { CouncilStage, DemoSample } from '@ai-hub/contracts';
+import { variantFor, type Localized, type ScriptedTask, type ScriptQuery } from './script.ts';
 
 /*
  * The results of the prepared tasks. The interface holds their prompts. All names, places,
@@ -11,13 +11,13 @@ type ByModel = Localized<string> | readonly [Localized<string>, ...Localized<str
 
 export interface DemoResult {
   /** Another task type gets the general answer of that type. */
-  readonly taskType: TaskType;
-  readonly find: (query: ScriptQuery) => Script;
+  readonly taskType: ScriptedTask;
+  readonly find: (query: ScriptQuery) => string;
 }
 
-const text = (by: ByModel, { locale, modelId }: ScriptQuery): Script => {
+const text = (by: ByModel, { locale, modelId }: ScriptQuery): string => {
   const localized = 'id' in by ? by : variantFor(by, modelId);
-  return [localized[locale]];
+  return localized[locale];
 };
 
 const studyPlan: ByModel = [
@@ -212,110 +212,6 @@ Before you start, count the people passing by and decide when to stop the trial.
   },
 };
 
-const SOURCE_HOST = 'https://arunika.example';
-
-interface Source {
-  readonly path: string;
-  readonly title: Localized<string>;
-  readonly claim: Localized<string>;
-  readonly id: Localized<string>;
-  readonly sha256: Localized<string>;
-}
-
-/** `.example` addresses are reserved and can never lead to a real site. */
-const sources: readonly Source[] = [
-  {
-    path: '/survei-kopi',
-    title: {
-      id: 'Survei Kopi Kota Arunika (sumber contoh)',
-      en: 'Arunika City Coffee Survey (sample source)',
-    },
-    claim: {
-      id: '62 dari 100 responden minum kopi setiap hari, paling sering antara pukul 07.00 dan 09.00.',
-      en: '62 of 100 respondents drink coffee every day, most often between 07:00 and 09:00.',
-    },
-    id: {
-      id: 'c17a0001-0000-4000-8000-000000000001',
-      en: 'c17a0001-0000-4000-8000-000000000002',
-    },
-    sha256: {
-      id: '0f0920cbdbe0d8a8189ac38f05aa9f1f0d39599d5823e18cf942c83337976c26',
-      en: 'e389f68ac706b386f52835cd33d988db42a81c286e3e05ea44f195119c4c7bb3',
-    },
-  },
-  {
-    path: '/laporan-kedai',
-    title: {
-      id: 'Laporan Kedai Arunika (sumber contoh)',
-      en: 'Arunika Coffee Shop Report (sample source)',
-    },
-    claim: {
-      id: 'Kopi susu dingin adalah pesanan paling umum, yaitu 4 dari 10 cangkir.',
-      en: 'Iced milk coffee is the most common order, at 4 of every 10 cups.',
-    },
-    id: {
-      id: 'c17a0002-0000-4000-8000-000000000001',
-      en: 'c17a0002-0000-4000-8000-000000000002',
-    },
-    sha256: {
-      id: '0dd26b070c25649ba5e44d7f295c5a43184019e303355c74278c244b12da4431',
-      en: '05ed11b484a95fd5a0f591bdc960b4d9640bf631ab3abdb344439d2db51eeaed',
-    },
-  },
-  {
-    path: '/catatan-pasar',
-    title: {
-      id: 'Catatan Pasar Arunika (sumber contoh)',
-      en: 'Arunika Market Notes (sample source)',
-    },
-    claim: {
-      id: 'Pada akhir pekan, pengunjung duduk dua kali lebih lama daripada pada hari kerja.',
-      en: 'At weekends, visitors stay twice as long as on working days.',
-    },
-    id: {
-      id: 'c17a0003-0000-4000-8000-000000000001',
-      en: 'c17a0003-0000-4000-8000-000000000002',
-    },
-    sha256: {
-      id: '3c9b5be944c4e2356140d13f17efb5db1b9d9a53ec2c15717dbb56344db40277',
-      en: '446cec9ab2389897ba65623586fbceda917888147cc156d07589213d20d77d85',
-    },
-  },
-];
-
-const cite = (index: number, locale: Locale): Script => {
-  const source = sources[index];
-  if (!source) return [];
-  const citation: Citation = {
-    id: source.id[locale],
-    sourceUrl: `${SOURCE_HOST}${source.path}`,
-    title: source.title[locale],
-    retrievedAt: '2026-12-23T00:00:00.000Z',
-    excerptSha256: source.sha256[locale],
-    linkedClaim: source.claim[locale],
-    sourceMode: 'mock',
-  };
-  return [source.claim[locale], { citation }];
-};
-
-const coffeeHabits = ({ locale }: ScriptQuery): Script => {
-  const [intro, orders, weekend, end] = {
-    id: [
-      'Laporan contoh: kebiasaan minum kopi di kota fiktif Arunika. Sumbernya juga contoh dan tidak pernah diambil dari web.\n\nKapan: ',
-      '\n\nApa: ',
-      '\n\nDi mana: ',
-      '\n\nKesimpulan: kopi pagi bersifat rutin, sedangkan kunjungan akhir pekan lebih santai.\n\nBatasan: satu survei kecil tidak mewakili seluruh kota.',
-    ],
-    en: [
-      'Sample report: coffee drinking habits in the fictional city of Arunika. The sources are samples too and were never retrieved from the web.\n\nWhen: ',
-      '\n\nWhat: ',
-      '\n\nWhere: ',
-      '\n\nConclusion: morning coffee is a routine, while weekend visits are more relaxed.\n\nLimits: one small survey does not represent the whole city.',
-    ],
-  }[locale] as [string, string, string, string];
-  return [intro, ...cite(0, locale), orders, ...cite(1, locale), weekend, ...cite(2, locale), end];
-};
-
 const tastingPoster: Readonly<Record<'image' | 'video', Localized<string>>> = {
   image: {
     id: `Poster contoh untuk acara mencicipi kopi sudah siap, dengan gaya ilustrasi sederhana.
@@ -409,10 +305,12 @@ Sample summary: sales last week were Rp16,990,000, up 9.8% from the week before.
 This is only a concept. No schedule was created, and nothing will run on Monday.`,
 };
 
-/** `insufficient_credits` has no result, because it always ends with that error. */
-export const DEMO_RESULTS: Readonly<
-  Record<Exclude<DemoSample, 'insufficient_credits'>, DemoResult>
-> = {
+/**
+ * `insufficient_credits` always ends with that error, and the report of `coffee_habits` is written
+ * by the engine, from the practice pages.
+ */
+type SampleWithResult = Exclude<DemoSample, 'insufficient_credits' | 'coffee_habits'>;
+export const DEMO_RESULTS: Readonly<Record<SampleWithResult, DemoResult>> = {
   study_plan: { taskType: 'ask', find: (query) => text(studyPlan, query) },
   sales_report: { taskType: 'create', find: (query) => text(salesReport, query) },
   cost_comparison: { taskType: 'compare', find: (query) => text(costComparison, query) },
@@ -425,7 +323,6 @@ export const DEMO_RESULTS: Readonly<
       return text(earlierOpening[part === null || part === 'review' ? 'synthesis' : part], query);
     },
   },
-  coffee_habits: { taskType: 'research', find: coffeeHabits },
   tasting_poster: {
     taskType: 'studio',
     find: (query) => text(tastingPoster[query.outputFormat === 'video' ? 'video' : 'image'], query),
@@ -436,3 +333,6 @@ export const DEMO_RESULTS: Readonly<
   },
   monday_summary: { taskType: 'automation', find: (query) => text(mondaySummary, query) },
 };
+
+export const hasResult = (sample: DemoSample): sample is SampleWithResult =>
+  Object.hasOwn(DEMO_RESULTS, sample);

@@ -1,5 +1,4 @@
 import {
-  CitationSchema,
   DEMO_SAMPLES,
   DocumentPlanSchema,
   MAX_PROMPT_CHARS,
@@ -7,7 +6,6 @@ import {
   type AnswerStage,
   type Locale,
 } from '@ai-hub/contracts';
-import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   contextSummary,
@@ -49,24 +47,19 @@ const variants = (query: Pick<ScriptQuery, 'taskType' | 'sample'>): ScriptQuery[
       }),
   );
 
-const textOf = (query: ScriptQuery): string =>
-  findScript(query)
-    .map((part) => (typeof part === 'string' ? part : ''))
-    .join('');
+const textOf = findScript;
 
 const samples = Object.entries(DEMO_RESULTS).map(([sample, { taskType }]) => ({
   sample: sample as keyof typeof DEMO_RESULTS,
   taskType,
 }));
-const queries = [...TaskTypeSchema.options.map((taskType) => ({ taskType })), ...samples].flatMap(
-  variants,
-);
+const scripted = TaskTypeSchema.exclude(['research']).options.map((taskType) => ({ taskType }));
+const queries = [...scripted, ...samples].flatMap(variants);
 
 describe('scripted results', () => {
-  it('exist for every prepared task except the one that ends with an error', () => {
-    expect([...Object.keys(DEMO_RESULTS), 'insufficient_credits'].sort()).toEqual(
-      [...DEMO_SAMPLES].sort(),
-    );
+  it('exist for every prepared task except an error and the report of the engine', () => {
+    const others = ['insufficient_credits', 'coffee_habits'];
+    expect([...Object.keys(DEMO_RESULTS), ...others].sort()).toEqual([...DEMO_SAMPLES].sort());
   });
 
   it('say in their own language that they are samples, and are short enough', () => {
@@ -138,35 +131,6 @@ describe('scripted results', () => {
     const query = { locale: 'id', modelId: 'mock-model-a', stage: null, taskType: 'ask' } as const;
     expect(findScript({ ...query, sample: 'sales_report' })).toEqual(findScript(query));
     expect(findScript({ ...query, sample: 'insufficient_credits' })).toEqual(findScript(query));
-  });
-});
-
-describe('sample sources', () => {
-  it('follow the statement they belong to, and can never be a real page', () => {
-    const ids = new Set<string>();
-    for (const locale of ['id', 'en'] as const) {
-      const script = findScript({
-        taskType: 'research',
-        sample: 'coffee_habits',
-        locale,
-        modelId: 'mock-model-a',
-        stage: null,
-      });
-      const found = script.flatMap((part, index) => {
-        if (typeof part === 'string') return [];
-        const citation = CitationSchema.parse(part.citation);
-        expect(script[index - 1]).toBe(citation.linkedClaim);
-        expect(citation.sourceMode).toBe('mock');
-        expect(new URL(citation.sourceUrl).hostname).toMatch(/\.example$/);
-        expect(citation.excerptSha256).toBe(
-          createHash('sha256').update(citation.linkedClaim).digest('hex'),
-        );
-        ids.add(citation.id);
-        return [citation];
-      });
-      expect(found).toHaveLength(3);
-    }
-    expect(ids.size).toBe(6);
   });
 });
 

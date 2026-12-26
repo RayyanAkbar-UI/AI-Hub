@@ -1,11 +1,11 @@
-import type { AnswerStage, Locale, TaskType } from '@ai-hub/contracts';
-import { DEMO_RESULTS } from './results.ts';
+import type { AnswerStage, Locale } from '@ai-hub/contracts';
+import { DEMO_RESULTS, hasResult } from './results.ts';
 import {
   SCRIPT_LABEL,
   variantFor,
   type ApprovalOutcome,
   type Localized,
-  type Script,
+  type ScriptedTask,
   type ScriptQuery,
 } from './script.ts';
 
@@ -23,16 +23,12 @@ const NOT_READ: Localized<string> = {
   en: 'This demo does not read your instructions, so the content does not follow your request. ',
 };
 
-type GeneralTask = Exclude<TaskType, 'ask' | 'compare' | 'council'>;
+type GeneralTask = Exclude<ScriptedTask, 'ask' | 'compare' | 'council'>;
 
 const general: Readonly<Record<GeneralTask, Localized<string>>> = {
   create: {
     id: 'Berkas yang dilampirkan adalah contoh tetap dengan data fiktif. Unduh berkas itu untuk melihat bentuk hasilnya.',
     en: 'The attached file is a fixed sample with invented data. Download it to see what a result looks like.',
-  },
-  research: {
-    id: 'Laporan riset akan menampilkan sumber di samping setiap pernyataan. Tidak ada pencarian web yang dilakukan. Jalankan tugas contoh riset untuk melihat laporan dengan sumber contoh.',
-    en: 'A research report shows its sources next to each statement. No web search was made. Run the prepared research task to see a report with sample sources.',
   },
   studio: {
     id: 'Media yang dilampirkan adalah contoh tetap. Media itu dibuat dengan kode untuk proyek AI Hub, bukan oleh model AI.',
@@ -121,17 +117,16 @@ const generalText = (query: ScriptQuery): string => {
   return prefix + general[taskType as GeneralTask][locale];
 };
 
-export const findScript = (query: ScriptQuery): Script => {
+export const findScript = (query: ScriptQuery): string => {
   const { locale, taskType, sample } = query;
   const label = SCRIPT_LABEL[locale];
   // Prepared tasks have no review of their own, and this text is true for every answer.
-  if (query.stage === 'review') return [label + stages.review[locale]];
-  if (sample && sample !== 'insufficient_credits' && DEMO_RESULTS[sample].taskType === taskType) {
-    const [first, ...rest] = DEMO_RESULTS[sample].find(query);
-    return [label + (typeof first === 'string' ? first : ''), ...rest];
+  if (query.stage === 'review') return label + stages.review[locale];
+  if (sample && hasResult(sample) && DEMO_RESULTS[sample].taskType === taskType) {
+    return label + DEMO_RESULTS[sample].find(query);
   }
-  if (taskType === 'ask') return [askAnswer[locale]];
-  return [label + NOT_READ[locale] + generalText(query)];
+  if (taskType === 'ask') return askAnswer[locale];
+  return label + NOT_READ[locale] + generalText(query);
 };
 
 const summaries: Readonly<Record<ApprovalOutcome, Localized<string>>> = {
