@@ -12,7 +12,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { usePreferences } from './preferences.tsx';
 import { navigate, routeHref } from './route.ts';
 import { simulatedAmount } from './task-request.ts';
-import type { Workflows } from './use-workflows.ts';
+import { highestStepCost, type Workflows } from './use-workflows.ts';
 import { kindOf, kindText, modelNames, stepName } from './workflow-text.ts';
 
 /** The answer to one question about one workflow with one input. */
@@ -141,14 +141,17 @@ export const WorkflowStart = ({
   const cost = plan ? simulatedAmount(plan.knownCharge) : 0;
   const balance = state.simulatedCreditBalance;
   const isComplete = plan !== null && plan.unknownSteps.length === 0;
+  // The balance may have changed since the check, here or in another tab.
+  const highest = plan ? highestStepCost(plan) : 0;
+  const isBlocked = highest > balance;
   const start = (): void => {
-    if (!plan || !isComplete || isStarting) return;
+    if (!plan || !isComplete || isBlocked || isStarting) return;
     setIsStarting(true);
     void workflows
       .start({
         workflow,
         input: needsInput ? input : '',
-        maxCharge: plan.knownCharge,
+        plan,
         balance,
       })
       .then((run) => {
@@ -241,16 +244,29 @@ export const WorkflowStart = ({
               <p>
                 <strong>{t('workflow.total', { credits: cost })}</strong>
               </p>
-              {balance < cost && (
-                <p className="warning">
+              {isBlocked ? (
+                <p id={`${id}-blocked`} role="alert" className="warning">
                   <CircleAlert size={20} aria-hidden="true" />
-                  {t('workflow.aboveBalance', { credits: balance })}
+                  {t('workflow.stepAboveBalance', { needed: highest, credits: balance })}
                 </p>
+              ) : (
+                balance < cost && (
+                  <p className="warning">
+                    <CircleAlert size={20} aria-hidden="true" />
+                    {t('workflow.aboveBalance', { credits: balance })}
+                  </p>
+                )
               )}
               <p className="helper">{t('workflow.acceptNote')}</p>
               <p className="helper">{t('workflow.whileOpen')}</p>
               <div className="button-row">
-                <button type="button" className="button" aria-disabled={isStarting} onClick={start}>
+                <button
+                  type="button"
+                  className="button"
+                  aria-disabled={isStarting || isBlocked}
+                  aria-describedby={isBlocked ? `${id}-blocked` : undefined}
+                  onClick={start}
+                >
                   <Play size={16} aria-hidden="true" />
                   {t('workflow.accept', { credits: cost })}
                 </button>

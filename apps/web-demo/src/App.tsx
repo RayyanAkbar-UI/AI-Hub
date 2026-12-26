@@ -35,7 +35,13 @@ export const App = ({
 }) => {
   const { t, intro, adoptEpoch } = usePreferences();
   const workspace = useWorkspace(client, adoptEpoch, extension?.service);
-  const workflows = useWorkflows(client, workspace.state, costOf, workspace.change);
+  const workflows = useWorkflows(
+    client,
+    workspace.state,
+    costOf,
+    workspace.change,
+    extension?.service.refreshCredits,
+  );
   const extraPages = extension?.pages ?? NO_PAGES;
   const { state, draft, samples, run, notice, clearNotice, download, reset } = workspace;
   const [railOpen, setRailOpen] = useState(false);

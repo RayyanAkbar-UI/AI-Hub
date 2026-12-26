@@ -478,6 +478,8 @@ export const id = {
     'Biaya sebagian langkah tidak diketahui, jadi alur kerja ini belum dapat dijalankan. Perbaiki langkah itu atau periksa lagi nanti.',
   'workflow.aboveBalance':
     'Saldo Anda {credits, plural, other {{credits, number} kredit demo}}, lebih kecil dari biaya tertinggi alur kerja ini. Alur kerja mungkin berhenti di tengah jalan.',
+  'workflow.stepAboveBalance':
+    'Satu langkah memerlukan paling banyak {needed, plural, other {{needed, number} kredit demo}}, tetapi saldo Anda {credits, plural, other {{credits, number} kredit demo}}. Alur kerja ini belum dapat dijalankan. Pilih model yang lebih murah untuk langkah itu, atau periksa lagi setelah saldo Anda bertambah.',
   'workflow.balanceChanged':
     'Saldo Anda baru saja berubah, jadi alur kerja belum dijalankan. Periksa biayanya, lalu setujui lagi.',
   'workflow.accept':

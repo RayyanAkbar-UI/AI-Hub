@@ -1,6 +1,16 @@
 import { createTranslator } from '@ai-hub/i18n';
-import type { Page } from '@playwright/test';
-import { enter, expect, expectAccessible, notice, signIn, signOut, test } from './fixtures.ts';
+import type { Locator, Page } from '@playwright/test';
+import {
+  enter,
+  expect,
+  expectAccessible,
+  notice,
+  signIn,
+  signOut,
+  startTask,
+  test,
+} from './fixtures.ts';
+import { openOldTab } from './library.ts';
 
 const RUN_TIMEOUT = { timeout: 20_000 };
 
@@ -11,8 +21,8 @@ for (const locale of ['id', 'en'] as const) {
   const progress = (page: Page, done: number, total: number) =>
     expect(page.getByText(t('workflow.progress', { done, total }))).toBeVisible(RUN_TIMEOUT);
 
-  /** Saves a workflow of questions with these texts, and accepts its cost. */
-  const start = async (page: Page, title: string, texts: readonly string[]): Promise<void> => {
+  /** Saves a workflow of questions with these texts, checks it, and returns the last button. */
+  const plan = async (page: Page, title: string, texts: readonly string[]): Promise<Locator> => {
     await page.goto('/#workflows/new');
     await page.getByRole('textbox', { name: t('workflow.name') }).fill(title);
     for (const [index, text] of texts.entries()) {
@@ -23,7 +33,12 @@ for (const locale of ['id', 'en'] as const) {
     }
     await button(page, t('workflow.save')).click();
     await button(page, t('workflow.check')).click();
-    await button(page, t('workflow.accept', { credits: 5 * texts.length })).click();
+    const accept = button(page, t('workflow.accept', { credits: 5 * texts.length }));
+    await expect(accept).toBeVisible();
+    return accept;
+  };
+  const start = async (page: Page, title: string, texts: readonly string[]): Promise<void> => {
+    await (await plan(page, title, texts)).click();
     await expect(page).toHaveURL(/#workflows\/run\//);
   };
 
@@ -128,6 +143,47 @@ for (const locale of ['id', 'en'] as const) {
       await page.getByRole('link', { name: t('workflow.toConversation') }).click();
       await expect(page.locator('.message-user')).toHaveCount(1);
     });
+
+    for (const isSeen of [true, false]) {
+      test(`starts nothing if one step no longer fits the balance, ${isSeen ? 'seen' : 'not seen yet'}`, async ({
+        page,
+        context,
+        server,
+      }) => {
+        const person = await enter(page, server, { locale, credits: 8 });
+        const own = isSeen ? page : await openOldTab(page, '#workflows');
+        const accept = await plan(own, 'Dua', ['Satu', 'Dua']);
+        await expect(own.getByText(t('workflow.aboveBalance', { credits: 8 }))).toBeVisible();
+        const other = isSeen ? await context.newPage() : page;
+        await other.goto('/#chat/new');
+        await startTask(other, locale, 'Lain');
+        await expect(other.locator('.credits')).toContainText('3');
+        const sent: string[] = [];
+        own.on('request', (request) => {
+          if (request.method() === 'POST') sent.push(request.url());
+        });
+        if (!isSeen) {
+          await expect(own.locator('.credits')).toContainText('8');
+          await accept.click();
+          await expect(notice(own)).toHaveText(t('workflow.balanceChanged'));
+        }
+        await expect(own.locator('.credits')).toContainText('3');
+        await expect(own.getByRole('alert')).toHaveText(
+          t('workflow.stepAboveBalance', { needed: 5, credits: 3 }),
+        );
+        await expect(accept).toHaveAttribute('aria-disabled', 'true');
+        await accept.focus();
+        await own.keyboard.press('Enter');
+        await expect(own).toHaveURL(/#workflows\/start\//);
+        expect(sent).toEqual([]);
+        await own.goto('/#workflows');
+        await expect(own.locator('a[href*="workflows/start/"]')).toHaveCount(1);
+        await expect(own.locator('.cards')).toHaveCount(0);
+        await signOut(own, locale);
+        await signIn(own, person, locale);
+        await expect(own.locator('.credits')).toContainText('3');
+      });
+    }
 
     test('a second tab shows the run, takes over and is never paid twice', async ({
       page,
