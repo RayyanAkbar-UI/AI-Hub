@@ -247,15 +247,22 @@ export const TaskPage = ({
   // The model, its cost and the total on the screen must belong to the same task.
   const isWaiting = preference !== null && !run && shown?.estimate == null;
 
-  // Asks for a new suggestion on its own, but only once for each model, so that it never goes on
-  // and on. After that, the person has a button.
+  // Asks for a new suggestion on its own, but only once for each model, however often the answers
+  // change between them. So it always ends, and the person has a button. What the person does
+  // begins again: another choice, the button, or a start.
   const isRefused = shown?.isSuggestionChanged === true && preference !== null;
-  const refusedId = useRef<string | null>(null);
+  const refusedIds = useRef(new Set<string>());
+  const wanted = `${preference} ${taskType} ${outputFormat}`;
+  useEffect(() => refusedIds.current.clear(), [wanted]);
   useEffect(() => {
-    if (!isRefused || refusedId.current === suggestedId) return;
-    refusedId.current = suggestedId;
+    if (!isRefused || suggestedId === null || refusedIds.current.has(suggestedId)) return;
+    refusedIds.current.add(suggestedId);
     askAgain();
   }, [isRefused, suggestedId, askAgain]);
+  const askAsPerson = (): void => {
+    refusedIds.current.clear();
+    askAgain();
+  };
 
   const messages = useMemo(
     () => state.messages.filter((message) => message.conversationId === conversationId),
@@ -294,7 +301,7 @@ export const TaskPage = ({
         replaceEstimate(quoted);
         setIsQuoting(false);
       },
-      onSuggestionChanged: askAgain,
+      onSuggestionChanged: askAsPerson,
       onAccepted: (accepted, questionId) => {
         onStarted?.();
         if (questionId) onBranch(accepted, questionId);
@@ -461,7 +468,7 @@ export const TaskPage = ({
           notesAvailable={notesAvailable}
           hasLostChoice={hasLostChoice}
           suggestion={
-            canSuggest ? { shown: suggestion, isRefused, onAskAgain: askAgain } : undefined
+            canSuggest ? { shown: suggestion, isRefused, onAskAgain: askAsPerson } : undefined
           }
           conflict={conflict}
           isWaiting={isWaiting}
