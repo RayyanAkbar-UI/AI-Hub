@@ -80,4 +80,4 @@ export const scheduleName = (
   locale: Locale,
   schedule: Schedule,
   title: string,
-): string => t('schedule.named', { title, rule: ruleText(t, locale, schedule) });
+): string => `${title} (${ruleText(t, locale, schedule)})`;

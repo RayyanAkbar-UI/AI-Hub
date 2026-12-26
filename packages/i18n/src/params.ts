@@ -128,7 +128,6 @@ export const messageParams = {
   'schedule.once': { date: 'string', time: 'string' },
   'schedule.daily': { time: 'string' },
   'schedule.weekly': { days: 'string', time: 'string' },
-  'schedule.named': { title: 'string', rule: 'string' },
   'schedule.zone': { zone: 'string' },
   'schedule.next': { time: 'string' },
   'schedule.turnOnNamed': { name: 'string' },
