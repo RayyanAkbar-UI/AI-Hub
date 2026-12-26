@@ -279,6 +279,7 @@ describe.each(['id', 'en'] as const)('in %s', (locale) => {
       render(
         locale,
         createElement(Composer, {
+          place: 'new',
           draft: { text: 'Halo', taskType: 'ask', modelId, editId: uuid(8) },
           taskType: 'ask',
           models: [

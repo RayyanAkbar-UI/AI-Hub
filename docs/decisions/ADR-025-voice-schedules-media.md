@@ -1,12 +1,12 @@
 # ADR-025 — Voice, schedules and media in detail
 
 Date: 2026-12-26
-Status: the parts about voice and schedules were accepted by Rayyan on 2026-12-26, with the merge of step A of P5-02 (PR 53), including two limits: only the last 10 missed times of a schedule are listed, and one case of a reused run ID stays unknown. The part about media was accepted by Rayyan on the same day, with the merge of step B (PR 56). The part “A question over a reload” was accepted by Rayyan on the same day, with the merge of step A of P5-03 (PR 57)
+Status: the parts about voice and schedules were accepted by Rayyan on 2026-12-26, with the merge of step A of P5-02 (PR 53), including two limits: only the last 10 missed times of a schedule are listed, and one case of a reused run ID stays unknown. The part about media was accepted by Rayyan on the same day, with the merge of step B (PR 56). The part “A question over a reload” was accepted by Rayyan on the same day, with the merge of step A of P5-03 (PR 57). The parts “Language packages” and “On the page” are proposed with step B of P5-03
 Owner: MEDIA (P5-02), reviewed by COORD and QA
 
 ## Problem
 
-ADR-023 fixes the rules for voice, schedules and media. This record says how P5-02 follows them, and what ADR-023 leaves open. No screen offers any of this before P5-03.
+ADR-023 fixes the rules for voice, schedules and media. This record says how P5-02 follows them, and what ADR-023 leaves open. The screens come with P5-03.
 
 ## Decision: schedules
 
@@ -73,18 +73,29 @@ The module is `apps/web-demo/src/voice-*.ts`. It has no screens, stores nothing 
 
 - Before **every** start, the browser has to answer `available` for exactly this language with `processLocally`. Every other answer, an error or an unknown word means "not available", with its reason.
 - A browser that does not know `processLocally` is refused, also if it has speech recognition. Setting the property there would change nothing, and the sound could leave the computer. The module also reads the property back before it starts.
-- The caller passes the consent. Without it, not even the question about the language is asked. Until P5-03 decides otherwise, the page asks again each time it is opened and stores nothing about it.
+- The caller passes the consent. Without it, not even the question about the language is asked. The page asks again each time it is opened and stores nothing about it.
 - The microphone closes when the person lets go, after 60 seconds, and when the page is hidden or left. If the browser does not end by itself within 5 seconds, it is ended.
 - If the person lets go before the microphone is open, it stays closed.
 - The words are only the result of the call. A function adds them to the draft. Nothing is sent.
 
 ### Language packages
 
-**AI Hub never downloads one.** This has a consequence that ADR-023 did not name. To protect privacy, a browser reports `downloadable` for a package that is already there, until the page itself has called `install()` for it ([source](https://developer.mozilla.org/docs/Web/API/SpeechRecognition/available_static)). So with today's rules, speech input can stay unavailable even on a computer that could do it.
+To protect privacy, a browser reports `downloadable` for a package that is already there, until the page itself has called `install()` for it ([source](https://developer.mozilla.org/docs/Web/API/SpeechRecognition/available_static)). Without that call, speech input can stay unavailable even on a computer that could do it. The Chromium 159 of the tests answered `downloadable` for Bahasa Indonesia and for English on 2026-12-26.
 
-The Chromium 159 of the tests answered `downloadable` for Bahasa Indonesia and for English on 2026-12-26. ADR-023 expected that Bahasa Indonesia is probably not available. Whether the package really loads and works was not tested, because that would be a download.
+**Rayyan decided on 2026-12-26, 15:01 UTC, that AI Hub may offer the package after a clear question** (“Offer it, after a question”, on a card in the thread “Plan and coordinate Phase 5”). This is no approval to install anything on a certain computer. The page follows these rules:
 
-Whether the page may offer this download, after a clear question to the person, is a decision of its own for Rayyan. Until then, the page can only say that it is not available and why.
+- The question appears only after the person has chosen to speak, has agreed, and the browser has answered `downloadable`. It says that the browser downloads a file from its maker, that the size is not known, that no voice, text or data of AI Hub is sent, and that the maker can see the language and the internet address, as with any download.
+- “Do not download” has the focus. Only a click on the other button calls `install()`, once, for the language of the page and with `processLocally`. Nothing repeats it. After a no, the question comes back only if the person chooses to speak again.
+- Afterwards the page asks `available()` again. Only `available` counts as ready, whatever `install()` has said. The microphone stays closed until the person chooses to speak again.
+- No test and no check calls the real `install()`. **Whether the package really loads and works was not tested.**
+
+### On the page
+
+- Reading aloud is at every stored answer and uses the voice of the page's language, because an answer does not say which language it has. An answer in the other language is read with the wrong voice. Choosing another answer ends the first one and reads the new one. An answer that leaves the screen only ends its own reading.
+- The agreement to speak is kept in the memory of the page. It ends when the page is closed, with a sign-out and with a reset. `available()` is never called before it.
+- The state of the microphone always stands below the question field and is announced. While the microphone is open, a label stays in view wherever the page is scrolled.
+- The words are added to the text as it is when they arrive. A task that the person starts, another view, another conversation or project, another language, Escape and reading aloud close the microphone, and the words are forgotten, also if the browser delivers them later. What was said for one conversation never reaches another one.
+- The local server sends no `Permissions-Policy`, so it does not block the microphone. The Windows app grants nothing by itself. If its browser cannot keep speech on the computer, the page says so there. This was not run on Windows.
 
 ## Decision: media
 

@@ -553,6 +553,7 @@ export const TaskPage = ({
 
       {draft && (
         <Composer
+          place={conversation?.id ?? projectId ?? NEW}
           draft={draft}
           taskType={taskType}
           models={models}

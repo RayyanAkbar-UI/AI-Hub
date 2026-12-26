@@ -71,7 +71,7 @@ export const en = {
   'view.developerIntro': 'A sample of how coding help could work. No code is run.',
   'view.agentIntro': 'A simulated agent on a sample site. No real site is opened or changed.',
   'view.voiceIntro':
-    'A sample voice interaction. The microphone is not used and your voice is not recorded.',
+    'A sample voice interaction. This task does not use the microphone. To fill in the instructions by voice, choose Speak.',
   'view.automationIntro':
     'A sample scheduled task. It creates no schedule, and no task runs on its own. Schedules for your workflows are under Schedules.',
   'view.conversationsIntro': 'All conversations stored on this device.',
@@ -1180,4 +1180,58 @@ export const en = {
   'media.charge':
     'This task only costs demo credits if all its files are finished and stored. If you stop it or it fails before that, no file is stored and it costs nothing. If the server cannot tell what happened, the credits stay reserved.',
   'media.created': 'Created media',
+
+  'voice.read': 'Read answer aloud',
+  'voice.stopReading': 'Stop reading',
+  'voice.noVoice':
+    'No English voice is installed on this computer, so the answer was not read. AI Hub does not use voices that send the text to the internet.',
+  'voice.readFailed': 'Reading stopped because the voice on this computer failed. Try again.',
+  'voice.speak': 'Speak',
+  'voice.finish': 'Finish speaking',
+  'voice.cancel': 'Discard what I said',
+  'voice.closed': 'Microphone closed.',
+  'voice.starting': 'Checking whether speech can be recognized on this computer…',
+  'voice.open': 'Microphone open',
+  'voice.openHint':
+    'Speak, then choose Finish speaking. The microphone closes by itself after {seconds, number} seconds. Escape discards what you said.',
+  'voice.closing': 'Closing the microphone. Waiting for the last words…',
+  'voice.added':
+    'Microphone closed. Your words were added to the instructions. Check them before you run the task.',
+  'voice.addedPart':
+    'Microphone closed. Only some of the words were added, because the instructions have reached their maximum length.',
+  'voice.nothing': 'Microphone closed. No words were recognized.',
+  'voice.discarded': 'Microphone closed. Nothing was added.',
+  'voice.consentTitle': 'Before you speak',
+  'voice.consentLocal':
+    'The browser on this computer turns your speech into text. Your voice is not sent anywhere, and AI Hub does not record or store it.',
+  'voice.consentMicrophone':
+    'The browser also asks for permission to use the microphone. It closes when you finish, when the page is hidden, or after {seconds, number} seconds.',
+  'voice.consentWords':
+    'Your words are added to the end of the instructions. No task starts. The words are then treated like text that you type.',
+  'voice.consentEnds':
+    'This agreement holds until the page is closed, you sign out or the data is deleted, and it is not stored.',
+  'voice.consentYes': 'Agree and open microphone',
+  'voice.packageTitle': 'Download the English speech package?',
+  'voice.packageWhy':
+    'The browser says that it needs this package to recognize speech on this computer. If the package is already there, the browser does not download it again.',
+  'voice.packageSource':
+    'The browser downloads a file from its maker, not from AI Hub. The size is not known, and the download can use up your data allowance.',
+  'voice.packageNothing':
+    'Your voice, your text and your AI Hub data are not sent. As with any download, the maker of the browser can see the language of the package and your internet address.',
+  'voice.packageNo': 'Do not download',
+  'voice.packageYes': 'Download package',
+  'voice.installing': 'The browser is preparing the speech package. The microphone is closed.',
+  'voice.installed': 'The speech package is ready. Choose Speak to open the microphone.',
+  'voice.installFailed': 'The browser did not prepare the speech package. You can still type.',
+  'voice.notDownloaded': 'The package was not downloaded, so the microphone stays closed.',
+  'voice.unsupported':
+    'This browser cannot make sure that speech is recognized on this computer, so the microphone stays closed. AI Hub does not use services that send your voice.',
+  'voice.unavailable':
+    'This browser cannot recognize spoken English on this computer, so the microphone stays closed.',
+  'voice.downloading': 'The browser is still downloading the speech package. Try again later.',
+  'voice.noPermission':
+    'The browser does not allow the microphone. You can change this in the site settings of the browser.',
+  'voice.noMicrophone': 'No microphone was found, or it cannot be used right now.',
+  'voice.failed':
+    'Speech could not be recognized this time. The microphone is closed, and nothing was added.',
 } as const satisfies MessageCatalog;

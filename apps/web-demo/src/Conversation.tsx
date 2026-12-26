@@ -14,6 +14,7 @@ import type { Branch } from './branches.ts';
 import { stageText } from './demo-text.ts';
 import { useFiles } from './files.ts';
 import { usePreferences } from './preferences.tsx';
+import { ReadAloud } from './ReadAloud.tsx';
 import { QuestionActions, QuestionEditor } from './Question.tsx';
 import { UsedContext } from './UsedContext.tsx';
 import { creditsIn, groupMessages, textOf, type ActiveRun, type LiveAnswer } from './run-view.ts';
@@ -164,6 +165,7 @@ export const MessageCard = ({
       )}
       <Sources citations={cited} />
       {message.usedContext && <UsedContext items={message.usedContext} state={state} />}
+      {message.role === 'assistant' && <ReadAloud id={message.id} text={textOf(message)} />}
       {actions}
     </article>
   );
