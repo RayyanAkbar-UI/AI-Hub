@@ -256,12 +256,12 @@ export const id = {
   'about.logoAlt': 'Logo AI Hub',
   'about.licenses': 'Lisensi pihak ketiga',
   'about.storage':
-    'Tugas, draf, proyek, alur kerja, dan preferensi hanya disimpan di perangkat ini. Data tidak dienkripsi dan tidak dikirim ke mana pun.',
+    'Tugas, draf, proyek, alur kerja, instruksi khusus, dan preferensi hanya disimpan di perangkat ini. Data tidak dienkripsi dan tidak dikirim ke mana pun.',
 
   'reset.action': 'Hapus data demo',
   'reset.title': 'Hapus data demo?',
   'reset.body':
-    'Percakapan, draf, proyek, catatan, alur kerja dan riwayatnya, persetujuan yang tersimpan, dan saldo kredit demo di perangkat ini akan dihapus. Bahasa kembali ke Bahasa Indonesia, tema kembali ke gelap, dan pengenalan ditampilkan lagi. Tindakan ini tidak dapat dibatalkan.',
+    'Percakapan, draf, proyek, catatan, instruksi khusus, alur kerja dan riwayatnya, persetujuan yang tersimpan, dan saldo kredit demo di perangkat ini akan dihapus. Bahasa kembali ke Bahasa Indonesia, tema kembali ke gelap, dan pengenalan ditampilkan lagi. Tindakan ini tidak dapat dibatalkan.',
   'reset.confirm': 'Hapus data',
   'reset.cancel': 'Batal',
   'reset.done': 'Data demo telah dihapus.',
@@ -276,7 +276,7 @@ export const id = {
     'Anda dapat mengganti bahasa kapan saja. Tugas Anda tidak akan hilang.',
   'onboarding.dataTitle': 'Data demo tersimpan di perangkat ini',
   'onboarding.dataBody':
-    'Tugas, draf, proyek, alur kerja, dan preferensi hanya disimpan di perangkat ini dan tidak dikirim ke mana pun. Data tidak dienkripsi, sehingga orang lain yang memakai perangkat ini mungkin dapat membukanya.',
+    'Tugas, draf, proyek, alur kerja, instruksi khusus, dan preferensi hanya disimpan di perangkat ini dan tidak dikirim ke mana pun. Data tidak dienkripsi, sehingga orang lain yang memakai perangkat ini mungkin dapat membukanya.',
   'onboarding.dataWarning':
     'Gunakan data contoh. Jangan masukkan kata sandi, data pribadi, atau dokumen rahasia.',
   'onboarding.dataDelete': 'Anda dapat menghapus semua data demo melalui Pengaturan.',
@@ -308,23 +308,24 @@ export const id = {
   'action.submit_sample_form': 'Kirim formulir pendaftaran di situs contoh',
 
   'consent.title': 'Persetujuan penggunaan data',
-  'consent.memoryTitle': 'Simpan catatan proyek?',
+  'consent.memoryTitle': 'Simpan catatan proyek dan instruksi khusus?',
   'consent.memoryBody':
-    'Jika Anda setuju, catatan proyek disimpan di perangkat ini dan ditampilkan di proyek yang sama. Catatan tidak dikirim ke mana pun.',
+    'Jika Anda setuju, catatan proyek dan instruksi khusus Anda disimpan di perangkat ini. Catatan ditampilkan di proyek yang sama. Sebuah tugas hanya memakainya jika terpilih untuk tugas itu. Tidak ada yang dikirim ke mana pun.',
   'consent.memoryChange':
-    'Anda dapat mencabut persetujuan ini di Pengaturan. Catatan yang sudah disimpan akan dihapus dari perangkat ini.',
+    'Anda dapat mencabut persetujuan ini di Pengaturan. Semua catatan dan instruksi khusus yang tersimpan lalu dihapus dari perangkat ini.',
   'consent.memoryAllow': 'Setuju dan simpan',
   'consent.memoryDecline': 'Jangan simpan',
   'consent.memoryDeclined': 'Catatan tidak disimpan. Anda tetap dapat memakai proyek ini.',
-  'consent.memoryStatusOn': 'Anda setuju menyimpan catatan proyek pada {time}.',
+  'consent.memoryStatusOn':
+    'Anda setuju menyimpan catatan proyek dan instruksi khusus pada {time}.',
   'consent.memoryStatusOff':
-    'Belum ada persetujuan untuk menyimpan catatan proyek. Persetujuan diminta saat Anda menyimpan catatan.',
+    'Belum ada persetujuan untuk menyimpan catatan proyek dan instruksi khusus. Persetujuan diminta saat Anda menyimpannya.',
   'consent.withdraw': 'Cabut persetujuan',
-  'consent.withdrawTitle': 'Cabut persetujuan catatan?',
+  'consent.withdrawTitle': 'Cabut persetujuan untuk catatan dan instruksi khusus?',
   'consent.withdrawBody':
-    'Semua catatan proyek yang tersimpan akan dihapus dari perangkat ini. Tindakan ini tidak dapat dibatalkan.',
-  'consent.withdrawConfirm': 'Cabut dan hapus catatan',
-  'consent.withdrawn': 'Persetujuan dicabut dan catatan proyek telah dihapus.',
+    'Semua catatan proyek dan instruksi khusus yang tersimpan akan dihapus dari perangkat ini. Tugas yang sedang memakainya akan dihentikan. Tindakan ini tidak dapat dibatalkan.',
+  'consent.withdrawConfirm': 'Cabut dan hapus semuanya',
+  'consent.withdrawn': 'Persetujuan dicabut. Catatan proyek dan instruksi khusus telah dihapus.',
   'project.newTitle': 'Buat proyek',
   'project.name': 'Nama proyek',
   'project.create': 'Simpan proyek',
@@ -554,6 +555,98 @@ export const id = {
   'workflow.exampleText4':
     'Buat proposal satu halaman dari saran berikut. Gunakan bahasa yang sederhana.',
 
+  'instruction.title': 'Instruksi khusus',
+  'instruction.intro':
+    'Tulis sekali bagaimana Anda ingin AI Hub menjawab, lalu pilih untuk tugas mana saja.',
+  'instruction.simulated':
+    'Di demo ini, model simulasi menerima instruksi khusus Anda tetapi tidak membaca atau mengikutinya.',
+  'instruction.empty': 'Belum ada instruksi khusus.',
+  'instruction.count': '{count, number} dari {limit, number} instruksi khusus',
+  'instruction.new': 'Buat instruksi khusus',
+  'instruction.name': 'Nama',
+  'instruction.text': 'Bagaimana AI Hub sebaiknya menjawab?',
+  'instruction.textHint':
+    'Contoh: Jawab singkat dalam bahasa sederhana. Jangan tulis kata sandi atau data pribadi. Paling banyak {limit, number} karakter.',
+  'instruction.default': 'Pilih otomatis untuk percakapan baru',
+  'instruction.defaultHint':
+    'Hanya satu yang dapat dipilih otomatis. Sebelum menjalankan tugas, Anda tetap dapat menggantinya.',
+  'instruction.defaultBadge': 'Otomatis untuk percakapan baru',
+  'instruction.save': 'Simpan instruksi khusus',
+  'instruction.saved': 'Instruksi khusus telah disimpan.',
+  'instruction.edit': 'Ubah instruksi khusus: {name}',
+  'instruction.discard': 'Buang perubahan',
+  'instruction.unsaved':
+    'Instruksi khusus yang Anda ubah belum disimpan. Simpan atau buang perubahannya sebelum menutup AI Hub.',
+  'instruction.needName': 'Isi nama instruksi khusus.',
+  'instruction.needText': 'Tulis isi instruksi khusus.',
+  'instruction.limit':
+    'Jumlah instruksi khusus sudah mencapai batas. Hapus satu untuk menyimpan yang baru.',
+  'instruction.declined': 'Tidak ada yang disimpan. Isian Anda masih ada.',
+  'instruction.delete': 'Hapus instruksi khusus: {name}',
+  'instruction.deleteTitle': 'Hapus instruksi khusus ini?',
+  'instruction.deleteBody':
+    'Instruksi khusus “{name}” akan dihapus. Tugas yang sedang memakainya akan dihentikan. Jawaban yang sudah ada tetap tersimpan. Tindakan ini tidak dapat dibatalkan.',
+  'instruction.deleteConfirm': 'Hapus instruksi khusus',
+  'instruction.deleted': 'Instruksi khusus telah dihapus.',
+  'instruction.manage': 'Kelola instruksi khusus',
+
+  'instruction.choose': 'Instruksi khusus untuk tugas ini',
+  'instruction.none': 'Tanpa instruksi khusus',
+  'instruction.used':
+    'Tugas ini akan memakai instruksi khusus “{name}”. Model simulasi tidak membaca atau mengikutinya.',
+  'instruction.lost':
+    'Instruksi khusus yang dipilih sudah berubah atau dihapus. Pilih lagi sebelum menjalankan tugas.',
+  'context.usedTitle': 'Dipakai untuk jawaban ini',
+  'context.instruction': 'Instruksi khusus: {name}',
+  'context.instructionGone': 'Instruksi khusus yang sudah dihapus',
+
+  'consent.outdated':
+    'Persetujuan Anda sebelumnya belum mencakup instruksi khusus. Data yang sudah disimpan tetap ada. Tinjau persetujuan yang baru untuk memakai data itu dalam tugas atau menyimpan data baru.',
+  'consent.review': 'Tinjau persetujuan baru',
+  'consent.outdatedDeclined':
+    'Tidak ada yang baru disimpan. Catatan dan berkas yang sudah ada tetap tersimpan, dan persetujuan Anda sebelumnya tidak dicabut.',
+
+  'temporary.start': 'Mulai obrolan sementara',
+  'temporary.title': 'Obrolan sementara',
+  'temporary.what':
+    'Pertanyaan, draf, dan jawaban di sini tidak disimpan di peramban ini, di riwayat, atau di berkas ekspor.',
+  'temporary.ends':
+    'Obrolan ini berakhir dan tidak dapat dibuka lagi jika Anda memuat ulang atau menutup halaman, atau keluar dari akun.',
+  'temporary.endsDemo':
+    'Obrolan ini berakhir dan tidak dapat dibuka lagi jika Anda memuat ulang atau menutup halaman.',
+  'temporary.server':
+    'Server lokal menyimpan jawaban sebentar agar koneksi yang terputus dapat dilanjutkan. Teksnya dihapus setelah diterima halaman ini, paling lambat 10 menit setelah tugas selesai, atau saat server dijalankan lagi jika sempat mati. Catatan tugas tanpa teks dan catatan kredit tetap ada.',
+  'temporary.cost': 'Tugas di sini tetap memakai kredit demo.',
+  'temporary.without': 'Proyek, catatan, berkas, dan instruksi khusus tidak dipakai di sini.',
+  'temporary.empty': 'Belum ada pertanyaan di obrolan sementara ini.',
+  'temporary.end': 'Akhiri obrolan sementara',
+  'temporary.endTitle': 'Akhiri obrolan sementara?',
+  'temporary.endBody':
+    'Pertanyaan, draf, dan jawabannya akan hilang dari halaman ini. Tugas yang sedang berjalan akan dihentikan. Tindakan ini tidak dapat dibatalkan.',
+  'temporary.endConfirm': 'Akhiri dan hapus',
+  'temporary.keep': 'Lanjutkan obrolan',
+  'temporary.ended': 'Obrolan sementara telah berakhir.',
+  'temporary.open': 'Obrolan sementara masih terbuka.',
+  'temporary.back': 'Kembali ke obrolan sementara',
+
+  'export.action': 'Unduh percakapan (Markdown)',
+  'export.note':
+    'Berkas ini berisi semua versi pertanyaan dan jawabannya dalam bentuk teks. Berkas dibuat di perangkat ini, tidak dienkripsi, dan tidak dikirim ke mana pun.',
+  'export.running': 'Tunggu sampai tugas selesai untuk mengunduh percakapan ini.',
+  'export.done': 'Percakapan telah diunduh.',
+  'export.failed': 'Percakapan belum dapat diunduh. Coba lagi.',
+
+  'export.simulated':
+    'Semua jawaban di berkas ini adalah simulasi AI Hub dan bukan jawaban model AI sungguhan.',
+  'export.exportedAt': 'Diekspor pada {time}',
+  'export.question': 'Pertanyaan {number, number}',
+  'export.version': 'Pertanyaan {number, number}, versi {version, number} dari {count, number}',
+  'export.follows': 'Lanjutan dari pertanyaan {number, number}, versi {version, number}',
+  'export.answer': 'Jawaban simulasi dari {model}',
+  'export.unfinished': 'Jawaban ini tidak selesai.',
+  'export.noAnswer': 'Tidak ada jawaban.',
+  'export.fileName': 'percakapan',
+
   'server.documentTitle': 'AI Hub · Server lokal (simulasi)',
   'server.checking': 'Memeriksa sesi…',
   'server.unreachableTitle': 'Server lokal tidak menjawab',
@@ -566,7 +659,7 @@ export const id = {
   'server.gateTitle': 'Masuk ke AI Hub',
   'server.gateIntro': 'Halaman ini berasal dari server lokal AI Hub di komputer ini.',
   'server.gateStorage':
-    'Percakapan dan alur kerja tetap tersimpan di peramban ini setelah Anda keluar, dan tidak dienkripsi. Orang lain yang memakai peramban ini mungkin dapat membacanya, walaupun halaman ini tidak menampilkannya. Proyek, catatan, dan berkas disimpan di server lokal.',
+    'Percakapan dan alur kerja tetap tersimpan di peramban ini setelah Anda keluar, dan tidak dienkripsi. Orang lain yang memakai peramban ini mungkin dapat membacanya, walaupun halaman ini tidak menampilkannya. Proyek, catatan, berkas, dan instruksi khusus disimpan di server lokal.',
   'server.signInTitle': 'Sudah punya akun',
   'server.inviteTitle': 'Punya undangan',
   'server.invite': 'Kode undangan',
@@ -580,7 +673,7 @@ export const id = {
     'Paling sedikit 12 karakter. Jangan gunakan kata sandi dari layanan lain. Kata sandi yang lupa tidak dapat dipulihkan.',
   'server.consentTitle': 'Data Anda di server ini',
   'server.consentBody':
-    'Server menyimpan nama samaran, alamat email contoh, persetujuan ini, proyek Anda, jawaban simulasi, berkas yang dibuat oleh tugas, dan catatan kredit. Catatan proyek dan berkas hanya disimpan setelah Anda menyetujuinya secara terpisah. Instruksi Anda dikirim ke server untuk dijalankan, tetapi tidak disimpan di sana. Anda dapat mengekspor dan menghapus data Anda kapan saja.',
+    'Server menyimpan nama samaran, alamat email contoh, persetujuan ini, proyek Anda, jawaban simulasi (teks jawaban obrolan sementara dihapus paling lambat 10 menit setelah tugas selesai, atau saat server dijalankan lagi), berkas yang dibuat oleh tugas, dan catatan kredit. Catatan proyek, berkas, dan instruksi khusus hanya disimpan setelah Anda menyetujuinya secara terpisah. Pertanyaan yang Anda tulis untuk sebuah tugas dikirim ke server untuk dijalankan, tetapi tidak disimpan di sana. Anda dapat mengekspor dan menghapus data Anda kapan saja.',
   'server.consentAgree': 'Saya setuju dan hanya akan memakai data contoh.',
   'server.redeem': 'Buat akun',
   'server.signIn': 'Masuk',
@@ -609,7 +702,7 @@ export const id = {
     'Coba masuk dengan akun itu. Jika berhasil, akun belum dihapus dan Anda dapat menghapusnya lagi. Jika tidak, Anda dapat menghapus datanya hanya dari peramban ini.',
   'server.localAsk': 'Hapus data akun itu dari peramban ini?',
   'server.localWhat':
-    'Percakapan, draf, dan alur kerja akun itu hanya tersimpan di peramban ini dan akan hilang. Akun di server beserta proyek, catatan, dan berkasnya tidak ikut dihapus. Tindakan ini tidak dapat dibatalkan.',
+    'Percakapan, draf, dan alur kerja akun itu hanya tersimpan di peramban ini dan akan hilang. Akun di server beserta proyek, catatan, berkas, dan instruksi khususnya tidak ikut dihapus. Tindakan ini tidak dapat dibatalkan.',
   'server.localFailed':
     'Data belum dapat dihapus. Tutup tab AI Hub yang lain, pastikan server berjalan, lalu coba lagi.',
   'server.localOnlyDeleted':
@@ -671,7 +764,7 @@ export const id = {
   'server.signOutBody': 'Tugas yang sedang berjalan tetap diselesaikan di server.',
   'server.exportTitle': 'Ekspor data Anda',
   'server.exportBody':
-    'Satu berkas JSON berisi data akun di server, termasuk proyek, catatan, dan isi semua berkas yang disimpan, serta percakapan dan alur kerja di peramban ini. Berkas itu tidak dienkripsi.',
+    'Satu berkas JSON berisi data akun di server, termasuk proyek, catatan, instruksi khusus, dan isi semua berkas yang disimpan, serta percakapan dan alur kerja di peramban ini. Berkas itu tidak dienkripsi.',
   'server.exportAction': 'Unduh data saya',
   'server.exportDone': 'Data Anda telah diunduh.',
   'server.deleteTitle': 'Hapus akun',
@@ -680,7 +773,7 @@ export const id = {
   'server.deleteAction': 'Hapus akun saya',
   'server.deleteAsk': 'Hapus akun ini?',
   'server.deleteWhat':
-    'Nama, alamat email, kata sandi, sesi, jawaban, proyek, catatan, dan berkas di server, serta percakapan dan alur kerja di peramban ini akan dihapus. Anda tidak dapat masuk lagi. Tindakan ini tidak dapat dibatalkan.',
+    'Nama, alamat email, kata sandi, sesi, jawaban, proyek, catatan, berkas, dan instruksi khusus di server, serta percakapan dan alur kerja di peramban ini akan dihapus. Anda tidak dapat masuk lagi. Tindakan ini tidak dapat dibatalkan.',
   'server.deleteKept':
     'Server tetap menyimpan catatan kredit, versi, bahasa, dan waktu persetujuan, serta catatan bahwa akun dihapus. Semuanya hanya memakai nomor acak akun. Tanda bahwa undangan sudah dipakai dan penghitung percobaan masuk juga tetap ada.',
   'server.deleteRunning':
@@ -690,13 +783,13 @@ export const id = {
   'server.deleteNotNoted':
     'Belum ada yang dihapus. Peramban ini tidak dapat menyimpan data sekarang, jadi penghapusan yang terputus tidak dapat dilanjutkan nanti. Izinkan halaman ini menyimpan data atau kosongkan ruang penyimpanan, lalu coba lagi.',
   'server.aboutStorage':
-    'Percakapan, draf, alur kerja, dan preferensi akun ini disimpan di peramban ini tanpa enkripsi, juga setelah Anda keluar. Server lokal di komputer ini menyimpan akun, proyek, catatan, berkas, jawaban, dan kredit. Tidak ada yang dikirim ke internet.',
+    'Percakapan, draf, alur kerja, dan preferensi akun ini disimpan di peramban ini tanpa enkripsi, juga setelah Anda keluar. Server lokal di komputer ini menyimpan akun, proyek, catatan, berkas, instruksi khusus, jawaban, dan kredit. Tidak ada yang dikirim ke internet.',
   'server.dataTitle': 'Data tersimpan di komputer ini',
   'server.dataDelete': 'Di halaman Akun, Anda dapat mengekspor semua data dan menghapus akun.',
   'server.resetAction': 'Hapus data di peramban ini',
   'server.resetTitle': 'Hapus data di peramban ini?',
   'server.resetBody':
-    'Percakapan, draf, dan alur kerja akun ini di peramban ini akan dihapus. Akun, proyek, catatan, berkas, jawaban di server, dan kredit tetap ada. Bahasa kembali ke Bahasa Indonesia, tema kembali ke gelap, dan pengenalan ditampilkan lagi. Tindakan ini tidak dapat dibatalkan.',
+    'Percakapan, draf, dan alur kerja akun ini di peramban ini akan dihapus. Akun, proyek, catatan, berkas, instruksi khusus, jawaban di server, dan kredit tetap ada. Bahasa kembali ke Bahasa Indonesia, tema kembali ke gelap, dan pengenalan ditampilkan lagi. Tindakan ini tidak dapat dibatalkan.',
   'server.resetDone': 'Data di peramban ini telah dihapus.',
   'server.resetElsewhere': 'Data di peramban ini telah dihapus di tab lain.',
   'server.resetElsewhereStopped':
@@ -707,31 +800,32 @@ export const id = {
   'server.conversationsIntro': 'Semua percakapan akun ini di peramban ini.',
 
   'memory.title': 'Catatan dan berkas proyek',
-  'memory.askTitle': 'Simpan catatan dan berkas proyek?',
+  'memory.askTitle': 'Simpan catatan, berkas proyek, dan instruksi khusus?',
   'memory.what':
-    'Jika Anda setuju, server lokal di komputer ini menyimpan catatan yang Anda tulis dan berkas yang Anda unggah ke proyek. Tidak ada yang dikirim ke internet.',
+    'Jika Anda setuju, server lokal di komputer ini menyimpan catatan yang Anda tulis dan berkas yang Anda unggah ke proyek, serta instruksi khusus Anda. Tidak ada yang dikirim ke internet.',
   'memory.use':
-    'Sebuah tugas hanya membacanya jika Anda memilihnya untuk tugas itu. Setiap jawaban menunjukkan apa yang dipakai.',
+    'Sebuah tugas hanya memakainya jika terpilih untuk tugas itu. Setiap jawaban menunjukkan apa yang dipakai.',
   'memory.change':
-    'Anda dapat mencabut persetujuan ini kapan saja di proyek atau di Pengaturan. Semua catatan dan berkas yang diunggah lalu dihapus dari server.',
+    'Anda dapat mencabut persetujuan ini kapan saja di proyek atau di Pengaturan. Semua catatan, berkas yang diunggah, dan instruksi khusus lalu dihapus dari server.',
   'memory.allow': 'Setuju dan simpan',
   'memory.declined':
     'Tidak ada yang disimpan. Isian Anda masih ada, dan Anda tetap dapat memakai proyek ini.',
-  'memory.statusOn': 'Anda menyetujui penyimpanan catatan dan berkas proyek pada {time}.',
+  'memory.statusOn':
+    'Anda menyetujui penyimpanan catatan, berkas proyek, dan instruksi khusus pada {time}.',
   'memory.statusOff':
-    'Belum ada persetujuan untuk menyimpan catatan dan berkas proyek. Persetujuan diminta saat Anda pertama kali menyimpan catatan atau mengunggah berkas.',
-  'memory.withdrawTitle': 'Cabut persetujuan untuk semua proyek?',
+    'Belum ada persetujuan untuk menyimpan catatan, berkas proyek, dan instruksi khusus. Persetujuan diminta saat Anda pertama kali menyimpan catatan atau instruksi khusus, atau mengunggah berkas.',
+  'memory.withdrawTitle': 'Cabut persetujuan untuk semua proyek dan instruksi khusus?',
   'memory.withdrawBody':
-    'Yang dihapus dari server, di semua proyek: {notes, plural, other {{notes, number} catatan}} dan {files, plural, other {{files, number} berkas yang diunggah}}. Tugas yang sedang memakainya akan dihentikan. Tindakan ini tidak dapat dibatalkan.',
+    'Yang dihapus dari server: {notes, plural, other {{notes, number} catatan}} dan {files, plural, other {{files, number} berkas yang diunggah}} di semua proyek, serta {instructions, plural, other {{instructions, number} instruksi khusus}}. Tugas yang sedang memakainya akan dihentikan. Tindakan ini tidak dapat dibatalkan.',
   'memory.withdrawConfirm': 'Cabut dan hapus semuanya',
   'memory.withdrawn':
-    'Persetujuan dicabut. Semua catatan dan berkas yang diunggah telah dihapus dari server.',
+    'Persetujuan dicabut. Semua catatan, berkas yang diunggah, dan instruksi khusus telah dihapus dari server.',
   'memory.answersStay':
-    'Jawaban yang mengulang sesuatu dari catatan atau berkas tetap ada di percakapan sampai Anda menghapus percakapan itu. Salinan jawaban di server tetap ada sampai akun dihapus.',
+    'Jawaban yang mengulang sesuatu dari catatan, berkas, atau instruksi khusus tetap ada di percakapan sampai Anda menghapus percakapan itu. Salinan jawaban di server tetap ada sampai akun dihapus.',
   'memory.changed':
-    'Persetujuan untuk catatan dan berkas proyek telah berubah di tempat lain, jadi tindakan ini tidak dijalankan. Isian Anda masih ada. Periksa persetujuan di proyek, lalu coba lagi.',
+    'Persetujuan untuk catatan, berkas proyek, dan instruksi khusus telah berubah di tempat lain, jadi tindakan ini tidak dijalankan. Isian Anda masih ada. Periksa persetujuan di Pengaturan, lalu coba lagi.',
   'memory.choiceLost':
-    'Catatan, berkas, atau persetujuan proyek telah berubah. Pilih lagi apa yang boleh dipakai sebelum menjalankan tugas.',
+    'Catatan, berkas, instruksi khusus, atau persetujuannya telah berubah. Pilih lagi apa yang boleh dipakai sebelum menjalankan tugas.',
   'memory.space': 'Berkas Anda memakai {used} dari {limit}.',
   'memory.itemGone':
     'Data ini sudah tidak ada atau telah berubah di tempat lain. Halaman ini sekarang menampilkan keadaan terbaru.',

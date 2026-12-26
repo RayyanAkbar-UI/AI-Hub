@@ -8,12 +8,13 @@ const WARNED = 'warned';
 let pending = 0;
 /** The last draft could not be stored. It is only on the screen until a later one is. */
 let draftFailed = false;
-/** An editor holds changes that the person has not saved. */
-let isEditing = false;
+/** Editors with changes that the person has not saved. */
+export type Editor = 'workflow' | 'instruction';
+const editing = new Set<Editor>();
 
 const update = (): void => {
   // Keeps the value while it stays unsaved.
-  document.documentElement.toggleAttribute(MARK, pending > 0 || draftFailed || isEditing);
+  document.documentElement.toggleAttribute(MARK, pending > 0 || draftFailed || editing.size > 0);
 };
 
 export const isUnsaved = (): boolean => document.documentElement.hasAttribute(MARK);
@@ -34,8 +35,9 @@ export const setDraftFailed = (failed: boolean): void => {
   update();
 };
 
-export const setEditing = (editing: boolean): void => {
-  isEditing = editing;
+export const setEditing = (editor: Editor, isEditing: boolean): void => {
+  if (isEditing) editing.add(editor);
+  else editing.delete(editor);
   update();
 };
 
@@ -43,8 +45,8 @@ export const setEditing = (editing: boolean): void => {
 const CLOSE_REFUSED = 'ai-hub:close-refused';
 
 export const guardLeaving = (
-  /** Gets whether the only reason is an editor, whose changes the person can save or discard. */
-  onRefused: (isOnlyEditing: boolean) => void,
+  /** Gets an editor if that is the only reason. The person can save or discard its changes. */
+  onRefused: (editor: Editor | null) => void,
 ): (() => void) => {
   const ask = (event: BeforeUnloadEvent): void => {
     if (isUnsaved()) event.preventDefault();
@@ -52,7 +54,7 @@ export const guardLeaving = (
   const warn = (): void => {
     if (!isUnsaved()) return;
     document.documentElement.setAttribute(MARK, WARNED);
-    onRefused(isEditing && pending === 0 && !draftFailed);
+    onRefused(pending === 0 && !draftFailed ? ([...editing][0] ?? null) : null);
   };
   addEventListener('beforeunload', ask);
   addEventListener(CLOSE_REFUSED, warn);

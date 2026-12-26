@@ -7,20 +7,24 @@ import {
   type TaskType,
   type Uuid,
 } from '@ai-hub/contracts';
-import { CircleOff, Info } from 'lucide-react';
+import { CircleOff, Hourglass, Info } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { ArtifactTile } from './ArtifactTile.tsx';
 import { branchOf } from './branches.ts';
 import { Composer, EstimateLine, type Choices } from './Composer.tsx';
 import { CreatedFiles, CreationRules } from './CreatedFile.tsx';
 import { Conversation } from './Conversation.tsx';
-import { isMedia, listedFiles, useFiles } from './files.ts';
+import { exportConversation, exportFileName } from './conversation-export.ts';
+import { isMedia, listedFiles, saveFile, useFiles } from './files.ts';
 import { Introduction } from './Introduction.tsx';
 import { memoryConsentOf } from './memory.ts';
+import { OutdatedConsent } from './MemoryConsent.tsx';
 import { usePreferences } from './preferences.tsx';
 import { navigate, type TaskView } from './route.ts';
 import { textOf, visibleRun } from './run-view.ts';
 import { SegmentedChoice } from './Segmented.tsx';
+import { TemporaryNotes } from './Temporary.tsx';
 import {
   buildRequest,
   chosenModel,
@@ -61,6 +65,9 @@ const NO_CHOICES: Choices = {
   useNotes: false,
 };
 
+/** Stands for a conversation that has not begun. */
+const NEW = 'new';
+
 type ChatMode = Extract<TaskType, 'ask' | 'compare' | 'council'>;
 const isChatMode = (taskType: TaskType): taskType is ChatMode =>
   taskType === 'ask' || taskType === 'compare' || taskType === 'council';
@@ -76,6 +83,7 @@ export const TaskPage = ({
   state,
   workspace,
   estimateKey,
+  isTemporary = false,
 }: {
   readonly client: AiHubClient;
   readonly view: TaskView;
@@ -89,16 +97,23 @@ export const TaskPage = ({
   readonly workspace: Workspace;
   /** Asks for a new estimate when it changes. */
   readonly estimateKey?: string | undefined;
+  /** The state and the workspace are those of the temporary chat of this page. */
+  readonly isTemporary?: boolean;
 }) => {
   const { t, locale, intro, setIntro } = usePreferences();
   const { samples } = useFiles();
-  const { draft, models, reloadModels, run, setDraft, start, stop } = workspace;
+  const { draft, models, reloadModels, run, setDraft, start, stop, temporary } = workspace;
   const [chatMode, setChatMode] = useState<ChatMode>(() =>
     draft && isChatMode(draft.taskType) ? draft.taskType : 'ask',
   );
   const [choices, setChoices] = useState(NO_CHOICES);
   /** The unsent text of every question that is being edited. */
   const [edits, setEdits] = useState<Readonly<Record<Uuid, string>>>({});
+  /** The instructions on the screen for each conversation, by its ID. Kept until they change. */
+  const [chosenInstructions, setChosenInstructions] = useState<
+    Readonly<Record<string, Uuid | null>>
+  >({});
+  const [hasLostInstruction, setHasLostInstruction] = useState(false);
   // After a reset the choices start again too. A new key would take the focus away instead.
   const [epoch, setEpoch] = useState(state.epoch);
   if (epoch !== state.epoch) {
@@ -106,6 +121,8 @@ export const TaskPage = ({
     setChatMode('ask');
     setChoices(NO_CHOICES);
     setEdits({});
+    setChosenInstructions({});
+    setHasLostInstruction(false);
   }
   const prompt = useRef<HTMLTextAreaElement>(null);
   const liveEnd = useRef<HTMLDivElement>(null);
@@ -192,6 +209,31 @@ export const TaskPage = ({
     }
   }
 
+  const canInstruct = !isTemporary && client.instructions !== undefined;
+  const instructions = canInstruct && hasConsent ? state.instructions : [];
+  const messages = useMemo(
+    () => state.messages.filter((message) => message.conversationId === conversationId),
+    [state.messages, conversationId],
+  );
+  const branch = useMemo(() => branchOf(messages, branchId), [messages, branchId]);
+  // A new conversation begins with the default ones, and a stored one goes on with those of its
+  // last answer. From then on nothing changes them without a word.
+  const place = conversation?.id ?? NEW;
+  const lastUsed = branch.messages
+    .findLast(({ role }) => role === 'assistant')
+    ?.usedContext?.find(({ source }) => source === 'instruction')?.sourceId;
+  const proposed = instructions.find(({ id, isDefault }) =>
+    conversation ? id === lastUsed : isDefault,
+  );
+  const instructionId = chosenInstructions[place];
+  const instruction = instructions.find(({ id }) => id === instructionId);
+  if (instructionId === undefined) {
+    setChosenInstructions({ ...chosenInstructions, [place]: proposed?.id ?? null });
+  } else if (instructionId !== null && !instruction) {
+    setChosenInstructions({ ...chosenInstructions, [place]: null });
+    setHasLostInstruction(true);
+  }
+
   const additionalModelIds = (
     taskType === 'compare'
       ? [effective.second, third]
@@ -207,9 +249,11 @@ export const TaskPage = ({
     suggested: preference && model ? { modelId: model.id, preference } : null,
     reviewModelId: taskType === 'ask' ? reviewer : null,
     outputFormat,
-    attachmentId: taskType === 'ask' ? choices.attachmentId : null,
+    attachmentId: taskType === 'ask' && !isTemporary ? choices.attachmentId : null,
     fileIds,
     useNotes: notesAvailable && choices.useNotes,
+    instructionId: instruction?.id ?? null,
+    ...(isTemporary && { isTemporary }),
     memoryRevision: state.memoryRevision,
   };
 
@@ -264,11 +308,6 @@ export const TaskPage = ({
     askAgain();
   };
 
-  const messages = useMemo(
-    () => state.messages.filter((message) => message.conversationId === conversationId),
-    [state.messages, conversationId],
-  );
-  const branch = useMemo(() => branchOf(messages, branchId), [messages, branchId]);
   const shownRun = visibleRun(run, state, conversationId, branch);
 
   // Keeps this branch on the screen when another tab edits a question.
@@ -285,6 +324,7 @@ export const TaskPage = ({
     onStarted?: () => void,
   ): void => {
     setHasLostChoice(false);
+    setHasLostInstruction(false);
     setIsQuoting(shown === null);
     // Whoever has moved to another view or conversation in the meantime stays there.
     const from = location.hash;
@@ -304,8 +344,15 @@ export const TaskPage = ({
       onSuggestionChanged: askAsPerson,
       onAccepted: (accepted, questionId) => {
         onStarted?.();
+        // Before the address changes, so that the conversation begins with what it was given.
+        flushSync(() =>
+          setChosenInstructions((current) => {
+            const others = Object.entries(current).filter(([id]) => id !== place);
+            return { ...Object.fromEntries(others), [accepted]: options.instructionId ?? null };
+          }),
+        );
         if (questionId) onBranch(accepted, questionId);
-        if (location.hash !== from) return;
+        if (isTemporary || location.hash !== from) return;
         navigate({ view, conversation: accepted, project: null }, { replace: true });
       },
     });
@@ -370,26 +417,59 @@ export const TaskPage = ({
     setDraft({ taskType: mode });
   };
 
+  /** Something is stored that a task may only use after a new consent. */
+  const hasUnusedData =
+    !isTemporary &&
+    (state.instructions.length > 0 ||
+      state.notes.some(isInProject) ||
+      state.files.some(isInProject));
+
+  const onExport = (): void => {
+    if (!conversation) return;
+    const now = new Date().toISOString();
+    try {
+      const text = exportConversation({ conversation, state, models, samples, t, locale, now });
+      saveFile(exportFileName(t, now), 'text/markdown', new TextEncoder().encode(text));
+      workspace.tell('exported');
+    } catch {
+      workspace.tell('export_failed');
+    }
+  };
+
   const files = listedFiles(samples).filter((file) => isMedia(file) === (view === 'studio'));
-  const attachments = taskType === 'ask' ? listedFiles(samples).filter((f) => !isMedia(f)) : [];
+  const attachments =
+    taskType === 'ask' && !isTemporary ? listedFiles(samples).filter((f) => !isMedia(f)) : [];
   // A sample must not replace something the person wrote.
   const canChooseSample = text === '' || samplePromptsInclude(text);
 
   return (
     <>
       <div className="page-title">
-        <h1 tabIndex={-1}>{t(titleKey)}</h1>
+        <h1 tabIndex={-1}>{t(isTemporary ? 'temporary.title' : titleKey)}</h1>
         {CONCEPTS.includes(view) && (
           <span className="badge badge-warning">{t('mode.concept')}</span>
         )}
       </div>
-      <p className="intro">{t(introKey)}</p>
+      <p className="intro">{t(isTemporary ? 'temporary.what' : introKey)}</p>
+      {isTemporary && temporary && (
+        <TemporaryNotes temporary={temporary} isServer={canStoreFiles} />
+      )}
       <p className="mode-notice">
         <Info size={20} aria-hidden="true" />
         {t('mode.mockNotice')}
       </p>
 
-      {view === 'chat' && intro === 'pending' && (
+      {/* The introduction comes first, also for the keyboard. */}
+      {view === 'chat' && !isTemporary && temporary && intro !== 'pending' && (
+        <p>
+          <a className="button button-secondary" href="#temporary">
+            <Hourglass size={16} aria-hidden="true" />
+            {t('temporary.start')}
+          </a>
+        </p>
+      )}
+
+      {view === 'chat' && !isTemporary && intro === 'pending' && (
         <Introduction
           onDone={() => {
             setIntro('done');
@@ -424,6 +504,8 @@ export const TaskPage = ({
         onEdit={setEdit}
         onSendEdit={sendEdit}
         liveEndRef={liveEnd}
+        isTemporary={isTemporary}
+        onExport={conversation && !isTemporary ? onExport : undefined}
         onVersion={(questionId) => conversationId && onBranch(conversationId, questionId)}
       />
 
@@ -455,6 +537,8 @@ export const TaskPage = ({
 
       {view === 'documents' && <CreationRules space={workspace.space} />}
 
+      {hasUnusedData && <OutdatedConsent state={state} workspace={workspace} />}
+
       {draft && (
         <Composer
           draft={draft}
@@ -467,6 +551,19 @@ export const TaskPage = ({
           projectFiles={projectFiles}
           notesAvailable={notesAvailable}
           hasLostChoice={hasLostChoice}
+          instructions={
+            canInstruct
+              ? {
+                  items: instructions,
+                  chosen: instruction,
+                  isLost: hasLostInstruction,
+                  onChoose: (id) => {
+                    setHasLostInstruction(false);
+                    setChosenInstructions((current) => ({ ...current, [place]: id }));
+                  },
+                }
+              : undefined
+          }
           suggestion={
             canSuggest ? { shown: suggestion, isRefused, onAskAgain: askAsPerson } : undefined
           }

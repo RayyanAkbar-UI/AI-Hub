@@ -132,7 +132,7 @@ export const ProjectFiles = ({
     const wanted = asking ?? [];
     setAsking(null);
     const revision = isAllowed ? await workspace.allowMemory(locale, state.memoryRevision) : null;
-    if (!isAllowed) workspace.declineNote();
+    if (!isAllowed) workspace.declineConsent('note_declined');
     if (revision !== null) {
       await upload(wanted, revision);
       return;

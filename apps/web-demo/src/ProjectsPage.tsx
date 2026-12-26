@@ -4,7 +4,7 @@ import { formatTimestamp } from '@ai-hub/i18n';
 import { FileText, ArrowLeft, Folder, SquarePen, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
 import { memoryConsentOf } from './memory.ts';
-import { ConsentDialog, MemoryConsent } from './MemoryConsent.tsx';
+import { ConsentDialog, MemoryConsent, OutdatedConsent } from './MemoryConsent.tsx';
 import { ConfirmDialog } from './Modal.tsx';
 import { usePreferences } from './preferences.tsx';
 import { ProjectFiles } from './ProjectFiles.tsx';
@@ -144,7 +144,7 @@ const Notes = ({
           onAllow={() => save(true)}
           onDecline={() => {
             setAsking(false);
-            workspace.declineNote();
+            workspace.declineConsent('note_declined');
           }}
         />
       )}
@@ -262,6 +262,7 @@ export const ProjectsPage = ({
           />
         )}
       </section>
+      {!canStoreFiles && <OutdatedConsent state={state} workspace={workspace} />}
       <Notes
         key={project.id}
         project={project}

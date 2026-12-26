@@ -257,12 +257,12 @@ export const en = {
   'about.logoAlt': 'AI Hub logo',
   'about.licenses': 'Third-party licenses',
   'about.storage':
-    'Tasks, drafts, projects, workflows and preferences are stored only on this device. The data is not encrypted and is not sent anywhere.',
+    'Tasks, drafts, projects, workflows, custom instructions and preferences are stored only on this device. The data is not encrypted and is not sent anywhere.',
 
   'reset.action': 'Delete demo data',
   'reset.title': 'Delete demo data?',
   'reset.body':
-    'Conversations, drafts, projects, notes, workflows and their runs, saved consent and the demo credit balance on this device will be deleted. The language returns to Bahasa Indonesia, the theme returns to dark and the introduction is shown again. This cannot be undone.',
+    'Conversations, drafts, projects, notes, custom instructions, workflows and their runs, saved consent and the demo credit balance on this device will be deleted. The language returns to Bahasa Indonesia, the theme returns to dark and the introduction is shown again. This cannot be undone.',
   'reset.confirm': 'Delete data',
   'reset.cancel': 'Cancel',
   'reset.done': 'Demo data deleted.',
@@ -276,7 +276,7 @@ export const en = {
     'You can change the language at any time. Your tasks will not be lost.',
   'onboarding.dataTitle': 'Demo data is stored on this device',
   'onboarding.dataBody':
-    'Tasks, drafts, projects, workflows and preferences are stored only on this device and are not sent anywhere. The data is not encrypted, so other people who use this device may be able to open it.',
+    'Tasks, drafts, projects, workflows, custom instructions and preferences are stored only on this device and are not sent anywhere. The data is not encrypted, so other people who use this device may be able to open it.',
   'onboarding.dataWarning':
     'Use sample data. Do not enter passwords, personal data or confidential documents.',
   'onboarding.dataDelete': 'You can delete all demo data in Settings.',
@@ -309,23 +309,23 @@ export const en = {
   'action.submit_sample_form': 'Submit the registration form on the sample site',
 
   'consent.title': 'Data usage consent',
-  'consent.memoryTitle': 'Save project notes?',
+  'consent.memoryTitle': 'Save project notes and custom instructions?',
   'consent.memoryBody':
-    'If you agree, project notes are stored on this device and shown in the same project. Notes are not sent anywhere.',
+    'If you agree, your project notes and custom instructions are stored on this device. Notes are shown in the same project. A task uses them only if they are chosen for that task. Nothing is sent anywhere.',
   'consent.memoryChange':
-    'You can withdraw this consent in Settings. Saved notes will be deleted from this device.',
+    'You can withdraw this consent in Settings. All saved notes and custom instructions are then deleted from this device.',
   'consent.memoryAllow': 'Agree and save',
   'consent.memoryDecline': 'Do not save',
   'consent.memoryDeclined': 'The note was not saved. You can still use this project.',
-  'consent.memoryStatusOn': 'You agreed to save project notes on {time}.',
+  'consent.memoryStatusOn': 'You agreed to save project notes and custom instructions on {time}.',
   'consent.memoryStatusOff':
-    'There is no consent to save project notes. You are asked when you save a note.',
+    'There is no consent to save project notes and custom instructions. You are asked when you save them.',
   'consent.withdraw': 'Withdraw consent',
-  'consent.withdrawTitle': 'Withdraw consent for notes?',
+  'consent.withdrawTitle': 'Withdraw consent for notes and custom instructions?',
   'consent.withdrawBody':
-    'All saved project notes will be deleted from this device. This cannot be undone.',
-  'consent.withdrawConfirm': 'Withdraw and delete notes',
-  'consent.withdrawn': 'Consent withdrawn and project notes deleted.',
+    'All saved project notes and custom instructions will be deleted from this device. Tasks that are using them will be stopped. This cannot be undone.',
+  'consent.withdrawConfirm': 'Withdraw and delete everything',
+  'consent.withdrawn': 'Consent withdrawn. Project notes and custom instructions were deleted.',
   'project.newTitle': 'Create a project',
   'project.name': 'Project name',
   'project.create': 'Save project',
@@ -550,6 +550,97 @@ export const en = {
   'workflow.exampleText4':
     'Create a one-page proposal from the following recommendation. Use simple language.',
 
+  'instruction.title': 'Custom instructions',
+  'instruction.intro': 'Write once how you want AI Hub to answer, and choose it for any task.',
+  'instruction.simulated':
+    'In this demo, the simulated models are given your custom instructions but do not read or follow them.',
+  'instruction.empty': 'No custom instructions yet.',
+  'instruction.count': '{count, number} of {limit, number} custom instructions',
+  'instruction.new': 'New custom instructions',
+  'instruction.name': 'Name',
+  'instruction.text': 'How should AI Hub answer?',
+  'instruction.textHint':
+    'Example: Answer briefly in simple language. Do not enter passwords or personal data. At most {limit, number} characters.',
+  'instruction.default': 'Choose automatically for new conversations',
+  'instruction.defaultHint':
+    'Only one can be chosen automatically. You can still change it before you run a task.',
+  'instruction.defaultBadge': 'Automatic for new conversations',
+  'instruction.save': 'Save custom instructions',
+  'instruction.saved': 'Custom instructions saved.',
+  'instruction.edit': 'Edit custom instructions: {name}',
+  'instruction.discard': 'Discard changes',
+  'instruction.unsaved':
+    'Custom instructions that you changed are not saved. Save them or discard the changes before you close AI Hub.',
+  'instruction.needName': 'Enter a name for the custom instructions.',
+  'instruction.needText': 'Write the custom instructions.',
+  'instruction.limit':
+    'You have reached the largest number of custom instructions. Delete one to save new ones.',
+  'instruction.declined': 'Nothing was saved. What you entered is still here.',
+  'instruction.delete': 'Delete custom instructions: {name}',
+  'instruction.deleteTitle': 'Delete these custom instructions?',
+  'instruction.deleteBody':
+    'The custom instructions “{name}” will be deleted. A task that is using them will be stopped. Answers that already exist stay. This cannot be undone.',
+  'instruction.deleteConfirm': 'Delete custom instructions',
+  'instruction.deleted': 'Custom instructions deleted.',
+  'instruction.manage': 'Manage custom instructions',
+
+  'instruction.choose': 'Custom instructions for this task',
+  'instruction.none': 'No custom instructions',
+  'instruction.used':
+    'This task will use the custom instructions “{name}”. The simulated model does not read or follow them.',
+  'instruction.lost':
+    'The chosen custom instructions have changed or were deleted. Choose again before you run the task.',
+  'context.usedTitle': 'Used for this answer',
+  'context.instruction': 'Custom instructions: {name}',
+  'context.instructionGone': 'Custom instructions that were deleted',
+
+  'consent.outdated':
+    'Your earlier consent does not cover custom instructions. What is already stored stays. Review the new consent to use that data in tasks or to save anything new.',
+  'consent.review': 'Review the new consent',
+  'consent.outdatedDeclined':
+    'Nothing new was saved. Notes and files that already exist stay stored, and your earlier consent is not withdrawn.',
+
+  'temporary.start': 'Start a temporary chat',
+  'temporary.title': 'Temporary chat',
+  'temporary.what':
+    'The questions, the draft and the answers here are not stored in this browser, in your history or in an export.',
+  'temporary.ends':
+    'This chat ends and cannot be opened again if you reload or close the page, or sign out.',
+  'temporary.endsDemo':
+    'This chat ends and cannot be opened again if you reload or close the page.',
+  'temporary.server':
+    'The local server stores the answer for a moment, so that a lost connection can continue. Its text is deleted once this page has it, at the latest 10 minutes after the task ends, or when the server starts again if it was stopped. The record of the task without its text and the credit records stay.',
+  'temporary.cost': 'Tasks here still use demo credits.',
+  'temporary.without': 'Projects, notes, files and custom instructions are not used here.',
+  'temporary.empty': 'No questions in this temporary chat yet.',
+  'temporary.end': 'End the temporary chat',
+  'temporary.endTitle': 'End the temporary chat?',
+  'temporary.endBody':
+    'Its questions, draft and answers will be gone from this page. A running task will be stopped. This cannot be undone.',
+  'temporary.endConfirm': 'End and delete',
+  'temporary.keep': 'Continue the chat',
+  'temporary.ended': 'The temporary chat has ended.',
+  'temporary.open': 'A temporary chat is still open.',
+  'temporary.back': 'Back to the temporary chat',
+
+  'export.action': 'Download conversation (Markdown)',
+  'export.note':
+    'The file holds every version of the questions and their answers as text. It is made on this device, is not encrypted and is not sent anywhere.',
+  'export.running': 'Wait until the task has finished to download this conversation.',
+  'export.done': 'Conversation downloaded.',
+  'export.failed': 'The conversation could not be downloaded. Try again.',
+
+  'export.simulated':
+    'All answers in this file are simulated by AI Hub and are not answers of real AI models.',
+  'export.exportedAt': 'Exported on {time}',
+  'export.question': 'Question {number, number}',
+  'export.version': 'Question {number, number}, version {version, number} of {count, number}',
+  'export.follows': 'Follows question {number, number}, version {version, number}',
+  'export.answer': 'Simulated answer from {model}',
+  'export.unfinished': 'This answer was not finished.',
+  'export.noAnswer': 'No answer.',
+  'export.fileName': 'conversation',
+
   'server.documentTitle': 'AI Hub · Local server (simulated)',
   'server.checking': 'Checking the session…',
   'server.unreachableTitle': 'The local server does not answer',
@@ -562,7 +653,7 @@ export const en = {
   'server.gateTitle': 'Sign in to AI Hub',
   'server.gateIntro': 'This page comes from the local AI Hub server on this computer.',
   'server.gateStorage':
-    'Conversations and workflows stay in this browser after you sign out, and they are not encrypted. Other people who use this browser may be able to read them, even though this page does not show them. Projects, notes and files are stored on the local server.',
+    'Conversations and workflows stay in this browser after you sign out, and they are not encrypted. Other people who use this browser may be able to read them, even though this page does not show them. Projects, notes, files and custom instructions are stored on the local server.',
   'server.signInTitle': 'You have an account',
   'server.inviteTitle': 'You have an invite',
   'server.invite': 'Invite code',
@@ -576,7 +667,7 @@ export const en = {
     'At least 12 characters. Do not use a password from another service. A forgotten password cannot be recovered.',
   'server.consentTitle': 'Your data on this server',
   'server.consentBody':
-    'The server stores the made-up name, the sample email address, this consent, your projects, the simulated answers, the files that tasks create and the credit records. Project notes and files are stored only after you agree to that separately. Your instructions are sent to the server to run them, but they are not stored there. You can export and delete your data at any time.',
+    'The server stores the made-up name, the sample email address, this consent, your projects, the simulated answers (the text of answers in a temporary chat is deleted at the latest 10 minutes after the task ends, or when the server starts again), the files that tasks create and the credit records. Project notes, files and custom instructions are stored only after you agree to that separately. The questions you write for a task are sent to the server to run them, but they are not stored there. You can export and delete your data at any time.',
   'server.consentAgree': 'I agree and will only use sample data.',
   'server.redeem': 'Create account',
   'server.signIn': 'Sign in',
@@ -606,7 +697,7 @@ export const en = {
     'Try to sign in to that account. If it works, the account was not deleted and you can delete it again. If it does not, you can delete its data from this browser only.',
   'server.localAsk': 'Delete the data of that account from this browser?',
   'server.localWhat':
-    'The conversations, drafts and workflows of that account are stored only in this browser and will be lost. The account on the server with its projects, notes and files is not deleted by this. This cannot be undone.',
+    'The conversations, drafts and workflows of that account are stored only in this browser and will be lost. The account on the server with its projects, notes, files and custom instructions is not deleted by this. This cannot be undone.',
   'server.localFailed':
     'The data could not be deleted yet. Close other AI Hub tabs, make sure that the server is running, then try again.',
   'server.localOnlyDeleted':
@@ -670,7 +761,7 @@ export const en = {
   'server.signOutBody': 'Tasks that are running are still finished on the server.',
   'server.exportTitle': 'Export your data',
   'server.exportBody':
-    'One JSON file with the account data on the server, including projects, notes and the content of all stored files, and the conversations and workflows in this browser. The file is not encrypted.',
+    'One JSON file with the account data on the server, including projects, notes, custom instructions and the content of all stored files, and the conversations and workflows in this browser. The file is not encrypted.',
   'server.exportAction': 'Download my data',
   'server.exportDone': 'Your data was downloaded.',
   'server.deleteTitle': 'Delete the account',
@@ -679,7 +770,7 @@ export const en = {
   'server.deleteAction': 'Delete my account',
   'server.deleteAsk': 'Delete this account?',
   'server.deleteWhat':
-    'The name, email address, password, sessions, answers, projects, notes and files on the server, and the conversations and workflows in this browser will be deleted. You cannot sign in again. This cannot be undone.',
+    'The name, email address, password, sessions, answers, projects, notes, files and custom instructions on the server, and the conversations and workflows in this browser will be deleted. You cannot sign in again. This cannot be undone.',
   'server.deleteKept':
     'The server keeps the credit records, the version, language and times of the consent, and a record that the account was deleted. They carry only the random number of the account. The mark that the invite was used and the counter of sign-in attempts also stay.',
   'server.deleteRunning':
@@ -689,13 +780,13 @@ export const en = {
   'server.deleteNotNoted':
     'Nothing was deleted yet. This browser cannot store data right now, so an interrupted deletion could not be finished later. Allow this page to store data or free up storage space, then try again.',
   'server.aboutStorage':
-    'The conversations, drafts, workflows and preferences of this account are stored in this browser without encryption, also after you sign out. The local server on this computer stores the account, projects, notes, files, answers and credits. Nothing is sent to the internet.',
+    'The conversations, drafts, workflows and preferences of this account are stored in this browser without encryption, also after you sign out. The local server on this computer stores the account, projects, notes, files, custom instructions, answers and credits. Nothing is sent to the internet.',
   'server.dataTitle': 'The data is stored on this computer',
   'server.dataDelete': 'On the Account page, you can export all data and delete the account.',
   'server.resetAction': 'Delete data in this browser',
   'server.resetTitle': 'Delete the data in this browser?',
   'server.resetBody':
-    'The conversations, drafts and workflows of this account in this browser will be deleted. The account, projects, notes, files, answers on the server and credits stay. The language returns to Bahasa Indonesia, the theme returns to dark and the introduction is shown again. This cannot be undone.',
+    'The conversations, drafts and workflows of this account in this browser will be deleted. The account, projects, notes, files, custom instructions, answers on the server and credits stay. The language returns to Bahasa Indonesia, the theme returns to dark and the introduction is shown again. This cannot be undone.',
   'server.resetDone': 'The data in this browser was deleted.',
   'server.resetElsewhere': 'The data in this browser was deleted in another tab.',
   'server.resetElsewhereStopped':
@@ -706,31 +797,32 @@ export const en = {
   'server.conversationsIntro': 'All conversations of this account in this browser.',
 
   'memory.title': 'Project notes and files',
-  'memory.askTitle': 'Save project notes and files?',
+  'memory.askTitle': 'Save project notes, files and custom instructions?',
   'memory.what':
-    'If you agree, the local server on this computer stores the notes you write and the files you upload to a project. Nothing is sent to the internet.',
+    'If you agree, the local server on this computer stores the notes you write and the files you upload to a project, and your custom instructions. Nothing is sent to the internet.',
   'memory.use':
-    'A task reads them only if you choose them for that task. Every answer shows what was used.',
+    'A task uses them only if they are chosen for that task. Every answer shows what was used.',
   'memory.change':
-    'You can withdraw this consent at any time, in the project or in Settings. All notes and uploaded files are then deleted from the server.',
+    'You can withdraw this consent at any time, in the project or in Settings. All notes, uploaded files and custom instructions are then deleted from the server.',
   'memory.allow': 'Agree and store',
   'memory.declined':
     'Nothing was saved. What you entered is still here, and you can still use this project.',
-  'memory.statusOn': 'You agreed to storing project notes and files on {time}.',
+  'memory.statusOn':
+    'You agreed to storing project notes, files and custom instructions on {time}.',
   'memory.statusOff':
-    'There is no consent to store project notes and files. You are asked when you first save a note or upload a file.',
-  'memory.withdrawTitle': 'Withdraw consent for all projects?',
+    'There is no consent to store project notes, files and custom instructions. You are asked when you first save a note or custom instructions, or upload a file.',
+  'memory.withdrawTitle': 'Withdraw consent for all projects and custom instructions?',
   'memory.withdrawBody':
-    'Deleted from the server, in all projects: {notes, plural, one {{notes, number} note} other {{notes, number} notes}} and {files, plural, one {{files, number} uploaded file} other {{files, number} uploaded files}}. Tasks that are using them will be stopped. This cannot be undone.',
+    'Deleted from the server: {notes, plural, one {{notes, number} note} other {{notes, number} notes}} and {files, plural, one {{files, number} uploaded file} other {{files, number} uploaded files}} in all projects, and {instructions, plural, one {{instructions, number} set of custom instructions} other {{instructions, number} sets of custom instructions}}. Tasks that are using them will be stopped. This cannot be undone.',
   'memory.withdrawConfirm': 'Withdraw and delete everything',
   'memory.withdrawn':
-    'Consent withdrawn. All notes and uploaded files were deleted from the server.',
+    'Consent withdrawn. All notes, uploaded files and custom instructions were deleted from the server.',
   'memory.answersStay':
-    'Answers that repeat something from a note or file stay in the conversation until you delete that conversation. The copy of the answers on the server stays until the account is deleted.',
+    'Answers that repeat something from a note, a file or custom instructions stay in the conversation until you delete that conversation. The copy of the answers on the server stays until the account is deleted.',
   'memory.changed':
-    'The consent for project notes and files has changed somewhere else, so this was not carried out. What you entered is still here. Check the consent in the project, then try again.',
+    'The consent for project notes, files and custom instructions has changed somewhere else, so this was not carried out. What you entered is still here. Check the consent in Settings, then try again.',
   'memory.choiceLost':
-    'The notes, files or consent of the project have changed. Choose again what may be used before you run the task.',
+    'The notes, files, custom instructions or their consent have changed. Choose again what may be used before you run the task.',
   'memory.space': 'Your files use {used} of {limit}.',
   'memory.itemGone':
     'This data no longer exists or was changed somewhere else. The page now shows the latest state.',

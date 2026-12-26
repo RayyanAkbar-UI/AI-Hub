@@ -5,20 +5,22 @@ import {
   type Draft,
   type ErrorCode,
   type Estimate,
+  type Instruction,
   type LocalState,
   type Locale,
   type ModelDescriptor,
   type RunEvent,
   type SimulatedCredits,
   type StoredFile,
+  type TemporaryChat,
   type Uuid,
 } from '@ai-hub/contracts';
 import type { PreferenceEpoch } from '@ai-hub/i18n';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { RunCredits, RunService, StoredSpace } from './extension.ts';
 import { saveFile } from './files.ts';
-import { checkRoom, CONSENT_VERSION, type UploadProblem } from './memory.ts';
+import { activeConsentOf, checkRoom, CONSENT_VERSION, type UploadProblem } from './memory.ts';
 import { applyRunEvent, newRun, textOf, type ActiveRun } from './run-view.ts';
 import {
   chosenModel,
@@ -53,6 +55,15 @@ export type SimpleNotice =
   | 'workflow_unsaved'
   | 'workflow_changed'
   | 'workflow_run_limit'
+  | 'instruction_saved'
+  | 'instruction_declined'
+  | 'instruction_deleted'
+  | 'instruction_limit'
+  | 'instruction_unsaved'
+  | 'consent_kept'
+  | 'temporary_ended'
+  | 'exported'
+  | 'export_failed'
   | 'workflow_run_deleted'
   /** The balance fell below the cost of the workflow since the person saw it. */
   | 'workflow_balance'
@@ -90,6 +101,7 @@ export type DraftChange = Partial<Pick<Draft, 'text' | 'modelId' | 'taskType'>>;
 
 /** The task this tab is running. Compared by identity, so late work never meets a newer task. */
 interface Task {
+  readonly isTemporary: boolean;
   runId: Uuid | null;
   stopRequested: boolean;
   stopping: Promise<unknown> | null;
@@ -123,6 +135,23 @@ export interface NoteInput {
   readonly consentLocale?: Locale | undefined;
   /** The one on the screen, like in every action below. A newer one is known here before it shows. */
   readonly memoryRevision: number;
+}
+
+export interface InstructionInput extends Pick<Instruction, 'id' | 'title' | 'text' | 'isDefault'> {
+  /** As for a note. */
+  readonly consentLocale?: Locale | undefined;
+  readonly memoryRevision: number;
+}
+
+/** The temporary chat of this page. It is in the memory of the page and nowhere else. */
+export interface TemporaryWorkspace {
+  /** Null until its first question. */
+  readonly chat: TemporaryChat | null;
+  readonly draft: Draft;
+  /** Never stores the text, unlike the draft of the other conversations. */
+  readonly setDraft: (change: DraftChange) => void;
+  /** Forgets it and stops its task. */
+  readonly end: () => Promise<void>;
 }
 
 export interface UploadInput {
@@ -169,8 +198,15 @@ export interface Workspace {
   /** Returns whether the project is gone from the screen. */
   readonly deleteProject: (id: Uuid) => Promise<boolean>;
   readonly saveNote: (input: NoteInput) => Promise<boolean>;
-  readonly declineNote: () => void;
+  /** Nothing is sent. If the person agreed to an earlier text, that consent stays. */
+  readonly declineConsent: (declined: 'note_declined' | 'instruction_declined') => void;
   readonly deleteNote: (id: Uuid) => Promise<boolean>;
+  readonly saveInstruction: (input: InstructionInput) => Promise<boolean>;
+  readonly deleteInstruction: (id: Uuid) => Promise<boolean>;
+  /** Tells a result that did not come from a change of the stored state. */
+  readonly tell: (notice: SimpleNotice) => void;
+  /** Null if this client has none. */
+  readonly temporary: TemporaryWorkspace | null;
   readonly withdrawConsent: (uiLocale: Locale, memoryRevision: number) => Promise<boolean>;
   /** Stores the consent. Returns the revision that belongs to it, or null after a failure. */
   readonly allowMemory: (uiLocale: Locale, memoryRevision: number) => Promise<number | null>;
@@ -202,6 +238,26 @@ const errorNotice = (
         : fallback,
 });
 
+const emptyDraft = (): Draft => ({
+  editId: crypto.randomUUID(),
+  text: '',
+  modelId: null,
+  taskType: 'ask',
+});
+
+/** What a task of the temporary chat may know: its own questions, and nothing that is stored. */
+export const temporaryStateOf = (state: LocalState, chat: TemporaryChat | null): LocalState => ({
+  ...state,
+  conversations: chat ? [chat.conversation] : [],
+  messages: chat ? [...chat.messages] : [],
+  citations: chat ? [...chat.citations] : [],
+  projects: [],
+  notes: [],
+  files: [],
+  instructions: [],
+  workflowRuns: [],
+});
+
 export const useWorkspace = (
   client: AiHubClient,
   /** Switches language, theme and introduction to the choices that belong to the new state. */
@@ -219,6 +275,13 @@ export const useWorkspace = (
   /** What is on the screen, for callbacks that outlive a render. */
   const screen = useRef<{ readonly state: LocalState; readonly draft: Draft } | null>(null);
   const activeTask = useRef<Task | null>(null);
+  const [chat, setChat] = useState<TemporaryChat | null>(null);
+  const [temporaryDraft, showTemporaryDraft] = useState(emptyDraft);
+  /** Like `screen`, for the temporary chat. */
+  const temporaryScreen = useRef<{ chat: TemporaryChat | null; draft: Draft }>({
+    chat: null,
+    draft: temporaryDraft,
+  });
   const resetting = useRef(false);
   /** False once the workspace has left the screen, for example because the session ended. */
   const isOnScreen = useRef(false);
@@ -247,11 +310,13 @@ export const useWorkspace = (
       const taskStopped = activeTask.current !== null;
       activeTask.current = null;
       screen.current = { state: next, draft: next.draft };
+      temporaryScreen.current.draft = emptyDraft();
       // One step, so nothing of the old state is ever shown next to the new one.
       flushSync(() => {
         adoptEpoch(next);
         setState(next);
         showDraft(next.draft);
+        showTemporaryDraft(temporaryScreen.current.draft);
         setRun(null);
         if (resetting.current) setNotice({ kind: 'reset_done' });
         else setNotice(previous ? { kind: 'reset_elsewhere', taskStopped } : null);
@@ -296,6 +361,29 @@ export const useWorkspace = (
     };
   }, [client]);
 
+  const temporaryChat = client.temporaryChat;
+  useEffect(
+    () =>
+      temporaryChat?.subscribe((next) => {
+        temporaryScreen.current.chat = next;
+        setChat(next);
+      }),
+    [temporaryChat],
+  );
+  const changeTemporaryDraft = useCallback((next: Draft): void => {
+    temporaryScreen.current.draft = next;
+    showTemporaryDraft(next);
+  }, []);
+  const setTemporaryDraft = useCallback(
+    (change: DraftChange): void =>
+      changeTemporaryDraft({
+        ...temporaryScreen.current.draft,
+        ...change,
+        editId: crypto.randomUUID(),
+      }),
+    [changeTemporaryDraft],
+  );
+
   const reloadModels = useCallback(async () => {
     const loaded = await client.listModels();
     setModels(loaded);
@@ -304,9 +392,9 @@ export const useWorkspace = (
 
   useEffect(
     () =>
-      guardLeaving((isOnlyEditing) => {
-        if (isOnlyEditing) {
-          setNotice({ kind: 'workflow_unsaved' });
+      guardLeaving((editor) => {
+        if (editor) {
+          setNotice({ kind: `${editor}_unsaved` });
           return;
         }
         closeRefused.current = { kind: 'error', code: 'storage' };
@@ -438,7 +526,12 @@ export const useWorkspace = (
       // The person was faster. The run still goes on, and its answer appears when it is stored.
       if (!found || activeTask.current) return;
       const { job, modelId, questionId } = found;
-      const task: Task = { runId: job.id, stopRequested: false, stopping: null };
+      const task: Task = {
+        isTemporary: false,
+        runId: job.id,
+        stopRequested: false,
+        stopping: null,
+      };
       activeTask.current = task;
       const conversationId = job.conversationId ?? null;
       const live = { ...newRun(modelId), runId: job.id, conversationId, questionId };
@@ -479,8 +572,18 @@ export const useWorkspace = (
         client.loadState().catch(() => undefined);
         return;
       }
-      if (!screen.current) return;
-      const { state: current, draft: submitted } = screen.current;
+      const isTemporary = options.isTemporary === true;
+      /** The chat may have grown, or ended, since the last render. */
+      const readScreen = (): { readonly state: LocalState; readonly draft: Draft } | null =>
+        screen.current && isTemporary
+          ? {
+              state: temporaryStateOf(screen.current.state, temporaryScreen.current.chat),
+              draft: temporaryScreen.current.draft,
+            }
+          : screen.current;
+      const before = readScreen();
+      if (!before) return;
+      const { state: current, draft: submitted } = before;
       const { epoch } = current;
       const { model } = chosenModel(models, options.suggested?.modelId ?? submitted.modelId);
       if (!model) return;
@@ -490,7 +593,7 @@ export const useWorkspace = (
         return;
       }
 
-      const task: Task = { runId: null, stopRequested: false, stopping: null };
+      const task: Task = { isTemporary, runId: null, stopRequested: false, stopping: null };
       const isCurrent = (): boolean => activeTask.current === task;
       activeTask.current = task;
       setNotice(null);
@@ -528,13 +631,14 @@ export const useWorkspace = (
         if (!isCurrent()) return;
         task.runId = job.id;
         // Text typed since the start has another edit ID and stays.
-        if (given === undefined && screen.current.draft.editId === submitted.editId) {
-          changeDraft({ ...screen.current.draft, text: '' });
+        const now = readScreen() ?? before;
+        if (given === undefined && now.draft.editId === submitted.editId) {
+          (isTemporary ? changeTemporaryDraft : changeDraft)({ ...now.draft, text: '' });
         }
         const conversationId = job.conversationId ?? null;
         // The service has stored the question and shown the new state before it accepts a start.
         const known = new Set(current.messages.map(({ id }) => id));
-        const asked = screen.current.state.messages.findLast(
+        const asked = now.state.messages.findLast(
           (message) =>
             message.role === 'user' &&
             message.conversationId === conversationId &&
@@ -566,7 +670,7 @@ export const useWorkspace = (
         }
       }
     },
-    [client, service, models, cancelTask, changeDraft, follow, withCredits],
+    [client, service, models, cancelTask, changeDraft, changeTemporaryDraft, follow, withCredits],
   );
 
   const stop = useCallback((): void => {
@@ -574,6 +678,31 @@ export const useWorkspace = (
     activeTask.current.stopRequested = true;
     cancelTask(activeTask.current);
   }, [cancelTask]);
+
+  const endTemporary = useCallback(async (): Promise<void> => {
+    // Its task reports nothing any more. The service stops it.
+    if (activeTask.current?.isTemporary) {
+      activeTask.current = null;
+      setRun(null);
+    }
+    changeTemporaryDraft(emptyDraft());
+    const epoch = screen.current?.state.epoch;
+    const ending = temporaryChat?.end();
+    // The chat is gone from this page at once, whatever the service answers later.
+    setNotice(readError.current ?? { kind: 'temporary_ended' });
+    try {
+      await ending;
+    } catch (error) {
+      noticeFor(epoch, errorNotice(error, 'unexpected'));
+    }
+  }, [temporaryChat, changeTemporaryDraft, noticeFor]);
+  const temporary = useMemo(
+    (): TemporaryWorkspace | null =>
+      temporaryChat
+        ? { chat, draft: temporaryDraft, setDraft: setTemporaryDraft, end: endTemporary }
+        : null,
+    [temporaryChat, chat, temporaryDraft, setTemporaryDraft, endTemporary],
+  );
 
   const approval = run?.approval ?? null;
   const decide = useCallback(
@@ -719,7 +848,10 @@ export const useWorkspace = (
       ),
     [client, change, storeConsent, canStoreFiles],
   );
-  const declineNote = useCallback((): void => setNotice({ kind: 'note_declined' }), []);
+  const declineConsent = useCallback((declined: 'note_declined' | 'instruction_declined'): void => {
+    const isKept = screen.current && activeConsentOf(screen.current.state);
+    setNotice({ kind: isKept ? 'consent_kept' : declined });
+  }, []);
   const deleteNote = useCallback(
     (id: Uuid) =>
       change(
@@ -734,6 +866,26 @@ export const useWorkspace = (
       change((epoch) => storeConsent(epoch, false, uiLocale, memoryRevision), 'consent_withdrawn'),
     [change, storeConsent],
   );
+  const saveInstruction = useCallback(
+    ({ id, title, text, isDefault, consentLocale, memoryRevision: shown }: InstructionInput) =>
+      change(
+        async (epoch) => {
+          const memoryRevision = consentLocale
+            ? await storeConsent(epoch, true, consentLocale, shown)
+            : shown;
+          await client.instructions?.save({ id, title, text, isDefault, memoryRevision, epoch });
+        },
+        'instruction_saved',
+        { QUOTA_EXCEEDED: 'instruction_limit', INVALID_INPUT: 'item_gone' },
+      ),
+    [client, change, storeConsent],
+  );
+  const deleteInstruction = useCallback(
+    (id: Uuid) =>
+      change(async (epoch) => client.instructions?.delete({ id, epoch }), 'instruction_deleted'),
+    [client, change],
+  );
+  const tell = useCallback((kind: SimpleNotice): void => setNotice({ kind }), []);
   const allowMemory = useCallback(
     async (uiLocale: Locale, memoryRevision: number): Promise<number | null> => {
       let revision: number | null = null;
@@ -836,8 +988,12 @@ export const useWorkspace = (
     createProject,
     deleteProject,
     saveNote,
-    declineNote,
+    declineConsent,
     deleteNote,
+    saveInstruction,
+    deleteInstruction,
+    tell,
+    temporary,
     withdrawConsent,
     allowMemory,
     uploadFile,

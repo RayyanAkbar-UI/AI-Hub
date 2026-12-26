@@ -36,7 +36,7 @@ export const messageParams = {
   'server.localLeft': { time: 'string' },
   'server.localUnconfirmed': { time: 'string' },
   'memory.statusOn': { time: 'string' },
-  'memory.withdrawBody': { notes: 'number', files: 'number' },
+  'memory.withdrawBody': { notes: 'number', files: 'number', instructions: 'number' },
   'memory.space': { used: 'string', limit: 'string' },
   'memory.projectDelete': { notes: 'number', files: 'number', conversations: 'number' },
   'memory.deletionWaiting': { name: 'string' },
@@ -106,6 +106,18 @@ export const messageParams = {
   'workflow.bannerWaiting': { title: 'string' },
   'workflow.bannerInterrupted': { title: 'string' },
   'workflow.withConversation': { count: 'number', names: 'string' },
+  'instruction.count': { count: 'number', limit: 'number' },
+  'instruction.textHint': { limit: 'number' },
+  'instruction.edit': { name: 'string' },
+  'instruction.delete': { name: 'string' },
+  'instruction.deleteBody': { name: 'string' },
+  'instruction.used': { name: 'string' },
+  'context.instruction': { name: 'string' },
+  'export.exportedAt': { time: 'string' },
+  'export.question': { number: 'number' },
+  'export.version': { number: 'number', version: 'number', count: 'number' },
+  'export.follows': { number: 'number', version: 'number' },
+  'export.answer': { model: 'string' },
 } as const satisfies Partial<Record<MessageKey, Readonly<Record<string, ParamType>>>>;
 
 type Declared = typeof messageParams;

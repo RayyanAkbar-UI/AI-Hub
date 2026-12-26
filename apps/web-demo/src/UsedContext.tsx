@@ -5,7 +5,7 @@ import { usePreferences } from './preferences.tsx';
 const MAX_NOTE_START = 80;
 
 /**
- * What a task was given from the project. The answer names only IDs, so a name is shown for as
+ * What a task was given from the project, and the custom instructions. The answer names only IDs, so a name is shown for as
  * long as its source exists and never comes back after that.
  */
 export const UsedContext = ({
@@ -13,7 +13,7 @@ export const UsedContext = ({
   state,
 }: {
   readonly items: readonly Used[];
-  readonly state: Pick<LocalState, 'notes' | 'files'>;
+  readonly state: Pick<LocalState, 'notes' | 'files' | 'instructions'>;
 }) => {
   const { t } = usePreferences();
   const { isGone } = useFiles();
@@ -25,14 +25,20 @@ export const UsedContext = ({
       const start = text.slice(0, MAX_NOTE_START);
       return t('context.note', { text: start === text ? text : `${start}…` });
     }
+    if (source === 'instruction') {
+      const instruction = state.instructions.find(({ id }) => id === sourceId);
+      if (instruction) return t('context.instruction', { name: instruction.title });
+      return t(isGone(sourceId) ? 'context.instructionGone' : 'context.unconfirmed');
+    }
     const file = state.files.find(({ id }) => id === sourceId);
     if (file) return t('context.file', { name: file.displayName });
     return t(isGone(sourceId) ? 'context.fileGone' : 'context.unconfirmed');
   };
+  const hasInstruction = items.some(({ source }) => source === 'instruction');
   if (items.length === 0) return <p className="helper">{t('context.none')}</p>;
   return (
     <div className="sources">
-      <p className="sources-title">{t('context.title')}</p>
+      <p className="sources-title">{t(hasInstruction ? 'context.usedTitle' : 'context.title')}</p>
       <ul className="used-context">
         {items.map((item) => (
           <li key={item.sourceId}>

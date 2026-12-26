@@ -266,7 +266,7 @@ for (const locale of ['id', 'en'] as const) {
         expect(answer?.parentId).toBe(first?.id);
         expect(second?.parentId).toBe(first?.id);
         expect(last?.parentId).toBe(second?.id);
-        await expect(page.getByText(t('question.versions'))).toHaveCount(0);
+        await expect(page.getByText(t('question.versions'), { exact: true })).toHaveCount(0);
       });
     }
 

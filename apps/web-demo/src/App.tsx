@@ -16,7 +16,9 @@ import { StopBar } from './StopBar.tsx';
 import { TaskPage } from './TaskPage.tsx';
 import { VIEW_TASK, viewOfTask } from './task-request.ts';
 import { useWorkflows, type CostOf } from './use-workflows.ts';
-import { useWorkspace } from './use-workspace.ts';
+import { TemporaryBanner } from './Temporary.tsx';
+import { InstructionsPage, useInstructionEdits } from './InstructionsPage.tsx';
+import { temporaryStateOf, useWorkspace, type Workspace } from './use-workspace.ts';
 import { WorkflowBanner, WorkflowsPage } from './WorkflowsPage.tsx';
 
 const START = { view: 'chat', conversation: null, project: null } as const;
@@ -36,6 +38,8 @@ export const App = ({
   const { t, intro, adoptEpoch } = usePreferences();
   const workspace = useWorkspace(client, adoptEpoch, extension?.service);
   const workflows = useWorkflows(client, workspace.state, costOf, workspace.change);
+  const { temporary } = workspace;
+  const [instructionEdits, setInstructionEdits] = useInstructionEdits(workspace.state?.epoch);
   const extraPages = extension?.pages ?? NO_PAGES;
   const { state, draft, samples, run, notice, clearNotice, download, reset } = workspace;
   const [railOpen, setRailOpen] = useState(false);
@@ -162,6 +166,17 @@ export const App = ({
     });
   };
 
+  const isTemporary = route.view === 'temporary' && temporary !== null;
+  const temporaryChat = temporary?.chat ?? null;
+  const temporaryState = useMemo(
+    () => state && temporaryStateOf(state, temporaryChat),
+    [state, temporaryChat],
+  );
+  /** The same workspace with another draft, which is never stored. */
+  const temporaryWorkspace: Workspace = temporary
+    ? { ...workspace, draft: temporary.draft, setDraft: temporary.setDraft }
+    : workspace;
+
   const Selection = extension?.selection;
   /** Leads to the question, or to the title of a view without one. */
   const focusQuestion = (): void =>
@@ -170,6 +185,11 @@ export const App = ({
       (find('.composer textarea') ?? find('h1'))?.focus();
     });
   const useSelection = (text: string): void => {
+    if (route.view === 'temporary' && temporary) {
+      temporary.setDraft({ text });
+      focusQuestion();
+      return;
+    }
     const view = 'conversation' in route ? route.view : 'chat';
     const isShownHere = draft !== null && viewOfTask(draft.taskType) === view;
     workspace.setDraft({ text, ...(!isShownHere && { taskType: VIEW_TASK[view] }) });
@@ -217,15 +237,21 @@ export const App = ({
           </div>
 
           {state && draft && Selection && (
-            <Selection question={draft.text} onUse={useSelection} onDismiss={focusQuestion} />
+            <Selection
+              question={isTemporary ? temporary.draft.text : draft.text}
+              onUse={useSelection}
+              onDismiss={focusQuestion}
+            />
           )}
 
           {/* The views with a composer have their own stop button. */}
-          {running && !('conversation' in route) && <StopBar onStop={stop} />}
+          {running && !('conversation' in route) && !isTemporary && <StopBar onStop={stop} />}
 
           {state && route.view !== 'workflows' && (
             <WorkflowBanner runs={state.workflowRuns} workflows={workflows} />
           )}
+
+          {state && temporary && !isTemporary && <TemporaryBanner temporary={temporary} />}
 
           {!state && (
             <>
@@ -258,6 +284,29 @@ export const App = ({
               estimateKey={extension?.estimateKey}
             />
           )}
+          {state && isTemporary && (
+            <TaskPage
+              key="temporary"
+              client={client}
+              view="chat"
+              conversationId={temporary.chat?.conversation.id ?? null}
+              projectId={null}
+              branchId={temporary.chat && (branches[temporary.chat.conversation.id] ?? null)}
+              onBranch={showBranch}
+              state={temporaryState ?? state}
+              workspace={temporaryWorkspace}
+              estimateKey={extension?.estimateKey}
+              isTemporary
+            />
+          )}
+          {state && route.view === 'instructions' && client.instructions && (
+            <InstructionsPage
+              state={state}
+              workspace={workspace}
+              edits={instructionEdits}
+              onEdits={setInstructionEdits}
+            />
+          )}
           {state && extraPages.find(({ view }) => view === route.view)?.content}
           {state && route.view === 'conversations' && (
             <>
@@ -287,7 +336,11 @@ export const App = ({
             />
           )}
           {state && route.view === 'settings' && (
-            <SettingsPage state={state} workspace={workspace} />
+            <SettingsPage
+              state={state}
+              workspace={workspace}
+              hasInstructions={client.instructions !== undefined}
+            />
           )}
 
           {(route.view === 'chat' || route.view === 'settings') && (
