@@ -59,7 +59,7 @@ Phase 3, approved by COORD on 2026-12-25. Not founder approvals.
 | P3-03, step B | both catalogs, `apps/api/package.json`, lockfile, `tests/integration/other-person.test.ts` | Two keys for the preview, one workspace link, one new route. No check is removed. |
 | P3-03, step C | ADR-013, ADR-014 or ADR-015, ADR-017, ADR-018, `docs/decisions/README.md`, `planning/TASKS.csv` | Records of the merge of PR 36 and the changed consent text |
 
-Phase 4, approved by COORD on 2026-12-25. Not founder approvals.
+Phase 4, approved by COORD on 2026-12-25 and 2026-12-26. Not founder approvals.
 
 | Task | File | Approved change |
 |---|---|---|
@@ -70,3 +70,6 @@ Phase 4, approved by COORD on 2026-12-25. Not founder approvals.
 | P4-02 | `scripts/licenses.ts` | The extension counts as shipped |
 | P4-02 | `packages/ui/test/design-system.test.ts` | The test against raw colors also reads the extension. No check is removed. |
 | P4-03 | `docs/decisions/ADR-022`, its row in `docs/decisions/README.md`, `planning/TASKS.csv` | The record of what ADR-019 leaves open, and the state of the task |
+| P4-04, step B | `packages/storage/src/library.ts` (`setMemoryConsent`), `apps/api/test` | A new consent text replaces the old one and deletes nothing. One old expectation changed for this reason. |
+| P4-04, step B | `apps/extension/e2e/pages.spec.ts` | One test waits for the close event of the page instead of the report of the click that closes it. No check is removed. |
+| P4-04, step C | `packages/server-client/src/client.ts` | The method `readBalance`, with its test |
