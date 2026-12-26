@@ -540,7 +540,7 @@ export const WorkflowEditor = ({
       return;
     }
     setIsSaving(true);
-    void workflows.save(workflow).then((isStored) => {
+    void workflows.save(workflow, stored).then((isStored) => {
       setIsSaving(false);
       if (!isStored) return;
       workflows.setDraft(draftKey, null);

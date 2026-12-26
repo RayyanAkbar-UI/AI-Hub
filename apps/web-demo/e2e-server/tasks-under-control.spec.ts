@@ -1,0 +1,492 @@
+import { ErrorSchema } from '@ai-hub/contracts';
+import { createTranslator } from '@ai-hub/i18n';
+import type { ActResult, BrowserWorker, PreparedForm } from '@ai-hub/orchestrator';
+import { createMockProvider } from '@ai-hub/providers';
+import type { Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { createEngine } from '../../api/src/engine.ts';
+import { createFakeBrowser, createTestServer, type TestServer } from '../../api/test/support.ts';
+import { findClipped } from '../e2e/layout-checks.ts';
+import {
+  enter,
+  expect,
+  expectAccessible,
+  notice,
+  PAGE_DIRECTORY,
+  startTask,
+  test as base,
+} from './fixtures.ts';
+
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+const LONG = 'panjang'.repeat(70);
+const TRICKY = '<b id="planted">x</b> \u202Egnp.exe';
+const FIELDS: PreparedForm['fields'] = [
+  { label: 'Nama peserta', name: 'nama', value: 'Peserta Contoh', isHidden: false },
+  { label: 'Catatan', name: 'catatan', value: LONG, isHidden: false },
+  { label: 'Telepon', name: 'telepon', value: '', isHidden: false },
+  { label: '', name: 'kegiatan', value: 'peta-kota', isHidden: true },
+  { label: 'Nama berkas', name: 'berkas', value: TRICKY, isHidden: false },
+];
+
+interface Gate {
+  /** The browser waits at the next action of this kind until `release`. */
+  readonly holdAt: (type: string) => { readonly reached: Promise<unknown>; release: () => void };
+  /** The next action of this kind ends like this. */
+  readonly answer: (type: string, result: ActResult) => void;
+  /** How long a model waits before each of its words. */
+  readonly writeEvery: (milliseconds: number) => void;
+}
+
+const createControlledBrowser = (): Gate & {
+  readonly browser: BrowserWorker;
+  readonly pause: () => Promise<void>;
+} => {
+  let held: { at: string; reached: () => void; open: Promise<unknown> } | undefined;
+  const answers = new Map<string, ActResult>();
+  let pauseMs = 5;
+  const fake = createFakeBrowser(async (type) => {
+    if (held?.at === type) {
+      const { reached, open } = held;
+      held = undefined;
+      reached();
+      await open;
+    }
+    const answer = answers.get(type);
+    answers.delete(type);
+    return answer ?? (type === 'screenshot' ? { outcome: 'done', image: PNG } : undefined);
+  });
+  return {
+    browser: {
+      isAvailable: () => true,
+      open: async (signal) => {
+        const session = await fake.open(signal);
+        return {
+          ...session,
+          prepareForm: async (button) => {
+            const form = await session.prepareForm(button);
+            return 'outcome' in form ? form : { ...form, fields: FIELDS };
+          },
+        };
+      },
+    },
+    holdAt: (at) => {
+      const reached = Promise.withResolvers<undefined>();
+      const open = Promise.withResolvers<undefined>();
+      held = { at, reached: () => reached.resolve(undefined), open: open.promise };
+      return { reached: reached.promise, release: () => open.resolve(undefined) };
+    },
+    answer: (type, result) => void answers.set(type, result),
+    writeEvery: (milliseconds) => {
+      pauseMs = milliseconds;
+    },
+    pause: () => new Promise((resolve) => setTimeout(resolve, pauseMs)),
+  };
+};
+
+const test = base.extend<object, { gate: Gate; server: TestServer; controlled: Controlled }>({
+  controlled: [
+    // eslint-disable-next-line no-empty-pattern -- Playwright reads the names of the fixtures here.
+    async ({}, use) => {
+      const { browser, pause, ...gate } = createControlledBrowser();
+      const server = await createTestServer({
+        engine: createEngine({
+          pauseMs: 20,
+          browser,
+          provider: createMockProvider({ pause }),
+        }),
+        pageDirectory: PAGE_DIRECTORY,
+      });
+      await use({ gate, server });
+      await server.stop();
+    },
+    { scope: 'worker', timeout: 60_000 },
+  ],
+  gate: [async ({ controlled }, use) => use(controlled.gate), { scope: 'worker' }],
+  server: [async ({ controlled }, use) => use(controlled.server), { scope: 'worker' }],
+});
+interface Controlled {
+  readonly gate: Gate;
+  readonly server: TestServer;
+}
+
+const steps = (page: Page) => page.locator('.task-log ol > li');
+const bar = (page: Page) => page.locator('.stop-bar');
+const press = (page: Page, name: string) => bar(page).getByRole('button', { name }).click();
+/** Everything that a second look at the same task has to show again. */
+const shownLog = async (page: Page) => (await steps(page).allInnerTexts()).join('\n');
+
+for (const locale of ['id', 'en'] as const) {
+  const t = createTranslator(locale);
+  const PICTURE = locale === 'id' ? 'tangkapan-layar-1.png' : 'screenshot-1.png';
+  const begin = async (page: Page, view: 'agent' | 'research' = 'agent', prompt = 'Daftarkan') => {
+    await page.goto(`/#${view}`);
+    await startTask(page, locale, prompt);
+  };
+
+  test.describe(`research and the controlled browser, ${locale}`, () => {
+    test.beforeEach(({ page, server }) => enter(page, server, { locale }));
+
+    test('shows the plan before the first action, asks with every value, and keeps the log', async ({
+      page,
+      gate,
+    }) => {
+      const first = gate.holdAt('open');
+      await page.goto('/#agent');
+      await expect(page.locator('main')).toContainText(t('browser.intro'));
+      await expect(page.locator('main')).toContainText(t('browser.keeps'));
+      await startTask(page, locale, 'Daftarkan');
+      await first.reached;
+      await expect(steps(page)).toHaveCount(9);
+      await expect(page.locator('.task-log')).toContainText(t('browser.plan'));
+      for (const step of await steps(page).all())
+        await expect(step).toContainText(t('browser.planned'));
+      await expect(steps(page).filter({ hasText: t('browser.needsApproval') })).toHaveCount(1);
+      await expectAccessible(page, 'plan');
+      first.release();
+
+      const dialog = page.getByRole('dialog');
+      await expect(dialog).toContainText(t('browser.approvalIntro'));
+      const values = dialog.locator('.sent-values dd');
+      await expect(values).toHaveText([
+        'Peserta Contoh',
+        LONG,
+        t('approval.emptyValue'),
+        'peta-kota',
+        '<b id="planted">x</b> [U+202E]gnp.exe',
+      ]);
+      await expect(page.locator('#planted')).toHaveCount(0);
+      await expect(dialog.locator('.sent-values dt').nth(3)).toContainText('kegiatan');
+      await expect(dialog.getByRole('button', { name: t('approval.deny') })).toBeFocused();
+      await expectAccessible(page, 'approval');
+      await dialog.getByRole('button', { name: t('approval.approve') }).click();
+
+      await expect(notice(page)).toContainText(t('server.runCompleted'));
+      await expect(notice(page)).not.toContainText(t('server.actionMissed'));
+      await expect(page.locator('.task-log')).toContainText(t('browser.log'));
+      await expect(steps(page).filter({ hasText: t('browser.done') })).toHaveCount(9);
+      // Each screenshot stands at its step, and nowhere else.
+      await expect(steps(page).nth(5)).toContainText(PICTURE);
+      await expect(page.getByText(PICTURE)).toHaveCount(1);
+      const name = PICTURE;
+      await steps(page)
+        .nth(5)
+        .getByRole('button', { name: t('artifact.preview', { name }) })
+        .click();
+      await expect(steps(page).nth(5).locator('img')).toBeVisible();
+
+      const downloading = page.waitForEvent('download');
+      await page.getByRole('button', { name: t('export.action') }).click();
+      const file = await readFile(await (await downloading).path(), 'utf8');
+      expect(file).toContain(t('browser.log'));
+      expect(file).toContain(PICTURE.replaceAll(/[-.]/g, String.raw`\$&`));
+      expect(file).toContain(t('research.passage', { text: '' }).slice(0, 8));
+
+      await page.reload();
+      await expect(steps(page).filter({ hasText: t('browser.done') })).toHaveCount(9);
+      await expectAccessible(page, 'log');
+    });
+
+    test('says what was refused, and that the rest was not done', async ({ page, gate }) => {
+      await begin(page);
+      await page
+        .getByRole('dialog')
+        .getByRole('button', { name: t('approval.deny') })
+        .click();
+      await expect(notice(page)).toContainText(t('server.runCompleted'));
+      await expect(steps(page).nth(6)).toContainText(t('browser.denied'));
+      await expect(steps(page).nth(7)).toContainText(t('browser.skipped'));
+
+      gate.answer('fill', { outcome: 'blocked', reason: 'sensitive_action' });
+      await begin(page);
+      const blocked = page.locator('.task-log').last().locator('ol > li').nth(3);
+      await expect(blocked).toContainText(t('browser.blocked'));
+      await expect(blocked).toContainText(t('browser.whySensitive'));
+    });
+
+    test('pauses, shows it in every view and after a reload, and goes on', async ({
+      page,
+      gate,
+    }) => {
+      const reading = gate.holdAt('read');
+      await begin(page);
+      await reading.reached;
+      await press(page, t('pause.action'));
+      await expect(notice(page)).toHaveText(t('pause.waiting'));
+      reading.release();
+      await expect(notice(page)).toHaveText(t('pause.on'));
+      const goOn = bar(page).getByRole('button', { name: t('pause.resume') });
+      await expect(goOn).toBeFocused();
+      const clock = bar(page).locator('.pause-time');
+      await expect(clock).toContainText(/ (?:10:00|9:5\d)/);
+      // Heard once, and not every second.
+      const heard = bar(page).locator('[aria-live]');
+      const minutes = locale === 'id' ? '10 menit' : '10 minutes';
+      await expect(heard).toHaveText(t('pause.left', { time: minutes }));
+      const before = await shownLog(page);
+      await expectAccessible(page, 'pause');
+
+      for (const view of ['settings', 'projects', 'chat/new']) {
+        await page.goto(`/#${view}`);
+        await expect(clock).toBeVisible();
+      }
+      await page.goto('/#agent');
+      await page.goBack();
+      await page.goto('/#conversations');
+      await page.reload();
+      await expect(notice(page)).toHaveText(t('pause.on'));
+      await page.locator('main a[href*="/"]').first().click();
+      await expect(steps(page)).toHaveCount(9);
+      expect(await shownLog(page)).toBe(before);
+
+      await press(page, t('pause.resume'));
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await expect(clock).toHaveCount(0);
+      // An open question is there again after a reload, with the same values.
+      await page.reload();
+      await expect(page.getByRole('dialog').locator('.sent-values dd').nth(1)).toHaveText(LONG);
+      await page
+        .getByRole('dialog')
+        .getByRole('button', { name: t('approval.approve') })
+        .click();
+      await expect(notice(page)).toContainText(t('server.runCompleted'));
+    });
+
+    test('another tab shows a paused task once the first one is closed', async ({
+      page,
+      context,
+      gate,
+    }) => {
+      const reading = gate.holdAt('read');
+      await begin(page);
+      await reading.reached;
+      await press(page, t('pause.action'));
+      reading.release();
+      await expect(notice(page)).toHaveText(t('pause.on'));
+      const address = page.url();
+      const before = await shownLog(page);
+      await page.close();
+      const second = await context.newPage();
+      await second.goto(address);
+      await expect(notice(second)).toHaveText(t('pause.on'));
+      await expect(steps(second)).toHaveCount(9);
+      expect(await shownLog(second)).toBe(before);
+      await press(second, t('run.stop'));
+      await expect(notice(second)).toContainText(t('server.runStopped'));
+    });
+
+    test('a stop in a pause keeps the screenshots and says so', async ({ page, gate }) => {
+      const picture = gate.holdAt('screenshot');
+      await begin(page);
+      await picture.reached;
+      await press(page, t('pause.action'));
+      picture.release();
+      await expect(notice(page)).toHaveText(t('pause.on'));
+      await press(page, t('run.stop'));
+      await expect(notice(page)).toContainText(t('server.runStopped'));
+      const answer = page.locator('.message-assistant');
+      await expect(answer).toContainText(t('browser.keeps'));
+      await expect(answer.locator('.task-log ol > li').nth(5)).toContainText(PICTURE);
+      await page.goto('/#studio');
+      await expect(page.locator('.created-files')).toContainText(PICTURE);
+    });
+
+    test('says that a decision, a pause or a going on came too late', async ({ page, gate }) => {
+      const refuse = (path: string) =>
+        page.route(path, (route) =>
+          route.fulfill({
+            status: 409,
+            json: ErrorSchema.parse({
+              code: 'INVALID_INPUT',
+              humanMessage: 'Too late',
+              requestId: crypto.randomUUID(),
+              retryable: false,
+              details: {},
+            }),
+          }),
+        );
+      await refuse('**/runs/*/decision');
+      await refuse('**/runs/*/pause');
+      const reading = gate.holdAt('read');
+      await begin(page);
+      await reading.reached;
+      await press(page, t('pause.action'));
+      await expect(notice(page)).toHaveText(t('pause.refused'));
+      await page.unroute('**/runs/*/pause');
+      await press(page, t('pause.action'));
+      reading.release();
+      await expect(notice(page)).toHaveText(t('pause.on'));
+      await refuse('**/runs/*/resume');
+      await press(page, t('pause.resume'));
+      await expect(notice(page)).toHaveText(t('pause.over'));
+      await page.unroute('**/runs/*/resume');
+      await press(page, t('pause.resume'));
+      const dialog = page.getByRole('dialog');
+      await dialog.getByRole('button', { name: t('approval.approve') }).click();
+      await expect(notice(page)).toHaveText(t('approval.late'));
+      await dialog.getByRole('button', { name: t('approval.stopTask') }).click();
+      await expect(notice(page)).toContainText(t('server.runStopped'));
+    });
+
+    for (const state of ['paused', 'waiting'] as const) {
+      test(`one button stops a ${state} task and a step of a workflow`, async ({ page, gate }) => {
+        gate.writeEvery(400);
+        try {
+          await page.goto('/#workflows/new');
+          await page.getByRole('textbox', { name: t('workflow.name') }).fill('Dua');
+          for (const index of [0, 1]) {
+            if (index > 0) await page.getByRole('button', { name: t('workflow.addStep') }).click();
+            const step = page.locator('.workflow-step').nth(index);
+            await step.getByRole('textbox', { name: t('workflow.stepTitle') }).fill(`L${index}`);
+            await step
+              .getByRole('textbox', { name: t('workflow.partText', { number: 1 }) })
+              .fill('Ceritakan');
+          }
+          await page.getByRole('button', { name: t('workflow.save'), exact: true }).click();
+          await expect(notice(page)).toContainText(t('workflow.savedNotice'));
+          const reading = gate.holdAt('read');
+          await begin(page);
+          await reading.reached;
+          await page.goto('/#workflows');
+          await page.getByRole('link', { name: 'Dua' }).first().click();
+          await page.getByRole('button', { name: t('workflow.check') }).click();
+          await page.getByRole('button', { name: t('workflow.accept', { credits: 10 }) }).click();
+          await expect(page).toHaveURL(/#workflows\/run\//);
+          await expect(page.getByText(t('workflow.statusRunning')).first()).toBeVisible();
+          const stopAll = page.getByRole('button', { name: t('run.stopAll') });
+          if (state === 'paused') {
+            await press(page, t('pause.action'));
+            reading.release();
+            await expect(notice(page)).toHaveText(t('pause.on'));
+            await stopAll.click();
+          } else {
+            reading.release();
+            await page
+              .getByRole('dialog')
+              .getByRole('button', { name: t('run.stopAll') })
+              .click();
+          }
+          await expect(notice(page)).toContainText(t('server.runStopped'));
+          await expect(page.locator('.page-title')).toContainText(t('workflow.statusCancelled'), {
+            timeout: 15_000,
+          });
+          await expect(bar(page)).toHaveCount(0);
+        } finally {
+          gate.writeEvery(5);
+        }
+      });
+    }
+
+    test('shows every page of a research task, and the passage of each claim', async ({ page }) => {
+      await begin(page, 'research', 'Rangkum kebiasaan minum kopi');
+      await expect(notice(page)).toContainText(t('server.runCompleted'));
+      const pages = page.locator('.task-log ul > li');
+      await expect(pages.filter({ hasText: t('research.used') }).first()).toBeVisible();
+      const blocked = pages.filter({ hasText: t('research.blocked') });
+      await expect(blocked.first()).toContainText(t('research.whyAddress'));
+      await expect(pages.filter({ hasText: t('research.failed') }).first()).toBeVisible();
+      await expect(page.locator('.task-log a')).toHaveCount(0);
+      const claims = page.locator('.sources li');
+      const passage = t('research.passage', { text: '' }).slice(0, 9);
+      for (const claim of await claims.all()) await expect(claim).toContainText(passage);
+      expect(await claims.count()).toBeGreaterThan(1);
+      await expectAccessible(page, 'research');
+    });
+
+    test('the plan, a pause, the question, the log and the pages fit every width in both themes', async ({
+      page,
+      gate,
+    }) => {
+      test.setTimeout(90_000);
+      const themes = locale === 'id' ? ['Gelap', 'Terang'] : ['Dark', 'Light'];
+      const fits = async (where: string): Promise<void> => {
+        for (const width of [320, 390, 768, 1440]) {
+          await page.setViewportSize({ width, height: 900 });
+          expect(await findClipped(page), `${where} at ${width}`).toEqual([]);
+        }
+        for (const name of themes) {
+          await page.getByRole('radio', { name }).first().check();
+          await page.evaluate(() =>
+            Promise.all(document.getAnimations().map((one) => one.finished)),
+          );
+          await expectAccessible(page, `${where}, ${name}`);
+        }
+      };
+      const reading = gate.holdAt('read');
+      await begin(page);
+      await reading.reached;
+      await press(page, t('pause.action'));
+      reading.release();
+      await expect(notice(page)).toHaveText(t('pause.on'));
+      await fits('a pause');
+      await press(page, t('pause.resume'));
+      const dialog = page.getByRole('dialog');
+      await expect(dialog).toBeVisible();
+      // 720 by 450 is a window of 1440 by 900 at 200%.
+      for (const size of [
+        { width: 720, height: 450 },
+        { width: 320, height: 900 },
+        { width: 1440, height: 900 },
+      ]) {
+        await page.setViewportSize(size);
+        expect(await findClipped(page), `the question at ${size.width}`).toEqual([]);
+      }
+      await dialog.getByRole('button', { name: t('approval.approve') }).click();
+      await expect(notice(page)).toContainText(t('server.runCompleted'));
+      await fits('the log');
+      await begin(page, 'research', 'Rangkum kebiasaan minum kopi');
+      await expect(notice(page)).toContainText(t('server.runCompleted'));
+      await fits('the pages');
+    });
+
+    test('the question fits a small and an enlarged window, and yes comes after the values', async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 320, height: 480 });
+      await begin(page);
+      const dialog = page.getByRole('dialog');
+      await expect(dialog).toBeVisible();
+      const sizes = await dialog.evaluate((own) => ({
+        top: own.scrollTop,
+        tooWide: own.scrollWidth - own.clientWidth,
+        cut: [...own.querySelectorAll('dd')].filter((dd) => dd.scrollWidth > dd.clientWidth).length,
+      }));
+      expect(sizes).toEqual({ top: 0, tooWide: 0, cut: 0 });
+      const approve = dialog.getByRole('button', { name: t('approval.approve') });
+      const last = dialog.locator('.sent-values dd').last();
+      expect(
+        await last.evaluate(
+          (dd, button) => dd.compareDocumentPosition(button) & 4,
+          await approve.elementHandle(),
+        ),
+      ).toBe(4);
+      await page.keyboard.press('Tab');
+      await expect(dialog.getByRole('button', { name: t('approval.stopTask') })).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(approve).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(notice(page)).toContainText(t('server.runCompleted'));
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    });
+  });
+
+  test(`a computer without a browser says so before the start, ${locale}`, async ({ browser }) => {
+    const server = await createTestServer({
+      engine: createEngine({ pauseMs: 5 }),
+      pageDirectory: PAGE_DIRECTORY,
+    });
+    const context = await browser.newContext({ baseURL: server.browser().origin });
+    try {
+      const page = await context.newPage();
+      await enter(page, server, { locale });
+      await page.goto('/#agent');
+      await expect(page.locator('main .warning')).toHaveText(t('browser.notInstalled'));
+      await expect(page.getByRole('button', { name: t('run.start') })).toBeDisabled();
+    } finally {
+      await context.close();
+      await server.stop();
+    }
+  });
+}

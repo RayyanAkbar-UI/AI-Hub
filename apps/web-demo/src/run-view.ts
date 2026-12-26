@@ -1,10 +1,14 @@
 import type {
   Artifact,
+  BrowserPlanStep,
+  BrowserStepResult,
   Citation,
   AnswerStage,
   LocalState,
   Message,
   RunEvent,
+  SourceCheck,
+  TaskType,
   UsedContext,
   Uuid,
 } from '@ai-hub/contracts';
@@ -38,26 +42,40 @@ export interface ActiveRun {
   /** The question that is being answered. */
   readonly questionId: Uuid | null;
   readonly modelId: string;
+  readonly taskType: TaskType;
   readonly lastSeq: number;
   readonly answers: readonly LiveAnswer[];
   readonly steps: readonly LiveStep[];
   readonly artifacts: readonly Artifact[];
   readonly citations: readonly Citation[];
+  /** Every page that a research task looked at or was refused. */
+  readonly sources: readonly SourceCheck[];
+  /** What a browser task wants to do. Null until it has said so. */
+  readonly plan: readonly BrowserPlanStep[] | null;
+  /** What really happened with the first steps of the plan. */
+  readonly log: readonly BrowserStepResult[];
+  /** When a pause ends the task. Null while it is not paused. */
+  readonly pausedUntil: string | null;
   readonly approval: PendingApproval | null;
   /** What the task was given from the project. Null if it did not ask for anything. */
   readonly usedContext: readonly UsedContext[] | null;
 }
 
-export const newRun = (modelId: string): ActiveRun => ({
+export const newRun = (modelId: string, taskType: TaskType = 'ask'): ActiveRun => ({
   runId: null,
   conversationId: null,
   questionId: null,
   modelId,
+  taskType,
   lastSeq: 0,
   answers: [],
   steps: [],
   artifacts: [],
   citations: [],
+  sources: [],
+  plan: null,
+  log: [],
+  pausedUntil: null,
   approval: null,
   usedContext: null,
 });
@@ -129,15 +147,19 @@ export const applyRunEvent = (run: ActiveRun, event: RunEvent): ActiveRun => {
     case 'run.completed':
     case 'run.failed':
     case 'run.cancelled':
-      return { ...next, approval: null };
+      return { ...next, approval: null, pausedUntil: null };
     case 'context.used':
       return { ...next, usedContext: event.payload.items };
-    // Nothing sends the next five yet. Their screens come with P5-03.
     case 'source.checked':
+      return { ...next, sources: [...run.sources, event.payload.source] };
     case 'browser.planned':
+      return { ...next, plan: event.payload.steps };
     case 'browser.step':
+      return { ...next, log: [...run.log, event.payload.step] };
     case 'run.paused':
+      return { ...next, pausedUntil: event.payload.expiresAt };
     case 'run.resumed':
+      return { ...next, pausedUntil: null };
     case 'run.started':
     case 'tool.requested':
     case 'usage.reported':
@@ -168,8 +190,16 @@ export const visibleRun = (
         contentParts.map((part) => (part.type === 'artifact_ref' ? part.artifactId : undefined)),
       ),
   );
+  /** A stored answer has the log of its task. */
+  const isLogStored = state.messages.some(
+    ({ runId, contentParts }) =>
+      runId !== undefined &&
+      runId === run.runId &&
+      contentParts.some(({ type }) => type === 'browser_step' || type === 'source_check'),
+  );
   return {
     ...run,
+    ...(isLogStored && { sources: [], plan: null, log: [] }),
     answers: run.answers.filter(({ messageId }) => !stored.has(messageId)),
     artifacts: run.artifacts.filter(({ id }) => !shown.has(id)),
   };

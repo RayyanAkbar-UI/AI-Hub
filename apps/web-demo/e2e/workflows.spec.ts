@@ -12,6 +12,7 @@ import {
   type Locale,
 } from './fixtures.ts';
 import { findClipped } from './layout-checks.ts';
+import { changeStored, storedState } from './stored-state.ts';
 
 const RUN_TIMEOUT = { timeout: 20_000 };
 
@@ -259,6 +260,32 @@ for (const locale of ['id', 'en'] as const) {
       await dialog.getByRole('button', { name: t('workflow.deleteConfirm') }).click();
       await expect(page.getByRole('status')).toHaveText(t('workflow.deletedNotice'));
       await expect(page.getByText(t('workflow.empty'))).toBeVisible();
+    });
+
+    test('keeps the version of another tab until the person has seen it', async ({ page }) => {
+      const { t, button, write, save, status } = actions(page, locale);
+      const name = page.getByRole('textbox', { name: t('workflow.name') });
+      const titles = async () => (await storedState(page)).workflows.map(({ title }) => title);
+      await write('Mingguan', ['ask']);
+      await save();
+      await page.getByRole('link', { name: t('workflow.editTitle') }).click();
+      await name.fill('Bulanan');
+      // The other tab saves, and this one has not heard of it when the person presses.
+      const { workflows } = await storedState(page);
+      await changeStored(page, {
+        workflows: workflows.map((item) => ({
+          ...item,
+          title: 'Tahunan',
+          updatedAt: new Date(Date.now() + 1_000).toISOString(),
+        })),
+      });
+      await button(t('workflow.save')).click();
+      await expect(status).toHaveText(t('workflow.changedNotice'));
+      await expect(page.getByText(t('workflow.changedElsewhere'))).toBeVisible();
+      await expect(name).toHaveValue('Bulanan');
+      expect(await titles()).toEqual(['Tahunan']);
+      await save();
+      expect(await titles()).toEqual(['Bulanan']);
     });
 
     test('goes on after a reload and never pays twice', async ({ page }) => {

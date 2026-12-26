@@ -80,10 +80,13 @@ describe('the storage of workflows', () => {
     const { client, workflows, epoch } = await open();
     const workflow = workflowOf(crypto.randomUUID());
     await workflows.save({ workflow, epoch });
-    const later = { ...workflow, title: ' New ', createdAt: '2027-01-01T00:00:00.000Z' };
+    const updatedAt = '2027-01-01T00:00:00.000Z';
+    const later = { ...workflow, title: ' New ', createdAt: updatedAt, updatedAt };
     await workflows.save({ workflow: later, epoch });
     // The time at which it was made does not change.
-    expect((await client.loadState()).workflows).toEqual([{ ...workflow, title: 'New' }]);
+    expect((await client.loadState()).workflows).toEqual([
+      { ...workflow, title: 'New', updatedAt },
+    ]);
     await workflows.delete({ id: workflow.id, epoch });
     await workflows.delete({ id: workflow.id, epoch });
     expect((await client.loadState()).workflows).toEqual([]);
@@ -106,6 +109,51 @@ describe('the storage of workflows', () => {
     const state = await client.loadState();
     expect(state.workflows).toHaveLength(WORKFLOW_LIMITS.workflows);
     expect(state.workflows[0]?.title).toBe('Changed');
+  });
+
+  it('is not replaced by an editor that has not seen the change', async () => {
+    const client = createMockClient({ store: createMemoryStateStore() });
+    const { epoch } = await client.loadState();
+    const id = crypto.randomUUID();
+    const save = (title: string, updatedAt: string, replaces?: string | null) =>
+      client.workflows?.save({
+        workflow: { ...workflowOf(id, title), updatedAt },
+        ...(replaces !== undefined && { replaces }),
+        epoch,
+      });
+    const titles = async () => (await client.loadState()).workflows.map(({ title }) => title);
+    const changed = { data: { code: 'INVALID_INPUT', details: { reason: 'workflow_changed' } } };
+    const [first, theirs, mine] = [AT, '2026-12-25T12:01:00.000Z', '2026-12-25T12:02:00.000Z'];
+    await save('First', first, null);
+    await save('Theirs', theirs, first);
+    await expect(save('Mine', mine, first)).rejects.toMatchObject(changed);
+    expect(await titles()).toEqual(['Theirs']);
+    await save('Mine', mine, theirs);
+    expect(await titles()).toEqual(['Mine']);
+    await client.workflows?.delete({ id, epoch });
+    await expect(save('Again', mine, mine)).rejects.toMatchObject(changed);
+    expect(await titles()).toEqual([]);
+  });
+
+  it.each([
+    ['within one tick of the clock', AT],
+    ['after the clock was set back', '2026-12-24T12:00:00.000Z'],
+  ])('is another version, also if it was changed %s', async (_, now) => {
+    const client = createMockClient({ store: createMemoryStateStore() });
+    const { epoch } = await client.loadState();
+    const workflow = workflowOf(crypto.randomUUID(), 'First');
+    const stored = async () => (await client.loadState()).workflows[0];
+    await client.workflows?.save({ workflow, replaces: null, epoch });
+    const theirs = { ...workflow, title: 'Theirs', updatedAt: now };
+    await client.workflows?.save({ workflow: theirs, replaces: workflow.updatedAt, epoch });
+    const mine = { ...workflow, title: 'Mine', updatedAt: now };
+    await expect(
+      client.workflows?.save({ workflow: mine, replaces: workflow.updatedAt, epoch }),
+    ).rejects.toMatchObject({ data: { details: { reason: 'workflow_changed' } } });
+    const current = await stored();
+    expect(current).toMatchObject({ title: 'Theirs' });
+    await client.workflows?.save({ workflow: mine, replaces: String(current?.updatedAt), epoch });
+    expect(await stored()).toMatchObject({ title: 'Mine' });
   });
 
   it('writes nothing in another epoch, and forgets everything with a reset', async () => {

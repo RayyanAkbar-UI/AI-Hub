@@ -114,7 +114,7 @@ export const ArtifactReference = ({
   arrived,
 }: {
   readonly id: Uuid;
-  readonly arrived?: Artifact;
+  readonly arrived?: Artifact | undefined;
 }) => {
   const { t } = usePreferences();
   const { samples, created } = useFiles();

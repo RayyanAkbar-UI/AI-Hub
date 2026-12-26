@@ -251,6 +251,79 @@ describe('the file of one conversation', () => {
     expect(text).toContain('1. Klaim · Sumber · https\\:\\/\\/contoh\\.invalid\\/a');
   });
 
+  it('has the pages, the passages and the log, as plain text in one line each', () => {
+    const step = (index: number, change: object) => ({
+      type: 'browser_step' as const,
+      step: {
+        index,
+        action: { type: 'read' as const },
+        outcome: 'done' as const,
+        reason: null,
+        screenshotId: null,
+        ...change,
+      },
+    });
+    const text = write(
+      [
+        question(2, null),
+        answer(3, 2, {
+          contentParts: [
+            { type: 'text', text: 'Jawab' },
+            { type: 'citation_ref', citationId: uuid(50) },
+            {
+              type: 'source_check',
+              source: {
+                url: 'https://a.example/',
+                title: '# A\n<b>',
+                outcome: 'used',
+                reason: null,
+              },
+            },
+            {
+              type: 'source_check',
+              source: {
+                url: 'http://192.168.1.1/admin',
+                title: null,
+                outcome: 'blocked',
+                reason: 'address_not_allowed',
+              },
+            },
+            step(0, { action: { type: 'follow_link', target: '[x](y)\n# Z' } }),
+            step(1, { action: { type: 'screenshot' }, screenshotId: uuid(51) }),
+            step(2, { action: { type: 'screenshot' }, screenshotId: uuid(52) }),
+            step(3, {
+              action: { type: 'submit', target: 'Masuk' },
+              outcome: 'blocked',
+              reason: 'sensitive_action',
+            }),
+            { type: 'artifact_ref', artifactId: uuid(51) },
+          ],
+        }),
+      ],
+      {
+        artifacts: [{ id: uuid(51), displayName: 'layar.png' }] as unknown as Artifact[],
+        citations: [
+          {
+            id: uuid(50),
+            linkedClaim: 'Klaim',
+            title: 'A',
+            sourceUrl: 'https://a.example/',
+            excerpt: 'Bagian <i>',
+          },
+        ] as unknown as LocalState['citations'],
+      },
+    );
+    expect(text).toContain(String.raw`· Kutipan: “Bagian \<i\>”`);
+    expect(text).toContain(String.raw`- \# A \<b\> · https\:\/\/a\.example\/: Dipakai`);
+    expect(text).toContain('Tidak dibuka · Alamat ini tidak boleh dibuka AI Hub.');
+    expect(text).toContain(String.raw`1. Mengikuti tautan “\[x\]\(y\) \# Z”: Selesai`);
+    expect(text).toContain(String.raw`2. Mengambil tangkapan layar: Selesai · layar\.png`);
+    expect(text).toContain('3. Mengambil tangkapan layar: Selesai · Berkas yang sudah dihapus');
+    expect(text).toContain('4. Mengirim formulir dengan tombol “Masuk”: Ditolak AI Hub');
+    expect(text.match(/layar\\\.png/g)).toHaveLength(1);
+    expect(headings(text)).toHaveLength(3);
+  });
+
   it('leaves out every other conversation, and its name says nothing about the content', () => {
     const other = { ...question(8, null, 'Percakapan lain'), conversationId: uuid(77) };
     expect(write([question(2, null), other])).not.toContain('Percakapan lain');

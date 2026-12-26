@@ -8,13 +8,14 @@ import {
   type Uuid,
 } from '@ai-hub/contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { isSuggestionChanged, simulatedAmount } from './task-request.ts';
+import { isBrowserMissing, isSuggestionChanged, simulatedAmount } from './task-request.ts';
 
 export interface ShownEstimate {
   readonly estimate: Estimate | null;
   readonly error: ErrorCode | null;
   /** The task names a suggestion that is not the current one. */
   readonly isSuggestionChanged?: boolean;
+  readonly isBrowserMissing?: boolean;
 }
 
 /**
@@ -74,6 +75,7 @@ export const useEstimate = (
               estimate: null,
               error: error instanceof AiHubError ? error.data.code : null,
               isSuggestionChanged: isSuggestionChanged(error),
+              isBrowserMissing: isBrowserMissing(error),
             }),
           );
         if (wanted.current === current) setLast({ key: current, result });

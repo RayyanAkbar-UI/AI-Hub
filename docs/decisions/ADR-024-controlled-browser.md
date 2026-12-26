@@ -69,7 +69,7 @@ ADR-023 fixes the actions, the limits and the approval of a browser task. It lea
 - If the server is ended by force, the profile of that moment can stay in the folder for temporary files. It holds only practice pages.
 - Only the texts of a page are read. There are no scripts, so a page that needs them stays empty.
 - Tested on Linux with Chrome. **Not tested on Windows or macOS.**
-- The page has no screens for this until P5-03.
+- While one tab carries a task, another open tab does not show its plan, pause or question. It shows them after the first tab is closed, and the stored log is the same everywhere (step C of P5-03).
 
 ## Rollback
 

@@ -40,7 +40,8 @@ export interface Workflows {
   readonly setDraft: (key: string, draft: WorkflowDraft | null) => void;
   readonly inputs: Unsaved['inputs'];
   readonly setInput: (workflowId: Uuid, input: string) => void;
-  readonly save: (workflow: Workflow) => Promise<boolean>;
+  /** Refused if another version than `seen` is stored, or if that one is gone. */
+  readonly save: (workflow: Workflow, seen: Workflow | undefined) => Promise<boolean>;
   readonly remove: (workflowId: Uuid) => Promise<boolean>;
   readonly removeRun: (runId: Uuid) => Promise<boolean>;
   /** Asks for the cost of every step. Rejects if there is no answer. */
@@ -179,11 +180,24 @@ export const useWorkflows = (
       [changeUnsaved],
     ),
     save: useCallback(
-      (workflow) =>
-        change(async (now) => store?.save({ workflow, epoch: now }), 'workflow_saved', {
-          INVALID_INPUT: 'workflow_limit',
-        }),
-      [change, store],
+      (workflow, seen) =>
+        change(
+          async (now) => {
+            try {
+              await store?.save({ workflow, replaces: seen?.updatedAt ?? null, epoch: now });
+            } catch (error) {
+              // Shows what is stored now, and with it the notice of the editor.
+              await client.loadState().catch(() => undefined);
+              throw error;
+            }
+          },
+          'workflow_saved',
+          {
+            INVALID_INPUT: ({ data }) =>
+              data.details.reason === 'workflow_changed' ? 'workflow_changed' : 'workflow_limit',
+          },
+        ),
+      [change, client, store],
     ),
     remove: useCallback(
       (id) => change(async (now) => store?.delete({ id, epoch: now }), 'workflow_deleted'),

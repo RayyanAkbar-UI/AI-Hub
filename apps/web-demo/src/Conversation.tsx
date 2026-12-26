@@ -15,7 +15,9 @@ import { stageText } from './demo-text.ts';
 import { useFiles } from './files.ts';
 import { usePreferences } from './preferences.tsx';
 import { ReadAloud } from './ReadAloud.tsx';
+import { plainText } from './plain-text.ts';
 import { QuestionActions, QuestionEditor } from './Question.tsx';
+import { BrowserLog, CheckedSources, ScreenshotsStay } from './TaskLog.tsx';
 import { UsedContext } from './UsedContext.tsx';
 import { creditsIn, groupMessages, textOf, type ActiveRun, type LiveAnswer } from './run-view.ts';
 
@@ -31,8 +33,14 @@ const Sources = ({ citations }: { readonly citations: readonly Citation[] }) => 
             <span>{citation.linkedClaim}</span>
             {/* Text and not a link, because the address of a sample source is invented. */}
             <span className="helper">
-              {citation.title} · <span className="mono">{citation.sourceUrl}</span>
+              {plainText(citation.title)} ·{' '}
+              <span className="mono">{plainText(citation.sourceUrl)}</span>
             </span>
+            {citation.excerpt !== undefined && (
+              <span className="helper">
+                {t('research.passage', { text: plainText(citation.excerpt) })}
+              </span>
+            )}
           </li>
         ))}
       </ol>
@@ -103,6 +111,13 @@ export const MessageCard = ({
       ? citations.filter((citation) => citation.id === part.citationId)
       : [],
   );
+  const log = message.contentParts.flatMap((part) =>
+    part.type === 'browser_step' ? [part.step] : [],
+  );
+  const checked = message.contentParts.flatMap((part) =>
+    part.type === 'source_check' ? [part.source] : [],
+  );
+  const screenshots = new Set(log.map(({ screenshotId }) => screenshotId));
   const time = (
     <time dateTime={message.createdAt}>{formatTimestamp(locale, message.createdAt)}</time>
   );
@@ -138,7 +153,10 @@ export const MessageCard = ({
       {message.contentParts.map((part, index) => {
         switch (part.type) {
           case 'artifact_ref':
-            return <ArtifactReference key={index} id={part.artifactId} />;
+            // A screenshot stands at its step.
+            return screenshots.has(part.artifactId) ? null : (
+              <ArtifactReference key={index} id={part.artifactId} />
+            );
           case 'attachment_ref': {
             const isIt = ({ id }: { readonly id: Uuid }): boolean => id === part.fileId;
             const file = samples.find(isIt) ?? stored?.find(isIt);
@@ -164,6 +182,11 @@ export const MessageCard = ({
         <AnswerNote stage={message.stage ?? null} hasFailed={message.ending === 'failed'} />
       )}
       <Sources citations={cited} />
+      <CheckedSources sources={checked} />
+      <BrowserLog log={log} />
+      {message.ending && log.some(({ screenshotId }) => screenshotId !== null) && (
+        <ScreenshotsStay />
+      )}
       {message.usedContext && <UsedContext items={message.usedContext} state={state} />}
       {message.role === 'assistant' && <ReadAloud id={message.id} text={textOf(message)} />}
       {actions}
@@ -372,10 +395,14 @@ export const Conversation = ({
         </div>
       )}
       <Progress run={run} />
-      {run.artifacts.map((artifact) => (
-        <ArtifactReference key={artifact.id} id={artifact.id} arrived={artifact} />
-      ))}
+      <BrowserLog plan={run.plan} log={run.log} arrived={run.artifacts} />
+      {run.artifacts
+        .filter(({ id: file }) => run.log.every(({ screenshotId }) => screenshotId !== file))
+        .map((artifact) => (
+          <ArtifactReference key={artifact.id} id={artifact.id} arrived={artifact} />
+        ))}
       <Sources citations={run.citations} />
+      <CheckedSources sources={run.sources} />
       {run.usedContext && <UsedContext items={run.usedContext} state={state} />}
       <div ref={liveEndRef} className="live-end" />
     </li>

@@ -20,8 +20,11 @@ const ANY_PRICE = {
   charge: { kind: 'simulated', simulatedCredits: simulatedCredits(0) },
 } as const;
 
-/** An action that the person approved, but that never happened because the run ended first. */
-const missedAction = (events: readonly RunEvent[], locale: Locale): ContentPart | undefined => {
+/**
+ * An action that the person approved, if the run ended before anything was said about it. It never
+ * happened, or the form was just being sent, and then nobody knows.
+ */
+const openAction = (events: readonly RunEvent[], locale: Locale): ContentPart | undefined => {
   const approved = events.find(
     ({ kind, payload }) => kind === 'tool.decided' && payload.outcome === 'approved',
   );
@@ -37,8 +40,21 @@ const missedAction = (events: readonly RunEvent[], locale: Locale): ContentPart 
         payload.completedSteps === payload.totalSteps),
   );
   if (isDone) return undefined;
-  const summary = createTranslator(locale)('server.actionMissed');
-  return { type: 'tool_call_result', toolCallId, outcome: 'denied', summary };
+  const t = createTranslator(locale);
+  const last = events.at(-1);
+  // This end is written here, so there may have been events that did not arrive.
+  const isUntold = last?.kind === 'run.failed' && last.payload.error.code === 'SERVER_FAILED';
+  const isSending = events.some(
+    ({ kind, seq, payload }) =>
+      kind === 'tool.progress' && seq > approved.seq && payload.stage === 'submitting_form',
+  );
+  return {
+    type: 'tool_call_result',
+    toolCallId,
+    ...(isSending || isUntold
+      ? { outcome: 'failed', summary: t('server.actionUnknown') }
+      : { outcome: 'denied', summary: t('server.actionMissed') }),
+  };
 };
 
 /**
@@ -92,7 +108,7 @@ export const recordRun = (
       return { ...answer, ...(isComplete && own && charge && { charge }) };
     });
   const citations = () => record.citations();
-  const missed = missedAction(events, locale);
+  const missed = openAction(events, locale);
   if (!missed) return { answers, citations };
   return {
     citations,

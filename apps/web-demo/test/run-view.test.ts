@@ -152,6 +152,51 @@ describe('applyRunEvent', () => {
     ]);
   });
 
+  it('collects the plan, the log and the pages, and knows until when a pause lasts', () => {
+    const steps = [
+      { action: { type: 'read' }, needsApproval: false },
+      { action: { type: 'submit', target: 'Daftar' }, needsApproval: true },
+    ] as const;
+    const step = {
+      index: 0,
+      action: { type: 'read' },
+      outcome: 'done',
+      reason: null,
+      screenshotId: null,
+    } as const;
+    const source = {
+      url: 'http://192.168.1.1/admin',
+      title: null,
+      outcome: 'blocked',
+      reason: 'address_not_allowed',
+    } as const;
+    const told: Body[] = [
+      { kind: 'browser.planned', payload: { toolCallId: uuid(3), steps: [...steps] } },
+      { kind: 'browser.step', payload: { toolCallId: uuid(3), step } },
+      { kind: 'source.checked', payload: { source } },
+      { kind: 'run.paused', payload: { expiresAt: at } },
+    ];
+    expect(play(...told)).toMatchObject({
+      plan: steps,
+      log: [step],
+      sources: [source],
+      pausedUntil: at,
+    });
+    expect(play(...told, { kind: 'run.resumed', payload: {} }).pausedUntil).toBeNull();
+    const ended = play(...told, { kind: 'run.cancelled', payload: { reason: 'timeout' } });
+    expect(ended.pausedUntil).toBeNull();
+
+    // A stored answer has the same log, so it is shown once.
+    const stored = message(4, { runId: RUN, contentParts: [{ type: 'browser_step', step }] });
+    const branch = branchOf([], null);
+    const state = stateWith([CONVERSATION], [stored]);
+    expect(visibleRun(play(...told), state, CONVERSATION, branch)).toMatchObject({
+      plan: null,
+      log: [],
+      sources: [],
+    });
+  });
+
   it('asks for no approval once the run has ended', () => {
     const run = play(
       {

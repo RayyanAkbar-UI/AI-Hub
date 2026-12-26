@@ -544,6 +544,35 @@ describe.skipIf(!canRunPostgres)('the client of the local server', () => {
     });
   });
 
+  it.each(['on a page that saw it', 'after a lost connection', 'after a reload'])(
+    'stores that nobody knows about a form that was just being sent, %s',
+    async (where) => {
+      const { profile, tab, client } = await enter();
+      const { id } = await begin(client, agent('slow-form'));
+      const { payload } = await until(client, id, 'tool.approval_required');
+      const { toolCallId } = payload;
+      if (where === 'after a lost connection') profile.fail(/events$/, 'lost', 2);
+      await client.decideApproval({ runId: id, toolCallId, decision: 'approve' });
+      let current = client;
+      if (where === 'after a reload') {
+        await profile.closeTab(tab);
+        profile.repair();
+        current = (await profile.openTab()).client();
+        await current.restore();
+      }
+      for await (const event of current.subscribe(id)) {
+        if (event.kind === 'tool.progress' && event.payload.stage === 'submitting_form') break;
+      }
+      await current.cancel(id);
+      expect((await current.loadState()).messages[1]?.contentParts).toContainEqual({
+        type: 'tool_call_result',
+        toolCallId,
+        outcome: 'failed',
+        summary: createTranslator('id')('server.actionUnknown'),
+      });
+    },
+  );
+
   it('shows the credits of a task whose question could not be stored', async () => {
     const { profile, client } = await enter();
     const { epoch, draft } = await client.loadState();

@@ -757,6 +757,8 @@ export const en = {
     'The question could not be stored in this browser, so its task was stopped on the server.',
   'server.actionMissed':
     'You approved the action, but it was not carried out because the task had ended.',
+  'server.actionUnknown':
+    'You approved the form, and the task ended while it was being sent. It may have been sent all the same.',
   'server.notStarted':
     'The last task did not reach the server, so it did not run and used no credits. Run it again if you still need it.',
   'server.notEnough':
@@ -1152,7 +1154,7 @@ export const en = {
   'schedule.history': 'Past times',
   'schedule.historyNote':
     'AI Hub keeps at most {count, number} times. If several times are missed at once, only the last {missed, number} of each schedule are listed.',
-  'schedule.historyEmpty': 'No time has come yet.',
+  'schedule.historyEmpty': 'No time has been run, skipped or missed yet.',
   'schedule.openRun': 'Open its run: {title}, {time}',
   'schedule.runGone': 'Its workflow run no longer exists.',
   'schedule.withWorkflow':
@@ -1234,4 +1236,65 @@ export const en = {
   'voice.noMicrophone': 'No microphone was found, or it cannot be used right now.',
   'voice.failed':
     'Speech could not be recognized this time. The microphone is closed, and nothing was added.',
+
+  'research.intro':
+    'Searches practice pages inside AI Hub and writes a report in which every claim has a passage. No real website is opened.',
+  'research.sources': 'Pages that were checked',
+  'research.used': 'Used',
+  'research.unused': 'Read, not used',
+  'research.blocked': 'Not opened',
+  'research.failed': 'Could not be read',
+  'research.whyUnused': 'No part of it fits the report.',
+  'research.whyAddress': 'AI Hub may not open this address.',
+  'research.whyRedirects': 'This address was redirected too many times.',
+  'research.whyNotFound': 'This page was not found.',
+  'research.whyTooLarge': 'This page is too large.',
+  'research.whyType': 'This is not a page of text.',
+  'research.whyTimeout': 'This page did not answer in time.',
+  'research.whyLimit': 'The limit of one task was reached.',
+  'research.passage': 'Passage: “{text}”',
+  'browser.intro':
+    'Opens a practice site inside AI Hub with a separate browser that has no window. No real website is opened, and nothing is sent without your approval.',
+  'browser.notInstalled':
+    'This task needs Chrome, Edge or Chromium on the computer that runs AI Hub, but none was found. AI Hub does not download or install a browser. You can still use every other part of AI Hub, and no demo credits were used.',
+  'browser.plan': 'Plan in the browser',
+  'browser.log': 'What was done in the browser',
+  'browser.needsApproval': 'Needs your approval',
+  'browser.open': 'Open {address}',
+  'browser.read': 'Read the page',
+  'browser.followLink': 'Follow the link “{target}”',
+  'browser.fill': 'Fill in “{target}” with “{value}”',
+  'browser.screenshot': 'Take a screenshot',
+  'browser.submit': 'Send the form with the button “{target}”',
+  'browser.planned': 'Not done yet',
+  'browser.done': 'Done',
+  'browser.denied': 'Not done, because you did not approve it',
+  'browser.skipped': 'Not done, because the plan ended before it',
+  'browser.blocked': 'Refused by AI Hub',
+  'browser.failed': 'Failed',
+  'browser.whyAddress': 'This address may not be opened.',
+  'browser.whySensitive':
+    'AI Hub does not sign in, fill in passwords, pay, buy, transfer, upload or delete.',
+  'browser.whyNotFound': 'There is not exactly one on the page.',
+  'browser.whyTimeout': 'It ran out of time.',
+  'browser.whyLate':
+    'It ran out of time. If you had approved it, the form may have been sent all the same.',
+  'browser.whyPage': 'The page cannot be used or has changed.',
+  'browser.keeps':
+    'Finished screenshots stay, also if the task is stopped. You can delete them in the Studio.',
+  'browser.approvalIntro':
+    'The separate browser asks for your approval. This action only happens on the practice site inside AI Hub.',
+  'approval.fields': 'What will be sent',
+  'approval.emptyValue': '(empty)',
+  'approval.late':
+    'This decision no longer counts, because its time ran out or it was already made. Nothing has changed.',
+  'pause.action': 'Pause',
+  'pause.resume': 'Continue task',
+  'pause.waiting': 'The task will stand still before its next step…',
+  'pause.on': 'The task is paused.',
+  'pause.left': 'Paused. Time left: {time}. After that the task is stopped.',
+  'pause.refused':
+    'This task cannot be paused now. It may be waiting for your decision, writing its report, or have ended.',
+  'pause.over': 'This pause is over, so the task cannot go on.',
+  'run.stopAll': 'Stop all tasks in this tab',
 } as const satisfies MessageCatalog;

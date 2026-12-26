@@ -28,6 +28,8 @@ const TEXTS = {
   // Here it always means that the consent on the screen was not the newest one.
   'error.forbidden': 'memory.changed',
   'view.documentsIntro': 'created.intro',
+  'view.researchIntro': 'research.intro',
+  'view.agentIntro': 'browser.intro',
   'view.studioIntro': 'created.mediaIntro',
   'stage.building_file': 'created.building',
   'stage.rendering': 'media.rendering',
