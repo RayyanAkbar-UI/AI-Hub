@@ -61,6 +61,10 @@ export const messageParams = {
   'extension.notRunning': { port: 'string' },
   'extension.notReady': { port: 'string' },
   'selection.tooLong': { limit: 'number' },
+  'suggestion.lowestCost': { count: 'number' },
+  'suggestion.lowestCostInTier': { tier: 'string' },
+  'suggestion.cost': { credits: 'number' },
+  'suggestion.noneInTier': { tier: 'string' },
 } as const satisfies Partial<Record<MessageKey, Readonly<Record<string, ParamType>>>>;
 
 type Declared = typeof messageParams;

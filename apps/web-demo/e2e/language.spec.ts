@@ -23,7 +23,7 @@ test('switches language without a reload or losing any user data', async ({ page
   await page.goto('/');
   await runTask(page, 'id', 'Jelaskan fotosintesis untuk saya');
   await chooseTheme(page, 'Terang');
-  await page.getByLabel('Model').selectOption({ label: 'Mock Model B' });
+  await page.getByLabel('Model').selectOption('mock-model-b');
   await page.getByRole('textbox', { name: text.id.prompt }).fill('Draf yang belum dikirim');
   const answers = page.locator('.message-text');
   const before = await answers.allTextContents();

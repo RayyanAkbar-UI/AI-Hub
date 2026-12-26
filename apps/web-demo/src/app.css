@@ -497,6 +497,30 @@ select {
   accent-color: var(--ah-accent);
 }
 
+.suggestion {
+  display: grid;
+  justify-items: start;
+  gap: var(--ah-space-3);
+  padding: var(--ah-space-4);
+  border: 1px solid var(--ah-border);
+  border-radius: var(--ah-radius-medium);
+  background: var(--ah-surface-raised);
+}
+
+.suggestion h2 {
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.suggestion-body {
+  display: grid;
+  gap: var(--ah-space-2);
+}
+
+.suggestion-body strong + .badge {
+  margin-inline-start: var(--ah-space-2);
+}
+
 .composer-actions {
   display: flex;
   flex-wrap: wrap;
@@ -733,6 +757,12 @@ select {
 
 .message-text {
   white-space: pre-wrap;
+}
+
+/* Belongs to the answer above it. */
+.message-review {
+  margin-inline-start: var(--ah-space-6);
+  border-inline-start: 3px solid var(--ah-control-border);
 }
 
 /* An answer that failed before its first word. */

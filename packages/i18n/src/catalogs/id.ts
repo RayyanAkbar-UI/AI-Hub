@@ -108,6 +108,44 @@ export const id = {
   'model.not_installed': 'belum terpasang',
   'model.not_authorized': 'belum ada izin',
   'model.unlisted': 'tidak ada dalam daftar',
+  'composer.thirdModel': 'Model ketiga',
+  'composer.noThirdModel': 'Tanpa model ketiga',
+  'composer.thirdBlocked':
+    'Model ketiga sudah dipilih untuk jawaban lain atau tidak tersedia. Pilih model lain, atau pilih tanpa model ketiga.',
+  'tier.economy': 'Hemat',
+  'tier.balanced': 'Seimbang',
+  'tier.frontier': 'Unggulan',
+  'suggestion.legend': 'Cara memilih model',
+  'suggestion.manual': 'Pilih sendiri',
+  'suggestion.title': 'Saran model',
+  'suggestion.loading': 'Mencari saran model…',
+  'suggestion.lowestCost':
+    '{count, plural, =1 {Hanya {count, number} model yang dapat mengerjakan tugas ini.} other {{count, number} model dapat mengerjakan tugas ini, dan model ini yang paling murah.}}',
+  'suggestion.lowestCostInTier': 'Model ini yang paling murah di tingkat {tier} untuk tugas ini.',
+  'suggestion.cost':
+    'Paling banyak {credits, plural, other {{credits, number} kredit demo}} untuk satu jawaban.',
+  'suggestion.sampleNote': 'Tingkat dan harga model dalam simulasi ini hanya contoh.',
+  'suggestion.noneCapable':
+    'Tidak ada model yang dapat mengerjakan tugas ini sekarang. Ubah tugas atau format hasilnya, atau minta saran lagi nanti.',
+  'suggestion.noneInTier':
+    'Tidak ada model di tingkat {tier} yang dapat mengerjakan tugas ini. AI Hub tidak menggantinya dengan tingkat lain. Pilih tingkat lain atau pilih model sendiri.',
+  'suggestion.failed': 'Saran model belum dapat dimuat. Minta saran lagi atau pilih model sendiri.',
+  'suggestion.retry': 'Minta saran lagi',
+  'suggestion.changed':
+    'Saran model telah berubah. Periksa model dan biayanya sebelum menjalankan tugas.',
+  'suggestion.changedNotice':
+    'Saran model telah berubah, jadi tugas belum dijalankan. Periksa model dan biayanya, lalu jalankan tugas lagi.',
+  'review.label': 'Pemeriksaan jawaban',
+  'review.none': 'Tanpa pemeriksaan',
+  'review.hint':
+    'Setelah jawaban selesai, model kedua ini memeriksanya. Biayanya sudah termasuk dalam perkiraan.',
+  'review.blocked':
+    'Model untuk pemeriksaan tidak tersedia atau sama dengan model yang menjawab. Pilih model lain, atau pilih tanpa pemeriksaan.',
+  'review.note':
+    'Model yang memeriksa juga bisa salah. Di sini pemeriksaannya hanya simulasi, jadi jawaban di atas belum benar-benar diperiksa.',
+  'review.failed':
+    'Pemeriksaan gagal, jadi jawaban di atas belum diperiksa. Jawaban itu tetap ada.',
+  'answer.failedNote': 'Model ini gagal menjawab, dan tidak ada model lain yang menggantikannya.',
   'composer.format': 'Format hasil',
   'composer.attachment': 'Lampiran contoh',
   'composer.noAttachment': 'Tanpa lampiran',

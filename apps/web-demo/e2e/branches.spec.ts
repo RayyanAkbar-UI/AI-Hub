@@ -312,7 +312,7 @@ for (const locale of ['id', 'en'] as const) {
       await expect(questions(page)).toHaveCount(0);
       expect((await storedState(page)).messages).toHaveLength(2);
 
-      await model.selectOption({ label: 'Mock Model B' });
+      await model.selectOption('mock-model-b');
       await button(page, 'reset.cancel').click();
       await expectCost(page);
       await button(page, 'run.start').click();

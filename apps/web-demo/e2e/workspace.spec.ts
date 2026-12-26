@@ -243,7 +243,7 @@ test('answers a question again with the other model and keeps the first answer',
   await page.goto('/');
   await runTask(page, 'id', 'Apa itu AI?');
   await page.getByRole('textbox').fill('Draf lain');
-  await page.getByLabel('Model').selectOption({ label: 'Mock Model B' });
+  await page.getByLabel('Model').selectOption('mock-model-b');
   await page.getByRole('button', { name: 'Jawab lagi' }).click();
   await expect(status(page)).toHaveText(text.id.completed);
   await expect(page.locator('.message-user')).toHaveCount(1);

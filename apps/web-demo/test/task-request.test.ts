@@ -13,6 +13,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { newTaskHref, parseRoute, routeHref, TASK_VIEWS } from '../src/route.ts';
 import {
+  MAX_OUTPUT_TOKENS,
   buildRequest,
   chosenModel,
   findSample,
@@ -277,5 +278,49 @@ describe('addresses', () => {
       expect(parseRoute(`#${view}`, ['credits', 'account'])).toEqual({ view });
       expect(parseRoute(routeHref({ view }), [view])).toEqual({ view });
     }
+  });
+});
+
+describe('a suggested model and a check', () => {
+  const requestFor = (taskType: 'ask' | 'compare', options: object, maxOutputTokens = 100) =>
+    buildRequest({
+      mode: 'mock',
+      prompt: 'Halo',
+      model: { ...model, maxOutputTokens },
+      options: {
+        taskType,
+        conversationId: null,
+        projectId: null,
+        additionalModelIds: taskType === 'compare' ? ['second', 'third'] : [],
+        outputFormat: null,
+        attachmentId: null,
+        useNotes: false,
+        ...options,
+      },
+      state,
+      uiLocale: 'id',
+    });
+
+  it('are named, and the length is the one that the suggestion was made for', () => {
+    const request = requestFor('ask', {
+      suggested: { modelId: model.id, preference: 'economy' },
+      reviewModelId: 'other',
+    });
+    expect(TaskRequestSchema.safeParse(request).error).toBeUndefined();
+    expect(request).toMatchObject({
+      routePreference: 'economy',
+      reviewModelId: 'other',
+      maxOutputTokens: MAX_OUTPUT_TOKENS,
+    });
+  });
+
+  it('are absent if the person chose the model, and a comparison has no check', () => {
+    const manual = requestFor('ask', { suggested: null, reviewModelId: null });
+    expect(manual).not.toHaveProperty('routePreference');
+    expect(manual).not.toHaveProperty('reviewModelId');
+    const compared = requestFor('compare', { reviewModelId: 'other' });
+    expect(compared).not.toHaveProperty('reviewModelId');
+    expect(compared.additionalModelIds).toEqual(['second', 'third']);
+    expect(TaskRequestSchema.safeParse(compared).error).toBeUndefined();
   });
 });
