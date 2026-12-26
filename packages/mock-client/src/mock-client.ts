@@ -52,6 +52,7 @@ import {
   createEmptyState,
   createLocalState,
   createSampleFiles,
+  createScheduleStore,
   createStepGuard,
   createWorkflowStore,
   hasAnswer,
@@ -995,6 +996,8 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
     ...methods,
 
     workflows: createWorkflowStore(local),
+
+    schedules: createScheduleStore(local),
 
     costOf: async (runId) => {
       const run = runs.get(runId);

@@ -32,6 +32,7 @@ import {
   changedRequest,
   createEmptyState,
   createLocalState,
+  createScheduleStore,
   createSampleFiles,
   createStepGuard,
   createWorkflowStore,
@@ -1367,6 +1368,8 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     },
 
     workflows: createWorkflowStore(local),
+
+    schedules: createScheduleStore(local),
 
     instructions: {
       save: async ({ id, title, text, isDefault, memoryRevision, epoch }) => {

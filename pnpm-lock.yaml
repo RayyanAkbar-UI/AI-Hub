@@ -440,6 +440,9 @@ importers:
       '@ai-hub/providers':
         specifier: workspace:*
         version: link:../providers
+      '@ai-hub/workflow':
+        specifier: workspace:*
+        version: link:../workflow
     devDependencies:
       fake-indexeddb:
         specifier: 6.2.9

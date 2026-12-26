@@ -15,6 +15,7 @@ import {
   type WorkflowStore,
 } from '@ai-hub/contracts';
 import type { LocalStateService } from './local-state.ts';
+import { withoutSchedules } from './schedule-store.ts';
 import { isQuestionOf } from './stored-task.ts';
 
 type Fail = LocalStateService<LocalState>['fail'];
@@ -32,6 +33,23 @@ const withRoom = (runs: readonly WorkflowRun[]): readonly WorkflowRun[] => {
   return runs.filter((run) => !oldest.includes(run));
 };
 
+/** Why a call was refused, for the page. */
+export type Refuse = (humanMessage: string, reason: string) => AiHubError;
+
+export const createRefuse =
+  (fail: Fail): Refuse =>
+  (humanMessage, reason) =>
+    new AiHubError({ ...fail('INVALID_INPUT', humanMessage).data, details: { reason } });
+
+/** Adds a run that `isNextWorkflowRun` has accepted as a new one. */
+export const withNewRun = <S extends LocalState>(state: S, run: WorkflowRun, refuse: Refuse): S => {
+  const others = withRoom(state.workflowRuns);
+  if (others.length >= WORKFLOW_LIMITS.runs) {
+    throw refuse('Too many runs are still open', 'too_many');
+  }
+  return { ...state, workflowRuns: [...others, run] };
+};
+
 /**
  * Workflows and their runs in the state of this browser. Every rule is checked in the transaction
  * that writes, so it also holds between tabs that know nothing of each other.
@@ -41,8 +59,7 @@ export const createWorkflowStore = <S extends LocalState>({
   enqueue,
   commit,
 }: Pick<LocalStateService<S>, 'fail' | 'enqueue' | 'commit'>): WorkflowStore => {
-  const refuse = (humanMessage: string, reason: string): AiHubError =>
-    new AiHubError({ ...fail('INVALID_INPUT', humanMessage).data, details: { reason } });
+  const refuse = createRefuse(fail);
 
   return {
     save: ({ workflow: input, epoch }) =>
@@ -70,7 +87,10 @@ export const createWorkflowStore = <S extends LocalState>({
       enqueue(() =>
         commit(epoch, (state) =>
           state.workflows.some((workflow) => workflow.id === id)
-            ? { ...state, workflows: state.workflows.filter((workflow) => workflow.id !== id) }
+            ? {
+                ...withoutSchedules(state, ({ workflowId }) => workflowId === id),
+                workflows: state.workflows.filter((workflow) => workflow.id !== id),
+              }
             : state,
         ),
       ),
@@ -95,11 +115,7 @@ export const createWorkflowStore = <S extends LocalState>({
               workflowRuns: state.workflowRuns.map((item) => (item === stored ? run : item)),
             };
           }
-          const others = withRoom(state.workflowRuns);
-          if (others.length >= WORKFLOW_LIMITS.runs) {
-            throw refuse('Too many runs are still open', 'too_many');
-          }
-          return { ...state, workflowRuns: [...others, run] };
+          return withNewRun(state, run, refuse);
         }),
       ),
 

@@ -8,6 +8,7 @@ import {
   type ErrorCode,
   type LanguagePreference,
   type LocalState,
+  type Occurrence,
   type RunEvent,
   type TaskRequest,
   type Uuid,
@@ -76,6 +77,11 @@ export interface WorkflowRunner {
     readonly input: string;
     /** What the person has accepted for all steps together, after a dry run. */
     readonly maxCharge: Charge;
+    /**
+     * The planned time that this run is for. Its decision and the run are stored together, so it is
+     * refused with `details.reason = "already_decided"` if another tab was first.
+     */
+    readonly planned?: { readonly scheduleId: Uuid; readonly dueAt: string };
     readonly epoch: Uuid;
   }) => Promise<WorkflowRun>;
   /**
@@ -488,13 +494,27 @@ export const createWorkflowRunner = (options: WorkflowRunnerOptions): WorkflowRu
         newId,
       }),
 
-    create: async ({ workflow: given, input, maxCharge, epoch }) => {
+    create: async ({ workflow: given, input, maxCharge, planned, epoch }) => {
       const workflow = requireWorkflow(given, input);
       const run = WorkflowRunSchema.safeParse(
         newRun({ id: newId(), workflow, input, maxCharge, at: at() }),
       );
       if (!run.success) throw fail('INVALID_INPUT', 'The workflow cannot start like this');
-      await store().saveRun({ run: run.data, epoch });
+      if (!planned) {
+        await store().saveRun({ run: run.data, epoch });
+        return run.data;
+      }
+      if (!client.schedules) {
+        throw fail('CAPABILITY_UNAVAILABLE', 'This service stores no schedules');
+      }
+      const occurrence: Occurrence = {
+        ...planned,
+        outcome: 'started',
+        workflowRunId: run.data.id,
+        maxCharge,
+        decidedAt: at(),
+      };
+      await client.schedules.decide({ occurrence, run: run.data, epoch });
       return run.data;
     },
 
