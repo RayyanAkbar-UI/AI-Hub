@@ -89,10 +89,16 @@ fn close_when_saved(window: &WebviewWindow) {
     if page == Some(Page::Unsaved) {
         let _ = window.eval("dispatchEvent(new Event('ai-hub:close-refused'))");
         window.state::<IsClosing>().0.store(false, Ordering::SeqCst);
-    } else if window.destroy().is_err() {
+    } else {
         // This thread reaches the window through a hidden window of the program. A tool such as
-        // taskkill can close that one instead of the visible one. Nothing but ending the program
-        // is left then. The page could not be asked, but it had the 3 seconds to store the text.
+        // taskkill can close that one instead of the visible one, also at the moment in which the
+        // visible one closes. The request is then lost, or the program waits forever without any
+        // window. So this repeats the request until the program has ended. Once the hidden window
+        // is gone, the request fails, and nothing but ending the program is left. If the page
+        // could not be asked, it had the 3 seconds to store the text.
+        while window.destroy().is_ok() {
+            thread::sleep(Duration::from_millis(100));
+        }
         window.app_handle().exit(0);
     }
 }
