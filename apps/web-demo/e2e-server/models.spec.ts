@@ -124,12 +124,18 @@ for (const locale of ['id', 'en'] as const) {
           }),
         { times: 1 },
       );
+      // The page asks again, and nothing can start until the new suggestion has its cost.
+      const isReady = page
+        .waitForResponse(SUGGESTION)
+        .then(() => page.waitForRequest('**/api/v1/estimates'))
+        .then((request) => request.response());
       await startTask(page, locale, 'Halo');
       await expect(notice(page)).toHaveText(t('suggestion.changedNotice'));
       await expect(page.locator('.message')).toHaveCount(0);
       await expect(page.getByRole('textbox', { name: t('composer.promptLabel') })).toHaveValue(
         'Halo',
       );
+      await isReady;
       await expect(cost(page)).toHaveText(t('billing.estimate', { credits: 2 }));
       await start(page).click();
       await expect(notice(page)).toContainText(credits(2, 0));
