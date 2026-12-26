@@ -96,6 +96,8 @@ export const createEmptyState = (newId: () => Uuid): LocalState => ({
   instructions: [],
   workflows: [],
   workflowRuns: [],
+  schedules: [],
+  occurrences: [],
   draft: { text: '', taskType: 'ask', modelId: null, editId: newId() },
   simulatedCreditBalance: simulatedCredits(0),
 });
@@ -265,7 +267,7 @@ export const withAnswers = <S extends LocalState>(
     ({ id, role, parentId }) =>
       id === questionId || (role === 'assistant' && parentId === questionId),
   );
-  const messages = answers.map(({ id, modelId, stage, contentParts, ending }): Message => ({
+  const messages = answers.map(({ id, modelId, stage, contentParts, ending, charge }): Message => ({
     id,
     conversationId,
     role: 'assistant',
@@ -277,6 +279,7 @@ export const withAnswers = <S extends LocalState>(
     runId,
     ...(stage && { stage }),
     ...(ending && { ending }),
+    ...(charge && { charge }),
   }));
   // The same sample source can belong to several answers.
   const added = record

@@ -24,6 +24,7 @@ import {
   type FakeBehavior,
 } from '../../providers/test/fake-ollama.ts';
 import {
+  capabilitiesOf,
   createTaskRecord,
   estimateTask,
   planTask,
@@ -311,6 +312,17 @@ describe('tasks outside mock mode', () => {
     expect(() => planTask(requestFor(local, { taskType }), () => price)).toThrow(
       'CAPABILITY_UNAVAILABLE',
     );
+  });
+
+  it('refuses the options and the audio of contract 2.9.0 until they are built', () => {
+    const simulated = { ...local, mode: 'mock' as const };
+    const image = { taskType: 'studio', outputFormat: 'image' } as const;
+    expect(() => planTask(requestFor(simulated, { ...image, media: { count: 2 } }))).toThrow(
+      'CAPABILITY_UNAVAILABLE',
+    );
+    const audio = requestFor(simulated, { taskType: 'studio', outputFormat: 'audio' });
+    expect(() => planTask(audio)).toThrow('CAPABILITY_UNAVAILABLE');
+    expect(() => capabilitiesOf(audio)).toThrow('CAPABILITY_UNAVAILABLE');
   });
 
   it('refuses a price of the wrong kind, and two price lists in one task', () => {

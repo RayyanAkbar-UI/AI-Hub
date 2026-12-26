@@ -35,10 +35,22 @@ export type TaskType = z.infer<typeof TaskTypeSchema>;
 /** Files of the task types `create` and `studio`. */
 export const OUTPUT_FORMATS = {
   create: ['docx', 'xlsx', 'pptx', 'pdf'],
-  studio: ['image', 'video'],
+  studio: ['image', 'video', 'audio'],
 } as const;
 export const OutputFormatSchema = z.enum([...OUTPUT_FORMATS.create, ...OUTPUT_FORMATS.studio]);
 export type OutputFormat = z.infer<typeof OutputFormatSchema>;
+
+/** What the task type `studio` can be asked for. Costs rise with `count`. */
+export const MEDIA_LIMITS = { images: 4, seconds: 30 } as const;
+export const MediaOptionsSchema = z.strictObject({
+  /** More than one only for images. */
+  count: z.int().positive().max(MEDIA_LIMITS.images),
+  /** Only for images. */
+  shape: z.enum(['square', 'portrait', 'landscape']).optional(),
+  /** Only for video and audio. */
+  seconds: z.int().positive().max(MEDIA_LIMITS.seconds).optional(),
+});
+export type MediaOptions = z.infer<typeof MediaOptionsSchema>;
 
 /** With the model of the request, that makes three at most. */
 export const MAX_ADDITIONAL_MODELS = 2;
@@ -117,6 +129,8 @@ export const TaskRequestSchema = z
     demoSample: z.enum(DEMO_SAMPLES).optional(),
     attachmentIds: z.array(UuidSchema).max(MAX_ATTACHMENTS),
     outputFormat: OutputFormatSchema.optional(),
+    /** Needs the task type `studio` and an `outputFormat`. */
+    media: MediaOptionsSchema.optional(),
     memoryScope: MemoryScopeSchema,
     /**
      * `LocalState.memoryRevision` when the person asked. A task that uses notes, uploaded files or
@@ -177,7 +191,17 @@ export const TaskRequestSchema = z
   .refine(({ taskType, outputFormat }) => !outputFormat || acceptsFormat(taskType, outputFormat), {
     error: 'The task type cannot produce this format',
     path: ['outputFormat'],
-  });
+  })
+  .refine(
+    ({ taskType, outputFormat, media }) =>
+      !media ||
+      (taskType === 'studio' &&
+        outputFormat !== undefined &&
+        (outputFormat === 'image'
+          ? media.seconds === undefined
+          : media.count === 1 && media.shape === undefined)),
+    { error: 'These options do not fit the format', path: ['media'] },
+  );
 export type TaskRequest = z.infer<typeof TaskRequestSchema>;
 
 /**

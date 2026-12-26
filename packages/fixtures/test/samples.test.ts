@@ -38,6 +38,8 @@ const SIGNATURES: Readonly<Record<string, readonly [mime: string, start: string]
 describe('sample files', () => {
   it('exist for every format in both languages, with a preview', () => {
     for (const format of [...OUTPUT_FORMATS.create, ...OUTPUT_FORMATS.studio]) {
+      // Came with contract 2.9.0 and is refused until P5-02 builds it.
+      if (format === 'audio') continue;
       const [id, en] = [sampleFileFor(format, 'id'), sampleFileFor(format, 'en')];
       if (!id || !en) throw new Error(`No ${format} file`);
       expect(id.displayName).toMatch(/^contoh-/);

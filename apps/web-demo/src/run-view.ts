@@ -132,6 +132,12 @@ export const applyRunEvent = (run: ActiveRun, event: RunEvent): ActiveRun => {
       return { ...next, approval: null };
     case 'context.used':
       return { ...next, usedContext: event.payload.items };
+    // Nothing sends the next five yet. Their screens come with P5-03.
+    case 'source.checked':
+    case 'browser.planned':
+    case 'browser.step':
+    case 'run.paused':
+    case 'run.resumed':
     case 'run.started':
     case 'tool.requested':
     case 'usage.reported':

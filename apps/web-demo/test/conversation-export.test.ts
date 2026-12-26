@@ -1,4 +1,11 @@
-import type { Artifact, LocalState, Message, ModelDescriptor, Uuid } from '@ai-hub/contracts';
+import {
+  simulatedCredits,
+  type Artifact,
+  type LocalState,
+  type Message,
+  type ModelDescriptor,
+  type Uuid,
+} from '@ai-hub/contracts';
 import { createTranslator } from '@ai-hub/i18n';
 import { describe, expect, it } from 'vitest';
 import {
@@ -111,6 +118,15 @@ describe('the file of one conversation', () => {
     expect(text).toContain('Lanjutan dari pertanyaan 1, versi 2');
     expect(text.match(/Jawaban ini tidak selesai/g)).toHaveLength(1);
     for (let n = 2; n < 10; n += 1) if (n !== 6) expect(text).toContain(` ${n}\n`);
+  });
+
+  it('has the cost of an answer if it is known, and claims none otherwise', () => {
+    const charge = { kind: 'simulated', simulatedCredits: simulatedCredits(12) } as const;
+    const messages = [question(2, null), answer(3, 2), answer(4, 2, { charge })];
+    const id = write(messages);
+    expect(id.match(/^Biaya: .*$/gm)).toEqual(['Biaya: 12 kredit demo']);
+    expect(id.indexOf('Biaya')).toBeGreaterThan(id.indexOf('Jawab 4'));
+    expect(write(messages, { locale: 'en' })).toContain('Cost: 12 demo credits');
   });
 
   it('keeps a question whose answer is missing', () => {

@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import { BrowserStepResultSchema } from './browser.ts';
 import { LocaleSchema } from './locale.ts';
+import { ChargeSchema } from './money.ts';
 import {
   AnswerStageSchema,
   ModelIdSchema,
@@ -8,6 +10,7 @@ import {
   TimestampSchema,
   UuidSchema,
 } from './primitives.ts';
+import { SourceCheckSchema } from './research.ts';
 
 export const ContentPartSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('text'), text: z.string() }),
@@ -21,6 +24,10 @@ export const ContentPartSchema = z.discriminatedUnion('type', [
     outcome: z.enum(['succeeded', 'failed', 'denied']),
     summary: z.string().max(2_000),
   }),
+  /** A source of a research report, also one that could not be used. */
+  z.strictObject({ type: z.literal('source_check'), source: SourceCheckSchema }),
+  /** One line of the log of a browser task. */
+  z.strictObject({ type: z.literal('browser_step'), step: BrowserStepResultSchema }),
 ]);
 export type ContentPart = z.infer<typeof ContentPartSchema>;
 
@@ -73,6 +80,12 @@ export const MessageSchema = z.strictObject({
   ending: z.enum(['stopped', 'failed']).optional(),
   /** What this answer was given from the project. Absent if the task did not ask for it. */
   usedContext: UsedContextListSchema.optional(),
+  /**
+   * What this answer cost, and for a task with one answer also its tool. Only an answer of a completed
+   * task whose cost is confirmed has it. Absent means that the cost is not known here, not that it
+   * is zero.
+   */
+  charge: ChargeSchema.optional(),
 });
 export type Message = z.infer<typeof MessageSchema>;
 
@@ -160,6 +173,8 @@ export const CitationSchema = z.strictObject({
   retrievedAt: TimestampSchema,
   excerptSha256: Sha256Schema,
   linkedClaim: z.string().min(1).max(2_000),
+  /** The passage that supports the claim, exactly as it was read. `excerptSha256` is its hash. */
+  excerpt: z.string().min(1).max(1_000).optional(),
   /** `mock` marks a demo fixture that was never retrieved from the web. */
   sourceMode: RunModeSchema,
 });

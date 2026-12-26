@@ -17,6 +17,8 @@ export interface RecordedAnswer extends Omit<PlannedAnswer, 'price'> {
   readonly id: Uuid;
   readonly contentParts: readonly ContentPart[];
   readonly ending?: NonNullable<Message['ending']>;
+  /** Of a complete answer. Whoever stores a task that did not complete leaves it out. */
+  readonly charge?: Charge;
 }
 
 export interface TaskRecord {
@@ -68,10 +70,8 @@ export const createTaskRecord = (
   const citations: Citation[] = [];
   const artifacts: Artifact[] = [];
   const isSingle = answers.length === 1;
-  const charge = (): Charge => {
-    if (isSingle) return answers[0]?.result === 'completed' ? plan.charge : noCharge(plan.charge);
-    return answers.reduce((sum, answer) => addCharges(sum, answer.charge), noCharge(plan.charge));
-  };
+  const charge = (): Charge =>
+    answers.reduce((sum, answer) => addCharges(sum, answer.charge), noCharge(plan.charge));
 
   const update = (id: Uuid | undefined, change: (answer: (typeof answers)[number]) => void) => {
     const answer = id === undefined ? answers[0] : answers.find((item) => item.id === id);
@@ -117,13 +117,19 @@ export const createTaskRecord = (
       }
     },
     finish: (result) => {
-      if (isSingle) update(undefined, (answer) => (answer.result = result));
+      if (!isSingle) return;
+      update(undefined, (answer) => {
+        answer.result = result;
+        // The only answer also pays for the tool.
+        answer.charge = result === 'completed' ? plan.charge : noCharge(plan.charge);
+      });
     },
     answers: () =>
-      answers.flatMap(({ id, modelId, stage, parts, hasStarted, result }) => {
+      answers.flatMap(({ id, modelId, stage, parts, hasStarted, result, charge }) => {
         if (!result && !hasStarted && parts.length === 0) return [];
         const ending = result === 'failed' ? 'failed' : result ? undefined : 'stopped';
-        return [{ id, modelId, stage, contentParts: [...parts], ...(ending && { ending }) }];
+        const outcome: Pick<RecordedAnswer, 'ending' | 'charge'> = ending ? { ending } : { charge };
+        return [{ id, modelId, stage, contentParts: [...parts], ...outcome }];
       }),
     citations: () => citations,
     artifacts: () => artifacts,

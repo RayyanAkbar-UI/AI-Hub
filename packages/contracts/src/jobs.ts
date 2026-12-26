@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BrowserPlanSchema, BrowserStepResultSchema } from './browser.ts';
 import { ArtifactSchema, CitationSchema, UsedContextListSchema } from './content.ts';
 import { ErrorSchema } from './errors.ts';
 import { ChargeSchema } from './money.ts';
@@ -11,12 +12,15 @@ import {
   TimestampSchema,
   UuidSchema,
 } from './primitives.ts';
+import { SourceCheckSchema } from './research.ts';
 import { TaskTypeSchema, UsageSchema } from './tasks.ts';
 
 export const JobStatusSchema = z.enum([
   'queued',
   'running',
   'waiting_approval',
+  /** By the person, for a limited time. Only research and browser tasks. */
+  'paused',
   'completed',
   'failed',
   'cancelled',
@@ -25,8 +29,9 @@ export type JobStatus = z.infer<typeof JobStatusSchema>;
 
 const JOB_TRANSITIONS: Readonly<Record<JobStatus, readonly JobStatus[]>> = {
   queued: ['running', 'failed', 'cancelled'],
-  running: ['waiting_approval', 'completed', 'failed', 'cancelled'],
+  running: ['waiting_approval', 'paused', 'completed', 'failed', 'cancelled'],
   waiting_approval: ['running', 'failed', 'cancelled'],
+  paused: ['running', 'failed', 'cancelled'],
   completed: [],
   failed: [],
   cancelled: [],
@@ -131,6 +136,12 @@ export const RunEventSchema = z.discriminatedUnion('kind', [
     kind: z.literal('citation.added'),
     payload: z.strictObject({ citation: CitationSchema }),
   }),
+  /** Sent once for every source that a research task looked at or was refused. */
+  z.strictObject({
+    ...envelope,
+    kind: z.literal('source.checked'),
+    payload: z.strictObject({ source: SourceCheckSchema }),
+  }),
   z.strictObject({
     ...envelope,
     kind: z.literal('tool.requested'),
@@ -146,6 +157,11 @@ export const RunEventSchema = z.discriminatedUnion('kind', [
       /** Known actions are shown in the current language. Others show `action` as it is. */
       actionCode: CodeSchema.optional(),
       destination: z.string().max(500).nullable(),
+      /** Exactly what would be sent. The approval covers these values and nothing else. */
+      fields: z
+        .array(z.strictObject({ label: z.string().min(1).max(200), value: z.string().max(500) }))
+        .max(20)
+        .optional(),
       worstCaseCharge: ChargeSchema.nullable(),
       expiresAt: TimestampSchema,
     }),
@@ -170,6 +186,25 @@ export const RunEventSchema = z.discriminatedUnion('kind', [
       totalSteps: z.int().positive().nullable(),
     }),
   }),
+  /** Everything that a browser task wants to do. Sent once, before its first action. */
+  z.strictObject({
+    ...envelope,
+    kind: z.literal('browser.planned'),
+    payload: z.strictObject({ toolCallId: UuidSchema, steps: BrowserPlanSchema }),
+  }),
+  /** Sent once for every action of the plan, in its order. */
+  z.strictObject({
+    ...envelope,
+    kind: z.literal('browser.step'),
+    payload: z.strictObject({ toolCallId: UuidSchema, step: BrowserStepResultSchema }),
+  }),
+  /** Nothing happens until `run.resumed`. After `expiresAt`, the run is cancelled as `timeout`. */
+  z.strictObject({
+    ...envelope,
+    kind: z.literal('run.paused'),
+    payload: z.strictObject({ expiresAt: TimestampSchema }),
+  }),
+  z.strictObject({ ...envelope, kind: z.literal('run.resumed'), payload: z.strictObject({}) }),
   z.strictObject({
     ...envelope,
     kind: z.literal('artifact.ready'),

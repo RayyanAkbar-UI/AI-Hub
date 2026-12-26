@@ -87,6 +87,8 @@ describe('data of contract 2.0.0 and 2.1.0', () => {
       instructions: [],
       workflows: [],
       workflowRuns: [],
+      schedules: [],
+      occurrences: [],
     });
   });
 

@@ -15,6 +15,7 @@ import { stageText } from './demo-text.ts';
 import { useFiles } from './files.ts';
 import { usePreferences } from './preferences.tsx';
 import { QuestionActions, QuestionEditor } from './Question.tsx';
+import { simulatedAmount } from './task-request.ts';
 import { UsedContext } from './UsedContext.tsx';
 import { groupMessages, textOf, type ActiveRun, type LiveAnswer } from './run-view.ts';
 
@@ -118,6 +119,9 @@ export const MessageCard = ({
               <CircleAlert size={14} aria-hidden="true" />
               {t(message.ending === 'stopped' ? 'history.stopped' : 'history.failed')}
             </span>
+          )}
+          {message.charge && (
+            <span>{t('answer.cost', { credits: simulatedAmount(message.charge) })}</span>
           )}
           {time}
         </AnswerMeta>

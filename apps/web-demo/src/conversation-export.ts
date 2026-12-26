@@ -8,6 +8,7 @@ import type {
 } from '@ai-hub/contracts';
 import { formatTimestamp, type Translate } from '@ai-hub/i18n';
 import { turnsOf } from './branches.ts';
+import { simulatedAmount } from './task-request.ts';
 
 export interface ConversationExport {
   readonly conversation: Conversation;
@@ -153,6 +154,7 @@ export const exportConversation = ({
       ...(message.stage === 'review' ? [t(message.ending ? 'review.failed' : 'review.note')] : []),
       ...(text === '' ? [] : [verbatim(text)]),
       ...(message.ending ? [`**${t('export.unfinished')}**`] : []),
+      ...(message.charge ? [t('answer.cost', { credits: simulatedAmount(message.charge) })] : []),
       ...describeParts(message),
       ...(sources.length > 0
         ? [

@@ -13,6 +13,7 @@ import type { Job, RunEvent } from './jobs.ts';
 import type { Locale } from './locale.ts';
 import type { ModelDescriptor, ModelSuggestion } from './models.ts';
 import type { RunMode, Uuid } from './primitives.ts';
+import type { Occurrence, Schedule } from './schedules.ts';
 import type { SuggestModelRequest } from './server.ts';
 import type { Draft, LocalState } from './state.ts';
 import type { Estimate, TaskRequest, Usage } from './tasks.ts';
@@ -178,6 +179,24 @@ export interface WorkflowStore {
   deleteRun(input: DeleteInput): Promise<void>;
 }
 
+/** Stores schedules and what became of their times. It starts nothing. */
+export interface ScheduleStore {
+  /** INVALID_INPUT if the workflow is not stored. Deleting a workflow deletes its schedules. */
+  save(input: { readonly schedule: Schedule; readonly epoch: Uuid }): Promise<void>;
+  /** Also forgets its decided times. The runs that it led to stay. */
+  delete(input: DeleteInput): Promise<void>;
+  /**
+   * Stores what became of one planned time, and for `started` also the first revision of the run,
+   * both in one transaction. INVALID_INPUT with `details.reason = "already_decided"` if this time is
+   * stored already, so that two tabs never start it twice.
+   */
+  decide(input: {
+    readonly occurrence: Occurrence;
+    readonly run?: WorkflowRun;
+    readonly epoch: Uuid;
+  }): Promise<void>;
+}
+
 /**
  * The only surface the interface may depend on. The mock client implements it in
  * process. Later local and live clients implement the same methods over HTTP.
@@ -194,6 +213,7 @@ export interface AiHubClient {
   readonly instructions?: InstructionStore;
   readonly workflows?: WorkflowStore;
   readonly temporaryChat?: TemporaryChatStore;
+  readonly schedules?: ScheduleStore;
   /** Suggests a model and starts nothing. Absent if this client has no suggestions yet. */
   suggestModel?(input: SuggestModelRequest): Promise<ModelSuggestion>;
   listModels(): Promise<readonly ModelDescriptor[]>;
@@ -209,6 +229,12 @@ export interface AiHubClient {
    * was already finished, returns it as it ended.
    */
   cancel(runId: Uuid): Promise<Job>;
+  /**
+   * Holds a research or browser task before its next action, and lets it go on. Both are idempotent.
+   * INVALID_INPUT if the task cannot be paused or has ended. Absent if this client cannot do it.
+   */
+  pause?(runId: Uuid): Promise<Job>;
+  resume?(runId: Uuid): Promise<Job>;
   /**
    * Answers a `tool.approval_required` event. Repeating the same decision changes nothing. A
    * different, late or unknown one throws INVALID_INPUT. Without an approval, the action never

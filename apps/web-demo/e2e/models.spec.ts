@@ -129,6 +129,8 @@ for (const locale of ['id', 'en'] as const) {
       await expect(answers(page).last()).toContainText('Mock Model D');
       await expect(answers(page).last()).toContainText(t('council.review'));
       await expect(answers(page).last()).toContainText(t('review.note'));
+      await expect(answers(page).first()).toContainText(t('answer.cost', { credits: 5 }));
+      await expect(answers(page).last()).toContainText(t('answer.cost', { credits: 12 }));
     });
 
     test('never drops a check without a word if its model becomes the one that answers', async ({
@@ -174,6 +176,9 @@ for (const locale of ['id', 'en'] as const) {
         'Mock Model A',
         'Mock Model C',
       ]);
+      for (const [index, credits] of [12, 5, 2].entries()) {
+        await expect(cards.nth(index)).toContainText(t('answer.cost', { credits }));
+      }
       // Three equal columns: no answer looks preferred.
       const boxes = await Promise.all((await cards.all()).map((card) => card.boundingBox()));
       expect(new Set(boxes.map((one) => Math.round(one?.width ?? 0))).size).toBe(1);
@@ -194,6 +199,9 @@ for (const locale of ['id', 'en'] as const) {
       await start(page).click();
       await expect(status(page)).toHaveText(t('run.completed', { credits: 19 }));
       await expect(answers(page)).toHaveCount(3);
+      for (const [index, credits] of [5, 2, 12].entries()) {
+        await expect(answers(page).nth(index)).toContainText(t('answer.cost', { credits }));
+      }
     });
 
     test('a stop during a check keeps the answer and charges nothing', async ({ page }) => {
@@ -217,6 +225,9 @@ for (const locale of ['id', 'en'] as const) {
       await expect(answers(page)).toHaveCount(2);
       await expect(answers(page).first()).not.toContainText(t('history.stopped'));
       await expect(answers(page).last()).toContainText(t('history.stopped'));
+      // Neither of them was charged, so neither names a cost.
+      const label = t('answer.cost', { credits: 0 }).split(':')[0] ?? '';
+      await expect(answers(page).filter({ hasText: `${label}:` })).toHaveCount(0);
       await expect(page.locator('.credits')).toHaveText(full);
     });
 

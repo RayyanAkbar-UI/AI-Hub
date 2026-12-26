@@ -63,6 +63,8 @@ const stateWith = (conversations: Uuid[], messages: Message[] = []): LocalState 
   instructions: [],
   workflows: [],
   workflowRuns: [],
+  schedules: [],
+  occurrences: [],
   draft: { text: '', taskType: 'ask', modelId: null, editId: uuid(8) },
   simulatedCreditBalance: simulatedCredits(1_000),
 });

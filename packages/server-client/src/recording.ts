@@ -8,7 +8,12 @@ import {
 } from '@ai-hub/contracts';
 import { toolSummary } from '@ai-hub/fixtures';
 import { createTranslator } from '@ai-hub/i18n';
-import { createTaskRecord, planTask, type TaskRecord } from '@ai-hub/orchestrator';
+import {
+  createTaskRecord,
+  planTask,
+  type RecordedAnswer,
+  type TaskRecord,
+} from '@ai-hub/orchestrator';
 
 const ANY_PRICE = {
   priceVersion: 'none',
@@ -36,8 +41,8 @@ const missedAction = (events: readonly RunEvent[], locale: Locale): ContentPart 
 
 /**
  * What a finished run wrote, in the form in which the demo stores it. The server chooses the IDs
- * of the answers, so they are read from its events. Its credits are not used: they come from the
- * server alone.
+ * of the answers, so they are read from its events. What they cost is only taken from the server, and
+ * only if the run is complete: otherwise its events do not say what was booked.
  */
 export const recordRun = (
   request: TaskRequest,
@@ -77,12 +82,20 @@ export const recordRun = (
         record.apply(event);
     }
   }
+  const isComplete = events.some(({ kind }) => kind === 'run.completed');
+  const total = events.find((event) => event.kind === 'usage.reported')?.payload.usage.totalCharge;
+  const answers = (): readonly RecordedAnswer[] =>
+    record.answers().map(({ charge: own, ...answer }) => {
+      const charge = plan.answers.length === 1 ? total : own;
+      return { ...answer, ...(isComplete && own && charge && { charge }) };
+    });
+  const citations = () => record.citations();
   const missed = missedAction(events, locale);
-  if (!missed) return record;
+  if (!missed) return { answers, citations };
   return {
-    citations: () => record.citations(),
+    citations,
     answers: () => {
-      const [first, ...others] = record.answers();
+      const [first, ...others] = answers();
       if (first) return [{ ...first, contentParts: [...first.contentParts, missed] }, ...others];
       // The run was stopped before it wrote anything else.
       const { modelId } = request;
