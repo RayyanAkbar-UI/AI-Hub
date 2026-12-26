@@ -16,18 +16,22 @@ import type { StoredSpace } from './extension.ts';
  * the local server asks for something else than the demo, so neither accepts the other's.
  */
 export const CONSENT_VERSION = {
-  demo: 'project-memory-1',
-  server: 'server-project-memory-1',
+  demo: 'project-memory-2',
+  server: 'server-project-memory-2',
 } as const;
 
-/** The consent to exactly the text that this page shows. */
-export const memoryConsentOf = ({ consents }: LocalState, canStoreFiles: boolean) =>
-  consents.find(
-    ({ purpose, revokedAt, consentVersion }) =>
-      purpose === 'project_memory' &&
-      revokedAt === null &&
-      consentVersion === CONSENT_VERSION[canStoreFiles ? 'server' : 'demo'],
-  );
+type WithConsents = Pick<LocalState, 'consents'>;
+
+/** The consent that lets the service keep something, whichever text it was given to. */
+export const activeConsentOf = ({ consents }: WithConsents) =>
+  consents.find(({ purpose, revokedAt }) => purpose === 'project_memory' && revokedAt === null);
+
+/** The consent to exactly the text that this page shows. Only this one lets a task use anything. */
+export const memoryConsentOf = (state: WithConsents, canStoreFiles: boolean) => {
+  const consent = activeConsentOf(state);
+  const version = CONSENT_VERSION[canStoreFiles ? 'server' : 'demo'];
+  return consent?.consentVersion === version ? consent : undefined;
+};
 
 const KIB = 1024;
 export const formatSize = (locale: Locale, bytes: number): string => {

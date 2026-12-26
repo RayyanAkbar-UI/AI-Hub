@@ -121,8 +121,12 @@ export interface TaskOptions {
   /** Files of the project that the person has chosen one by one. */
   readonly fileIds?: readonly Uuid[];
   readonly useNotes: boolean;
-  /** Of the state in which the person has chosen the notes and files. */
+  /** Custom instructions. Shown with their name before every start. */
+  readonly instructionId?: Uuid | null;
+  /** Of the state in which the person has chosen the notes, files and instructions. */
   readonly memoryRevision?: number;
+  /** Belongs to the temporary chat of this page. Nothing of it is stored. */
+  readonly isTemporary?: boolean;
 }
 
 export const buildRequest = ({
@@ -154,7 +158,9 @@ export const buildRequest = ({
     attachmentId,
     fileIds = [],
     useNotes,
+    instructionId,
     memoryRevision,
+    isTemporary,
     suggested,
     reviewModelId,
   } = options;
@@ -178,7 +184,10 @@ export const buildRequest = ({
     ...(outputFormat && { outputFormat }),
     memoryScope: useNotes ? 'project' : 'none',
     // Never of a newer state, so that a task never uses data under a consent nobody saw.
-    ...((useNotes || fileIds.length > 0) && memoryRevision !== undefined && { memoryRevision }),
+    ...((useNotes || fileIds.length > 0 || instructionId) &&
+      memoryRevision !== undefined && { memoryRevision }),
+    ...(instructionId && { instructionId }),
+    ...(isTemporary && { isTemporary }),
     maxCharge: { kind: 'simulated', simulatedCredits: maxCredits },
     // A suggestion was made for this length, so it must not change with the model.
     maxOutputTokens: suggested

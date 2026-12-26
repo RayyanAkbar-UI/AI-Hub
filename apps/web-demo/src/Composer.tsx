@@ -1,6 +1,7 @@
 import type {
   Artifact,
   Draft,
+  Instruction,
   ModelDescriptor,
   OutputFormat,
   StoredFile,
@@ -220,6 +221,7 @@ export const Composer = ({
   projectFiles = NO_FILES,
   notesAvailable,
   hasLostChoice = false,
+  instructions,
   suggestion,
   conflict = null,
   isWaiting = false,
@@ -246,6 +248,15 @@ export const Composer = ({
   readonly notesAvailable: boolean;
   /** What the person had chosen from the project was changed somewhere else. */
   readonly hasLostChoice?: boolean;
+  /** Absent if a task can't have any. */
+  readonly instructions?:
+    | {
+        readonly items: readonly Instruction[];
+        readonly chosen: Instruction | undefined;
+        readonly isLost: boolean;
+        readonly onChoose: (id: Uuid | null) => void;
+      }
+    | undefined;
   /** Absent if this client makes no suggestions, or the task has several models. */
   readonly suggestion?:
     | {
@@ -434,6 +445,41 @@ export const Composer = ({
           disabled={running}
           onChange={(fileIds) => onChoices({ fileIds })}
         />
+      )}
+      {instructions && (
+        <div className="instruction-choice">
+          {instructions.items.length > 0 && (
+            <div className="field">
+              <label htmlFor={`${id}-instruction`}>{t('instruction.choose')}</label>
+              <select
+                id={`${id}-instruction`}
+                value={instructions.chosen?.id ?? ''}
+                disabled={running}
+                aria-describedby={instructions.chosen ? `${id}-instruction-used` : undefined}
+                onChange={(event) => instructions.onChoose(event.target.value || null)}
+              >
+                <option value="">{t('instruction.none')}</option>
+                {instructions.items.map(({ id: instructionId, title }) => (
+                  <option key={instructionId} value={instructionId}>
+                    {title}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          <a href="#instructions">{t('instruction.manage')}</a>
+        </div>
+      )}
+      {instructions?.chosen && (
+        <p id={`${id}-instruction-used`} className="helper">
+          {t('instruction.used', { name: instructions.chosen.title })}
+        </p>
+      )}
+      {instructions?.isLost && (
+        <p role="alert" className="warning">
+          <CircleAlert size={20} aria-hidden="true" />
+          {t('instruction.lost')}
+        </p>
       )}
       {hasLostChoice && (
         <p role="alert" className="warning">

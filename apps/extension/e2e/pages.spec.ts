@@ -71,8 +71,14 @@ test.describe('the first handover', () => {
         { origins: ['http://127.0.0.1/*'] },
       ]);
       await expectAccessible(access, 'access given');
-      await access.getByRole('button', { name: t.close }).click();
-      await expect.poll(() => access.isClosed()).toBe(true);
+      // Both end before the test does, the click first, so that a failure names its reason.
+      const closed = access.waitForEvent('close', { timeout: 10_000 });
+      // The page can be gone before the click has reported back. Every other error counts.
+      const click = access.getByRole('button', { name: t.close }).click({ timeout: 8_000 });
+      const clicked = click.catch((error: unknown) => {
+        if (!String(error).includes('has been closed')) throw error;
+      });
+      await Promise.all([closed, clicked]);
       // Back on the page, where the text is still selected.
       await expect.poll(() => page.evaluate(() => document.visibilityState)).toBe('visible');
       expect(await page.evaluate(() => getSelection()?.toString())).toBe('Teks');

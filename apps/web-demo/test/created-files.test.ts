@@ -105,7 +105,10 @@ describe.each(['id', 'en'] as const)('created files in %s', (locale) => {
       { source: 'note', sourceId: uuid(21), usedChars: 5, isPartial: false },
       { source: 'file', sourceId: uuid(22), usedChars: 5, isPartial: false },
     ] as const;
-    const list = createElement(UsedContext, { items: used, state: { notes: [], files: [] } });
+    const list = createElement(UsedContext, {
+      items: used,
+      state: { notes: [], files: [], instructions: [] },
+    });
     const certain = render(list);
     expect(certain).toContain(t('context.noteGone'));
     expect(certain).toContain(t('context.fileGone'));

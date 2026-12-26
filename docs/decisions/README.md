@@ -23,7 +23,7 @@ Rayyan accepted ADR-001 to ADR-008 at gate G0 on 2026-12-23, including their doc
 | [ADR-017](ADR-017-library-storage.md) | Storage of projects, notes, files and memory | accepted |
 | [ADR-018](ADR-018-created-files.md) | Tasks that create files, and their charge | accepted |
 | [ADR-019](ADR-019-models-workflows-extension.md) | Several models, instructions, temporary chat, workflows and the browser extension, contract 2.7.0 | accepted |
-| [ADR-020](ADR-020-suggestions-and-reviews.md) | Suggested models, reviews, custom instructions and temporary runs in the engine and on the server | accepted |
+| [ADR-020](ADR-020-suggestions-and-reviews.md) | Suggested models, reviews, custom instructions and temporary runs in the engine and on the server | accepted, the part about a new consent text proposed |
 | [ADR-021](ADR-021-browser-extension.md) | Browser extension: access, handover and what a hostile page can do, contract 2.8.0 | accepted |
 | [ADR-022](ADR-022-workflow-runner.md) | How a workflow runs, goes on after a crash, and ends | accepted |
 

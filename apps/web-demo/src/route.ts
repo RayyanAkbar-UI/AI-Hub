@@ -19,6 +19,9 @@ export type ExtraView = 'credits' | 'account';
 const WORKFLOW_PAGES = ['new', 'example', 'edit', 'start', 'run'] as const;
 export type WorkflowPage = 'list' | (typeof WORKFLOW_PAGES)[number];
 
+/** Views whose address says nothing more. */
+const PLAIN_VIEWS = ['conversations', 'settings', 'instructions', 'temporary'] as const;
+
 /**
  * `conversation` is a stored one, `new`, or null if the address names none. Then the chat view
  * shows the latest conversation and the other views start a new one.
@@ -31,7 +34,7 @@ export type Route =
       /** The project of a new conversation. */
       readonly project: Uuid | null;
     }
-  | { readonly view: 'conversations' | 'settings' | ExtraView }
+  | { readonly view: (typeof PLAIN_VIEWS)[number] | ExtraView }
   | { readonly view: 'projects'; readonly project: Uuid | null }
   | {
       readonly view: 'workflows';
@@ -45,7 +48,8 @@ const HOME: Route = { view: 'chat', conversation: null, project: null };
 /** Anything unknown leads to the start, like an unknown path does. */
 export const parseRoute = (hash: string, extraViews: readonly ExtraView[] = []): Route => {
   const [view, first = '', second = ''] = hash.replace(/^#/, '').split('/');
-  if (view === 'conversations' || view === 'settings') return { view };
+  const plainView = PLAIN_VIEWS.find((known) => known === view);
+  if (plainView) return { view: plainView };
   const extraView = extraViews.find((known) => known === view);
   if (extraView) return { view: extraView };
   if (view === 'projects') return { view, project: first || null };

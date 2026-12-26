@@ -1,4 +1,4 @@
-import type { LocalState } from '@ai-hub/contracts';
+import { MAX_INSTRUCTIONS, type LocalState } from '@ai-hub/contracts';
 import { MemoryConsent } from './MemoryConsent.tsx';
 import { usePreferences } from './preferences.tsx';
 import { navigate } from './route.ts';
@@ -8,9 +8,11 @@ import type { Workspace } from './use-workspace.ts';
 export const SettingsPage = ({
   state,
   workspace,
+  hasInstructions,
 }: {
   readonly state: LocalState;
   readonly workspace: Workspace;
+  readonly hasInstructions: boolean;
 }) => {
   const { t, setIntro } = usePreferences();
   return (
@@ -51,6 +53,21 @@ export const SettingsPage = ({
           <dd>{t('settings.modeOff')}</dd>
         </dl>
       </section>
+
+      {hasInstructions && (
+        <section className="panel" aria-labelledby="instructions-title">
+          <h2 id="instructions-title">{t('instruction.title')}</h2>
+          <p>{t('instruction.intro')}</p>
+          <p className="helper">
+            {t('instruction.count', { count: state.instructions.length, limit: MAX_INSTRUCTIONS })}
+          </p>
+          <div className="button-row">
+            <a className="button button-secondary" href="#instructions">
+              {t('instruction.manage')}
+            </a>
+          </div>
+        </section>
+      )}
 
       <section className="panel" aria-labelledby="consent-title">
         <h2 id="consent-title">{t('consent.title')}</h2>

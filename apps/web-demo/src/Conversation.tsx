@@ -7,8 +7,8 @@ import type {
   Uuid,
 } from '@ai-hub/contracts';
 import { formatTimestamp } from '@ai-hub/i18n';
-import { CircleAlert, CircleCheck, LoaderCircle, RotateCcw } from 'lucide-react';
-import type { ReactNode, Ref } from 'react';
+import { CircleAlert, CircleCheck, Download, LoaderCircle, RotateCcw } from 'lucide-react';
+import { useId, type ReactNode, type Ref } from 'react';
 import { ArtifactReference } from './ArtifactTile.tsx';
 import type { Branch } from './branches.ts';
 import { stageText } from './demo-text.ts';
@@ -247,6 +247,8 @@ export const Conversation = ({
   onSendEdit,
   onVersion,
   liveEndRef,
+  isTemporary = false,
+  onExport,
 }: {
   readonly state: LocalState;
   /** The part of the conversation on the screen. */
@@ -269,8 +271,13 @@ export const Conversation = ({
   readonly onVersion: (questionId: Uuid) => void;
   /** The end of the run that is being shown, wherever it stands. */
   readonly liveEndRef: Ref<HTMLDivElement>;
+  /** Nothing of it is stored, so nothing here says so. */
+  readonly isTemporary?: boolean;
+  /** Downloads the whole conversation. Absent if that is not possible. */
+  readonly onExport?: (() => void) | undefined;
 }) => {
   const { t } = usePreferences();
+  const id = useId();
   const { messages, turns } = branch;
   const modelName = (modelId: string | null): string =>
     models.find(({ id }) => id === modelId)?.displayName ?? modelId ?? '';
@@ -281,7 +288,7 @@ export const Conversation = ({
         <h2 id="conversation-title" className="visually-hidden">
           {t('history.title')}
         </h2>
-        <p className="helper">{t('empty.history')}</p>
+        <p className="helper">{t(isTemporary ? 'temporary.empty' : 'empty.history')}</p>
       </section>
     );
   }
@@ -369,7 +376,7 @@ export const Conversation = ({
       <h2 id="conversation-title">{t('history.title')}</h2>
       <ol className="messages">{live ? turnItems.toSpliced(liveIndex, 0, live) : turnItems}</ol>
       <div className="conversation-footer">
-        <p className="helper">{t('history.count', { count: storedCount })}</p>
+        {!isTemporary && <p className="helper">{t('history.count', { count: storedCount })}</p>}
         {lastQuestion && canAnswerAgain && (
           <button
             type="button"
@@ -380,7 +387,25 @@ export const Conversation = ({
             {t('run.again')}
           </button>
         )}
+        {onExport && (
+          <button
+            type="button"
+            className="button button-secondary"
+            aria-describedby={`${id}-export`}
+            // Not `disabled`, which would take the focus away when a task begins.
+            aria-disabled={run !== null}
+            onClick={() => run === null && onExport()}
+          >
+            <Download size={16} aria-hidden="true" />
+            {t('export.action')}
+          </button>
+        )}
       </div>
+      {onExport && (
+        <p id={`${id}-export`} className="helper">
+          {t(run ? 'export.running' : 'export.note')}
+        </p>
+      )}
     </section>
   );
 };

@@ -106,8 +106,8 @@ export const useWorkflows = (
 
   const isEditing = Object.keys(unsaved.drafts).length > 0;
   useEffect(() => {
-    setEditing(isEditing);
-    return () => setEditing(false);
+    setEditing('workflow', isEditing);
+    return () => setEditing('workflow', false);
   }, [isEditing]);
 
   useEffect(() => {

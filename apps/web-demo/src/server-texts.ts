@@ -23,6 +23,7 @@ export const SERVER_TEXTS: Replacements = {
   'consent.withdrawTitle': 'memory.withdrawTitle',
   'consent.withdrawConfirm': 'memory.withdrawConfirm',
   'consent.withdrawn': 'memory.withdrawn',
+  'temporary.endsDemo': 'temporary.ends',
   'note.deleteBody': 'memory.noteDelete',
   'composer.useNotes': 'context.useProject',
   // Here it always means that the consent on the screen was not the newest one.

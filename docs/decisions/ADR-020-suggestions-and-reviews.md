@@ -1,7 +1,7 @@
 # ADR-020 — Suggested models, reviews, instructions and temporary runs
 
 Date: 2026-12-25
-Status: Rayyan accepted the parts about suggestions and reviews on 2026-12-25, with the merge of step A of P4-01 (PR 41). Rayyan accepted the parts about instructions and temporary chats on 2026-12-26, with the merge of step B (PR 44).
+Status: Rayyan accepted the parts about suggestions and reviews on 2026-12-25, with the merge of step A of P4-01 (PR 41). Rayyan accepted the parts about instructions and temporary chats on 2026-12-26, with the merge of step B (PR 44). The part "Agreeing to a new consent text" is proposed. Rayyan decides about it with the merge of step B of P4-04.
 Owner: Engine and server (P4-01), reviewed by QA
 
 ## Problem
@@ -65,6 +65,15 @@ A review follows the rules that exist for several answers. The demo and the serv
 - If they are deleted while a task uses them, the task stops, as for a note. What it wrote so far stays as a stopped answer.
 - The demo keeps them in the state of the browser and stops a task in the same way, without a charge.
 
+### Agreeing to a new consent text
+
+The consent of before does not cover instructions, so the page asks again with a new text. A person who agreed earlier must not lose notes and files for that.
+
+- Agreeing to another text ends the consent before it and stores the new one, in one transaction that locks the account. The revision rises. Nothing is deleted, and a running task goes on. Both agreements stay in the record and in the export until the account is deleted.
+- What was sent with the revision of before is refused, as after any change of the consent. So the page asks for a new estimate.
+- A "no" to the new text sends nothing. The old consent stays, and so does what is stored. The page does not use that data in tasks until the person agrees, and withdrawing always works.
+- The demo has done the same in the browser since Phase 1.
+
 ### The server deletes the text of a temporary run, not the run
 
 The text goes at the first of three moments. None depends on the other two:
@@ -119,7 +128,7 @@ The text goes at the first of three moments. None depends on the other two:
 - No simulated model follows an instruction. The answer says so.
 - Two browsers of the same person could use the same request ID at the same moment, once for each kind. The server then refuses one of them, but the normal question may have been stored for a moment. The page makes a new random ID for every question, so this needs a page that is changed on purpose.
 - Backups and the log files of PostgreSQL itself are outside this record. Today there is no hosted database.
-- Since step A of P4-04 the page offers preferences and reviews. It does not offer instructions and temporary chats before step B of P4-04. The text of the consent must name instructions before the page does, with a new version.
+- Since P4-04 the page offers preferences, reviews, instructions and temporary chats. The text of the consent names instructions, with a new version.
 
 ## Rollback
 

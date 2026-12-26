@@ -535,7 +535,9 @@ for (const locale of ['id', 'en'] as const) {
     await page.goto('/#settings');
     await expectAccessible(page, 'settings');
     await page.getByRole('button', { name: t('consent.withdraw') }).click();
-    await expect(dialog).toContainText(t('memory.withdrawBody', { notes: 1, files: 1 }));
+    await expect(dialog).toContainText(
+      t('memory.withdrawBody', { notes: 1, files: 1, instructions: 0 }),
+    );
     await expect(dialog).toContainText(t('memory.answersStay'));
     await expectAccessible(page, 'withdrawal');
     await page.keyboard.press('Escape');
@@ -554,7 +556,9 @@ for (const locale of ['id', 'en'] as const) {
     // The consent is not part of the project.
     await page.goto('/#settings');
     await page.getByRole('button', { name: t('consent.withdraw') }).click();
-    await expect(dialog).toContainText(t('memory.withdrawBody', { notes: 0, files: 0 }));
+    await expect(dialog).toContainText(
+      t('memory.withdrawBody', { notes: 0, files: 0, instructions: 0 }),
+    );
     await dialog.getByRole('button', { name: t('memory.withdrawConfirm') }).click();
     await expect(notice(page)).toHaveText(t('memory.withdrawn'));
     await expect(page.getByText(t('memory.statusOff'))).toBeVisible();

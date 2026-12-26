@@ -490,7 +490,7 @@ export const deleteItem = (
 
 /**
  * Stores a decision about the memory consent. Withdrawing deletes all notes, uploads and
- * instructions.
+ * instructions. Consenting to another text ends the consent before it and deletes nothing.
  *
  * A decision that follows an older one than the last is refused, except for a repeat of the last
  * one, whose answer may have been lost.
@@ -513,16 +513,17 @@ export const setMemoryConsent = (
       [ownerId],
     );
     const { revision, version } = single(rows);
-    const isInEffect = granted === (version !== null);
+    const isInEffect = version === (granted ? consentVersion : null);
     const isRepeat = isInEffect && decision.memoryRevision === revision - 1;
     if (decision.memoryRevision !== revision && !isRepeat) {
       throw new StorageError('memory_refused');
     }
-    if (isInEffect) {
-      // Consenting to another text is not the same decision.
-      if (granted && version !== consentVersion) throw new StorageError('same_key_other_content');
-      return;
-    }
+    if (isInEffect) return;
+    // One statement of this transaction after the other, so nobody ever sees none or two of them.
+    await client.query(
+      'UPDATE memory_consents SET revoked_at = now() WHERE owner_id = $1 AND revoked_at IS NULL',
+      [ownerId],
+    );
     if (granted) {
       await client.query(
         `INSERT INTO memory_consents (owner_id, consent_version, displayed_locale)
@@ -530,10 +531,6 @@ export const setMemoryConsent = (
         [ownerId, consentVersion, displayedLocale],
       );
     } else {
-      await client.query(
-        'UPDATE memory_consents SET revoked_at = now() WHERE owner_id = $1 AND revoked_at IS NULL',
-        [ownerId],
-      );
       for (const kind of ['note', 'file', 'instruction']) {
         await client.query(
           `INSERT INTO deleted_items (owner_id, id, kind)

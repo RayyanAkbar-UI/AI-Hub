@@ -11,6 +11,9 @@ export const isErrorNotice = (notice: Notice | null): boolean =>
   notice?.kind === 'item_gone' ||
   notice?.kind === 'workflow_limit' ||
   notice?.kind === 'workflow_unsaved' ||
+  notice?.kind === 'instruction_limit' ||
+  notice?.kind === 'instruction_unsaved' ||
+  notice?.kind === 'export_failed' ||
   notice?.kind === 'workflow_changed' ||
   notice?.kind === 'workflow_run_limit' ||
   notice?.kind === 'workflow_balance' ||
@@ -107,6 +110,24 @@ export const noticeText = (t: Translate, notice: Notice): string => {
       return t('memory.noteLimit');
     case 'item_gone':
       return t('memory.itemGone');
+    case 'instruction_saved':
+      return t('instruction.saved');
+    case 'instruction_declined':
+      return t('instruction.declined');
+    case 'instruction_deleted':
+      return t('instruction.deleted');
+    case 'instruction_limit':
+      return t('instruction.limit');
+    case 'instruction_unsaved':
+      return t('instruction.unsaved');
+    case 'consent_kept':
+      return t('consent.outdatedDeclined');
+    case 'temporary_ended':
+      return t('temporary.ended');
+    case 'exported':
+      return t('export.done');
+    case 'export_failed':
+      return t('export.failed');
     case 'workflow_saved':
       return t('workflow.savedNotice');
     case 'workflow_deleted':

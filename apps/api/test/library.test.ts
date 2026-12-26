@@ -565,10 +565,129 @@ describe.skipIf(!canRunPostgres)('projects, notes, files and memory', { timeout:
       expect(await refusalOf(response)).toEqual(FORBIDDEN);
     });
 
-    it('to another text is not taken for the same decision', async () => {
-      const { act } = await prepare();
-      const other = await act.consent(true, 1, { consentVersion: 'memory-2' });
-      expect(await refusalOf(other)).toEqual(OTHER_CONTENT);
+    describe('to a new text', () => {
+      const NEW = { consentVersion: 'memory-2' };
+      const versionsIn = ({ memoryConsents }: Library) =>
+        memoryConsents.map(({ consentVersion, revokedAt }) => [consentVersion, revokedAt === null]);
+      const REPLACED = [
+        ['memory-1', false],
+        ['memory-2', true],
+      ];
+
+      it('ends the one before, keeps what is stored and is the same when repeated', async () => {
+        const { act } = await prepare();
+        const before = await act.library();
+        const after = await ok(act.consent(true, 1, NEW));
+        expect(versionsIn(after)).toEqual(REPLACED);
+        const { memoryConsents: _old, ...stored } = before;
+        const { memoryConsents, ...kept } = after;
+        expect(kept).toEqual({ ...stored, memoryRevision: 2 });
+        // The same moment, so there is none without a consent.
+        expect(memoryConsents[1]?.grantedAt).toBe(memoryConsents[0]?.revokedAt);
+        // The answer may have been lost, or the person has pressed twice.
+        expect(await ok(act.consent(true, 1, NEW))).toEqual(after);
+        expect(await ok(act.consent(true, 2, NEW))).toEqual(after);
+      });
+
+      it('is refused with an old revision, whichever text it names', async () => {
+        const { person, act, projectId } = await prepare();
+        const request = withProject({ projectId }, 'echo kopi');
+        const { epoch } = person.account;
+        const { estimateId } = await person.json<Estimate>('POST', '/estimates', {
+          request,
+          epoch,
+        });
+        const after = await ok(act.consent(true, 1, NEW));
+        for (const response of [
+          act.consent(true, 0),
+          act.consent(true, 1),
+          act.consent(true, 0, NEW),
+          act.consent(true, 1, { consentVersion: 'memory-3' }),
+          act.consent(false, 1),
+          act.note(projectId, randomUUID(), 'terlambat'),
+          // Estimated under the old text. The page asks again.
+          person.send('POST', '/runs', { request, estimateId, epoch }),
+        ]) {
+          expect(await refusalOf(await response)).toEqual(FORBIDDEN);
+        }
+        expect(await act.library()).toEqual(after);
+        expect(await server.count('runs', person)).toBe(0);
+        // A tab with the page of before can agree to its own text, if it knows the newest state.
+        const back = await ok(act.consent(true, 2));
+        expect(back).toMatchObject({ notes: after.notes, files: after.files, memoryRevision: 3 });
+      });
+
+      it('lets a running task go on', async () => {
+        const prepared = await prepare();
+        const { person, act } = prepared;
+        const { id: runId } = await start(person, withProject(prepared, 'echo-twice kopi'));
+        await expect.poll(() => server.executor.given.has(runId)).toBe(true);
+        await ok(act.consent(true, 1, NEW));
+        server.executor.releaseAll();
+        const events = await person.events(runId);
+        expect(usedIn(events)[0]).toHaveLength(2);
+        expect(events.at(-1)?.kind).toBe('run.completed');
+      });
+
+      it('is stored once if two tabs agree at the same time', async () => {
+        const { act } = await prepare();
+        const answers = await Promise.all(
+          Array.from({ length: 8 }, () => ok(act.consent(true, 1, NEW))),
+        );
+        for (const answer of answers) expect(versionsIn(answer)).toEqual(REPLACED);
+        expect(await act.library()).toMatchObject({ memoryRevision: 2 });
+      });
+
+      it('or a withdrawal wins if both arrive at once, and a late one is refused', async () => {
+        const { act, projectId } = await prepare();
+        let { memoryRevision } = await act.library();
+        // The first two rounds send one after the other, the rest together.
+        for (let round = 0; round < 12; round += 1) {
+          const agree = () =>
+            act.consent(true, memoryRevision, { consentVersion: `text-${round}` });
+          const withdraw = () => act.consent(false, memoryRevision);
+          const [first, second] = round % 2 ? [agree, withdraw] : [withdraw, agree];
+          const early = round < 2 ? await first() : first();
+          const statuses = (await Promise.all([early, second()])).map(({ status }) => status);
+          expect(statuses.toSorted()).toEqual([200, 403]);
+          if (round < 2) expect(statuses).toEqual([200, 403]);
+
+          const library = await act.library();
+          memoryRevision += 1;
+          expect(library.memoryRevision).toBe(memoryRevision);
+          const active = library.memoryConsents.filter(({ revokedAt }) => revokedAt === null);
+          if (active.length > 0) {
+            expect(active).toMatchObject([{ consentVersion: `text-${round}` }]);
+            expect(library.notes).toHaveLength(1);
+            expect(library.files).toHaveLength(1);
+            continue;
+          }
+          expect(library).toMatchObject({ notes: [], files: [] });
+          const late = act.note(projectId, randomUUID(), 'terlambat', memoryRevision);
+          expect(await refusalOf(await late)).toEqual(FORBIDDEN);
+          await ok(act.consent(true, memoryRevision));
+          memoryRevision += 1;
+          await ok(act.note(projectId, randomUUID(), 'baru', memoryRevision));
+          await ok(act.upload(projectId, randomUUID(), 'baru', { memoryRevision }));
+        }
+      });
+
+      it('during uploads keeps every one that was accepted', async () => {
+        const { act, projectId } = await prepare();
+        const ids = Array.from({ length: 30 }, (): Uuid => randomUUID());
+        const uploads = ids.map((id) => act.upload(projectId, id, Buffer.alloc(200_000, 'a')));
+        await uploads[4];
+        await ok(act.consent(true, 1, NEW));
+        const statuses = (await Promise.all(uploads)).map(({ status }) => status);
+        expect(statuses.every((status) => status === 200 || status === 403)).toBe(true);
+        const stored = new Set((await act.library()).files.map(({ id }) => id));
+        ids.forEach((id, index) => expect(stored.has(id)).toBe(statuses[index] === 200));
+        // The rest is accepted with the new revision, under the same IDs.
+        for (const id of ids.filter((one) => !stored.has(one))) {
+          await ok(act.upload(projectId, id, Buffer.alloc(200_000, 'a'), { memoryRevision: 2 }));
+        }
+        expect((await act.library()).files).toHaveLength(ids.length + 1);
+      });
     });
 
     it('that is withdrawn during uploads leaves none of them', async () => {
@@ -1039,9 +1158,14 @@ describe.skipIf(!canRunPostgres)('projects, notes, files and memory', { timeout:
     const removed: Uuid = randomUUID();
     await ok(act.project(removed));
     await ok(act.remove(`/projects/${removed}`));
+    await ok(act.consent(true, 1, { consentVersion: 'memory-2' }));
     const { projects, notes, memoryConsents, files, artifacts } = await act.library();
     const data = AccountExportSchema.parse(await person.json('GET', '/me/data'));
     expect(data).toMatchObject({ projects, notes, memoryConsents });
+    expect(data.memoryConsents.map(({ consentVersion }) => consentVersion)).toEqual([
+      'memory-1',
+      'memory-2',
+    ]);
     expect(data.files).toEqual([{ file: files[0], contentBase64: base64('tanda-berkas-ekspor') }]);
     expect(data.artifacts).toEqual([{ artifact, contentBase64: base64('tanda-hasil-ekspor') }]);
     expect(artifacts).toEqual([artifact]);
@@ -1077,7 +1201,10 @@ describe.skipIf(!canRunPostgres)('projects, notes, files and memory', { timeout:
     await act.note(projectId, randomUUID(), planted, 7);
     await act.consent(true, 1, { consentVersion: planted });
     await person.send('GET', `/files/${planted}/download`);
-    const { id } = await start(person, withProject(prepared, `echo kopi ${planted}`));
+    const { id } = await start(
+      person,
+      withProject(prepared, `echo kopi ${planted}`, { memoryRevision: 2 }),
+    );
     await person.events(id);
     await createFile(person, planted);
     const log = server.log.join('\n');

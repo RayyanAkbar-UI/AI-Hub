@@ -20,16 +20,19 @@ export interface Branch {
 }
 
 /**
- * The branch that contains the chosen question and continues with what was asked last. Without a
- * choice, or if the chosen question is gone, it is the branch of the newest question.
- *
- * Questions in the same place are versions of each other. Their place is the question before
- * them, not the answer, because a question can have several answers. The service stores every
- * message after its parent. Data of the first version could lose a parent when two tabs saved at
- * once, so a message without a known parent follows the one before it, as it was shown then.
+ * Every question with its place. Questions in the same place are versions of each other. Their
+ * place is the question before them, not the answer, because a question can have several answers.
+ * The service stores every message after its parent. Data of the first version could lose a parent
+ * when two tabs saved at once, so a message without a known parent follows the one before it, as
+ * it was shown then.
  */
-export const branchOf = (messages: readonly Message[], chosenId: Uuid | null): Branch => {
+export const turnsOf = (
+  messages: readonly Message[],
+): {
   /** The question that each message is or answers. */
+  readonly questionOf: ReadonlyMap<Uuid, Uuid | null>;
+  readonly turns: ReadonlyMap<Uuid, Turn>;
+} => {
   const questionOf = new Map<Uuid, Uuid | null>();
   const turns = new Map<Uuid, Omit<Turn, 'versions'>>();
   const versions = new Map<Uuid | null, Uuid[]>();
@@ -45,7 +48,23 @@ export const branchOf = (messages: readonly Message[], chosenId: Uuid | null): B
     turns.set(id, { questionId: id, previousId: place, parentId: parent });
     versions.set(place, [...(versions.get(place) ?? []), id]);
   }
+  return {
+    questionOf,
+    turns: new Map(
+      [...turns].map(([id, turn]) => [
+        id,
+        { ...turn, versions: versions.get(turn.previousId) ?? [] },
+      ]),
+    ),
+  };
+};
 
+/**
+ * The branch that contains the chosen question and continues with what was asked last. Without a
+ * choice, or if the chosen question is gone, it is the branch of the newest question.
+ */
+export const branchOf = (messages: readonly Message[], chosenId: Uuid | null): Branch => {
+  const { questionOf, turns } = turnsOf(messages);
   // A question comes after the one it follows, so one pass finds everything that follows it.
   const following = new Set<Uuid | null>();
   let lastQuestionId: Uuid | null = null;
@@ -61,7 +80,7 @@ export const branchOf = (messages: readonly Message[], chosenId: Uuid | null): B
   let turn = lastQuestionId === null ? undefined : turns.get(lastQuestionId);
   while (turn) {
     const { questionId, previousId } = turn;
-    shown.set(questionId, { ...turn, versions: versions.get(previousId) ?? [] });
+    shown.set(questionId, turn);
     turn = previousId === null ? undefined : turns.get(previousId);
   }
   return {
