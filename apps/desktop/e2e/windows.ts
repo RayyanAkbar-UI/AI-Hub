@@ -151,7 +151,7 @@ const WINDOWS = `
       }'`;
 
 /** What to look at when the app stays open: its windows, its threads and its WebView2. */
-const describeOpenApp = (): string =>
+export const describeOpenApp = (): string =>
   powershell(`
     ${WINDOWS}
     foreach ($app in @(Get-Process ai-hub-demo -ErrorAction SilentlyContinue)) {
