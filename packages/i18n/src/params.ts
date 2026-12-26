@@ -145,6 +145,11 @@ export const messageParams = {
   'schedule.historyNote': { count: 'number', missed: 'number' },
   'schedule.openRun': { title: 'string', time: 'string' },
   'schedule.withWorkflow': { count: 'number', names: 'string' },
+  'media.seconds': { seconds: 'number' },
+  'media.images': { count: 'number' },
+  'media.fixedVideo': { seconds: 'number' },
+  'media.fixedAudio': { seconds: 'number' },
+  'media.finished': { done: 'number', total: 'number' },
 } as const satisfies Partial<Record<MessageKey, Readonly<Record<string, ParamType>>>>;
 
 type Declared = typeof messageParams;

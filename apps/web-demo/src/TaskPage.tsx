@@ -12,12 +12,13 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { ArtifactTile } from './ArtifactTile.tsx';
 import { branchOf } from './branches.ts';
-import { Composer, EstimateLine, type Choices } from './Composer.tsx';
+import { Composer, CostLine, type Choices } from './Composer.tsx';
 import { CreatedFiles, CreationRules } from './CreatedFile.tsx';
 import { Conversation } from './Conversation.tsx';
 import { exportConversation, exportFileName } from './conversation-export.ts';
 import { isMedia, listedFiles, saveFile, useFiles } from './files.ts';
 import { Introduction } from './Introduction.tsx';
+import { mediaOptionsOf, mediaText, NO_MEDIA_CHOICE } from './media-choice.ts';
 import { memoryConsentOf } from './memory.ts';
 import { OutdatedConsent } from './MemoryConsent.tsx';
 import { usePreferences } from './preferences.tsx';
@@ -63,6 +64,7 @@ const NO_CHOICES: Choices = {
   attachmentId: null,
   fileIds: [],
   useNotes: false,
+  media: NO_MEDIA_CHOICE,
 };
 
 /** Stands for a conversation that has not begun. */
@@ -101,7 +103,7 @@ export const TaskPage = ({
   readonly isTemporary?: boolean;
 }) => {
   const { t, locale, intro, setIntro } = usePreferences();
-  const { samples } = useFiles();
+  const { samples, created } = useFiles();
   const { draft, models, reloadModels, run, setDraft, start, stop, temporary } = workspace;
   const [chatMode, setChatMode] = useState<ChatMode>(() =>
     draft && isChatMode(draft.taskType) ? draft.taskType : 'ask',
@@ -130,6 +132,8 @@ export const TaskPage = ({
   const taskType = view === 'chat' ? chatMode : VIEW_TASK[view];
   const enabled = models.filter((model) => model.enabled);
   const outputFormat = choices.format ?? formatsOf(taskType)[0] ?? null;
+  const makesFiles = created !== undefined;
+  const media = mediaOptionsOf(outputFormat, choices.media ?? NO_MEDIA_CHOICE, makesFiles);
 
   // A suggestion names one model. In a comparison and a council, the person chooses every one.
   const canSuggest =
@@ -250,6 +254,7 @@ export const TaskPage = ({
     suggested: preference && model ? { modelId: model.id, preference } : null,
     reviewModelId: taskType === 'ask' ? reviewer : null,
     outputFormat,
+    media,
     attachmentId: taskType === 'ask' && !isTemporary ? choices.attachmentId : null,
     fileIds,
     useNotes: notesAvailable && choices.useNotes,
@@ -501,7 +506,11 @@ export const TaskPage = ({
         }
         edits={edits}
         canSendEdit={!run && !isBlocked && !isWaiting && !unavailable}
-        estimate={isBlocked ? null : <EstimateLine shown={estimate} />}
+        estimate={
+          isBlocked ? null : (
+            <CostLine shown={estimate} made={media && mediaText(t, outputFormat, media)} />
+          )
+        }
         onEdit={setEdit}
         onSendEdit={sendEdit}
         liveEndRef={liveEnd}
@@ -536,7 +545,9 @@ export const TaskPage = ({
         </div>
       )}
 
-      {view === 'documents' && <CreationRules space={workspace.space} />}
+      {(view === 'documents' || view === 'studio') && (
+        <CreationRules space={workspace.space} ofMedia={view === 'studio'} />
+      )}
 
       {hasUnusedData && <OutdatedConsent state={state} workspace={workspace} />}
 
@@ -548,6 +559,8 @@ export const TaskPage = ({
           modelId={model?.id ?? (preference ? null : draft.modelId)}
           isBlocked={isBlocked}
           choices={effective}
+          media={media}
+          makesFiles={makesFiles}
           attachments={attachments}
           projectFiles={projectFiles}
           notesAvailable={notesAvailable}
@@ -605,7 +618,9 @@ export const TaskPage = ({
         </section>
       )}
 
-      {view === 'documents' && <CreatedFiles space={workspace.space} />}
+      {(view === 'documents' || view === 'studio') && (
+        <CreatedFiles space={workspace.space} ofMedia={view === 'studio'} />
+      )}
       {(view === 'documents' || view === 'studio') && files.length > 0 && (
         <section className="panel" aria-labelledby="files-title">
           <h2 id="files-title">{t('artifact.title')}</h2>

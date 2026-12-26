@@ -155,6 +155,7 @@ export const App = ({
       download: downloadCreated,
       remove: deleteCreated,
       preview: (id) => store.previewArtifact(id),
+      read: (id) => store.downloadArtifact(id),
     };
   }, [client, createdItems, downloadCreated, deleteCreated]);
   const files = useMemo(

@@ -204,7 +204,10 @@ const Progress = ({ run }: { readonly run: ActiveRun }) => {
       <p className="sources-title">{t('run.steps')}</p>
       <ol aria-live="polite">
         {run.steps.map((step, index) => {
-          const isCurrent = index === run.steps.length - 1 && step.kind === 'progress';
+          const isCurrent =
+            index === run.steps.length - 1 &&
+            step.kind === 'progress' &&
+            (step.total === null || step.completed !== step.total);
           return (
             <li key={index}>
               {isCurrent ? (
@@ -219,10 +222,13 @@ const Progress = ({ run }: { readonly run: ActiveRun }) => {
                 {step.kind === 'progress' && step.completed !== null && step.total !== null && (
                   <span className="helper">
                     {' '}
-                    {t('run.step', {
-                      current: Math.min(step.completed + 1, step.total),
-                      total: step.total,
-                    })}
+                    {/* The parts of media are counted when they are finished. */}
+                    {step.stage === 'rendering'
+                      ? t('media.finished', { done: step.completed, total: step.total })
+                      : t('run.step', {
+                          current: Math.min(step.completed + 1, step.total),
+                          total: step.total,
+                        })}
                   </span>
                 )}
               </span>

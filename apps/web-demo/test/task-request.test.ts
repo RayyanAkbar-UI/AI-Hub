@@ -140,6 +140,7 @@ describe('toolPolicy', () => {
     ['research', null, ['search']],
     ['studio', 'image', ['image_output']],
     ['studio', 'video', ['video_output']],
+    ['studio', 'audio', ['audio_out']],
     ['agent', null, ['computer']],
     ['code', null, ['code']],
     ['voice', null, ['audio_in', 'audio_out']],

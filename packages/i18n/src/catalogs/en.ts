@@ -67,7 +67,7 @@ export const en = {
   'view.researchIntro': 'A sample report with sample sources. No web search takes place.',
   'view.documentsIntro':
     'Prepared sample files. Their content is not created from your instructions.',
-  'view.studioIntro': 'Prepared sample images and videos. No new media is created.',
+  'view.studioIntro': 'Prepared sample images, videos and audio. No new media is created.',
   'view.developerIntro': 'A sample of how coding help could work. No code is run.',
   'view.agentIntro': 'A simulated agent on a sample site. No real site is opened or changed.',
   'view.voiceIntro':
@@ -916,7 +916,7 @@ export const en = {
   'created.intro':
     'Creates a real Word, Excel, PowerPoint or PDF file. The content is always the same prepared sample and is not made from your instructions, notes or files.',
   'created.mediaIntro':
-    'Makes images with code and stores them, or stores a copy of the sample video. The content is not made from your instructions and is not the result of an AI model.',
+    'Makes images or audio with code and stores them, or stores a copy of the sample video. The content is not made from your instructions and is not the result of an AI model.',
   'created.listIntro':
     'Files that your tasks have created are stored on the local server until you delete them.',
   'created.empty': 'No created files yet.',
@@ -927,13 +927,13 @@ export const en = {
   'created.spaceFull':
     'Your storage space is full, so no file can be created right now. Delete files you no longer need, then run the task.',
   'created.storeFull':
-    'There was not enough storage space, so the file was not created. Delete files you no longer need, then run the task again.',
+    'There was not enough storage space, so no file was created. Delete files you no longer need, then run the task again.',
   'created.deleted': 'This file was deleted.',
   'created.unconfirmed': 'This file is not loaded yet. The page is asking the server for it.',
   'created.deleteBody':
     'The file will be deleted from the server. The answer stays and says that the file was deleted. The name, size and digital fingerprint of the file stay in the record of the task until the account is deleted. This cannot be undone.',
   'created.stay':
-    'Files that tasks have created stay. You can delete them on the Create document page.',
+    'Files that tasks have created stay. You can delete them on the Create document and Studio pages.',
   'created.previewLoading': 'Loading the preview…',
   'created.previewNote':
     'This preview shows only the text. Layout and charts are in the file itself.',
@@ -1157,4 +1157,27 @@ export const en = {
   'schedule.runGone': 'Its workflow run no longer exists.',
   'schedule.withWorkflow':
     '{count, plural, one {{count, number} schedule of this workflow and the list of its past times will also be deleted: {names}.} other {{count, number} schedules of this workflow and the lists of their past times will also be deleted: {names}.}}',
+
+  'media.count': 'Number of images',
+  'media.shape': 'Shape',
+  'media.square': 'Square (1:1)',
+  'media.portrait': 'Portrait (2:3)',
+  'media.landscape': 'Landscape (3:2)',
+  'media.length': 'Length',
+  'media.seconds':
+    '{seconds, plural, one {{seconds, number} second} other {{seconds, number} seconds}}',
+  'media.images': '{count, plural, one {{count, number} image} other {{count, number} images}}',
+  'media.fixedVideo':
+    'You always get the same sample video. It is {seconds, number} seconds long and has no sound. The demo credits depend on the length you choose.',
+  'media.fixedAudio':
+    'You always get the same sample audio. It is {seconds, number} seconds long. The demo credits depend on the length you choose.',
+  'media.fixedImage':
+    'You always get the same single sample image, in portrait shape. The demo credits depend on the number you choose.',
+  'media.tones': 'The audio holds tones made with code, not speech or music.',
+  'media.rendering': 'Creating the media',
+  'media.finished':
+    '{done, number} of {total, plural, one {{total, number} part} other {{total, number} parts}} finished',
+  'media.charge':
+    'This task only costs demo credits if all its files are finished and stored. If you stop it or it fails before that, no file is stored and it costs nothing. If the server cannot tell what happened, the credits stay reserved.',
+  'media.created': 'Created media',
 } as const satisfies MessageCatalog;
