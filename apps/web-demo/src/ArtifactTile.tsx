@@ -2,11 +2,12 @@ import type { Artifact, Uuid } from '@ai-hub/contracts';
 import { Download, Eye, EyeOff } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { CreatedReference } from './CreatedFile.tsx';
-import { toDataUrl, useFiles } from './files.ts';
+import { isMedia, useFiles } from './files.ts';
+import { Media } from './Media.tsx';
 import { usePreferences } from './preferences.tsx';
 
 type Content =
-  | { readonly kind: 'image' | 'video' | 'audio'; readonly url: string }
+  | { readonly kind: 'media'; readonly mime: string; readonly bytes: Uint8Array<ArrayBuffer> }
   | { readonly kind: 'text'; readonly text: string }
   | { readonly kind: 'failed' };
 
@@ -28,8 +29,7 @@ const Preview = ({ artifact }: { readonly artifact: Artifact }) => {
       const { artifact: file, bytes } = await read(shownFile(artifact));
       const [type] = file.mime.split('/');
       if (type === 'text') return { kind: 'text', text: new TextDecoder().decode(bytes) };
-      if (type !== 'image' && type !== 'video' && type !== 'audio') return { kind: 'failed' };
-      return { kind: type, url: await toDataUrl(file.mime, bytes) };
+      return isMedia(file) ? { kind: 'media', mime: file.mime, bytes } : { kind: 'failed' };
     };
     load().then(
       (loaded) => {
@@ -57,12 +57,8 @@ const Preview = ({ artifact }: { readonly artifact: Artifact }) => {
           {content.text}
         </pre>
       );
-    case 'image':
-      return <img className="artifact-media" src={content.url} alt={label} />;
-    case 'video':
-      return <video className="artifact-media" src={content.url} controls aria-label={label} />;
-    case 'audio':
-      return <audio className="artifact-media" src={content.url} controls aria-label={label} />;
+    case 'media':
+      return <Media mime={content.mime} bytes={content.bytes} label={label} />;
   }
 };
 

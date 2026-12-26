@@ -1,7 +1,7 @@
 # ADR-025 — Voice, schedules and media in detail
 
 Date: 2026-12-26
-Status: the parts about voice and schedules were accepted by Rayyan on 2026-12-26, with the merge of step A of P5-02 (PR 53), including two limits: only the last 10 missed times of a schedule are listed, and one case of a reused run ID stays unknown. The part about media was accepted by Rayyan on the same day, with the merge of step B (PR 56). The part “A question over a reload” is proposed with step A of P5-03
+Status: the parts about voice and schedules were accepted by Rayyan on 2026-12-26, with the merge of step A of P5-02 (PR 53), including two limits: only the last 10 missed times of a schedule are listed, and one case of a reused run ID stays unknown. The part about media was accepted by Rayyan on the same day, with the merge of step B (PR 56). The part “A question over a reload” was accepted by Rayyan on the same day, with the merge of step A of P5-03 (PR 57)
 Owner: MEDIA (P5-02), reviewed by COORD and QA
 
 ## Problem

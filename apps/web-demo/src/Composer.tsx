@@ -2,6 +2,7 @@ import type {
   Artifact,
   Draft,
   Instruction,
+  MediaOptions,
   ModelDescriptor,
   OutputFormat,
   StoredFile,
@@ -13,6 +14,8 @@ import { ERROR_MESSAGE_KEYS, type Translate } from '@ai-hub/i18n';
 import { CircleAlert, CircleOff, Play, Square } from 'lucide-react';
 import { useId, type KeyboardEvent, type Ref } from 'react';
 import { formatText } from './demo-text.ts';
+import { mediaNote, mediaText, NO_MEDIA_CHOICE, type MediaChoice } from './media-choice.ts';
+import { MediaFields } from './Media.tsx';
 import { usePreferences } from './preferences.tsx';
 import { ModelChoiceControl, SuggestionBox, type ModelChoice } from './Suggestion.tsx';
 import { formatsOf, simulatedAmount } from './task-request.ts';
@@ -83,7 +86,7 @@ export const ModelSelect = ({
   );
 };
 
-export const EstimateLine = ({ shown }: { readonly shown: ShownEstimate | null }) => {
+const EstimateLine = ({ shown }: { readonly shown: ShownEstimate | null }) => {
   const { t } = usePreferences();
   if (!shown) return <p className="estimate">{t('billing.estimateLoading')}</p>;
   if (!shown.estimate) {
@@ -105,13 +108,30 @@ export const EstimateLine = ({ shown }: { readonly shown: ShownEstimate | null }
   );
 };
 
+/** The cost, and the media that it belongs to. The estimate has one amount for all of them. */
+export const CostLine = ({
+  shown,
+  made,
+}: {
+  readonly shown: ShownEstimate | null;
+  readonly made?: string | undefined;
+}) => (
+  <div className="cost">
+    {made && <p className="made">{made}</p>}
+    <EstimateLine shown={shown} />
+  </div>
+);
+
 /** Only useful if a task has several parts. */
 const EstimateDetails = ({
   shown,
   models,
+  tool,
 }: {
   readonly shown: ShownEstimate | null;
   readonly models: readonly ModelDescriptor[];
+  /** What the tool makes. */
+  readonly tool?: string | undefined;
 }) => {
   const { t } = usePreferences();
   const breakdown = shown?.estimate?.breakdown ?? [];
@@ -119,7 +139,7 @@ const EstimateDetails = ({
   const itemText = {
     model_input: t('billing.itemInput'),
     model_output: t('billing.itemOutput'),
-    tool: t('billing.itemTool'),
+    tool: tool ?? t('billing.itemTool'),
     gateway: t('billing.itemOther'),
     tax: t('billing.itemOther'),
   };
@@ -161,6 +181,8 @@ export interface Choices {
   /** Files of the project. */
   readonly fileIds?: readonly Uuid[];
   readonly useNotes: boolean;
+  /** Of images, videos and sounds. */
+  readonly media?: MediaChoice;
 }
 
 const NO_FILES: readonly StoredFile[] = [];
@@ -217,6 +239,8 @@ export const Composer = ({
   modelId,
   isBlocked,
   choices,
+  media,
+  makesFiles = false,
   attachments,
   projectFiles = NO_FILES,
   notesAvailable,
@@ -242,6 +266,10 @@ export const Composer = ({
   /** The chosen model is not available, so nothing can start. */
   readonly isBlocked: boolean;
   readonly choices: Choices;
+  /** What the task asks for. Absent if it makes no media. */
+  readonly media?: MediaOptions | undefined;
+  /** Makes new files, and does not hand out prepared ones. */
+  readonly makesFiles?: boolean;
   readonly attachments: readonly Artifact[];
   /** Uploads that this task may use, if the person chooses them. */
   readonly projectFiles?: readonly StoredFile[];
@@ -285,6 +313,9 @@ export const Composer = ({
   const { modelChoice = 'manual', reviewer = null, third = null } = choices;
   const isSuggested = suggestion !== undefined && modelChoice !== 'manual';
   const cannotStart = unavailable || isBlocked;
+  const format = choices.format ?? formats[0] ?? null;
+  const made = media && mediaText(t, format, media);
+  const note = media ? mediaNote(t, format, makesFiles) : null;
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
@@ -398,6 +429,7 @@ export const Composer = ({
             {t('composer.format')}
             <select
               value={choices.format ?? formats[0]}
+              aria-describedby={note ? `${id}-media` : undefined}
               disabled={running}
               onChange={(event) => onChoices({ format: event.target.value as OutputFormat })}
             >
@@ -408,6 +440,20 @@ export const Composer = ({
               ))}
             </select>
           </label>
+        )}
+        {media && (
+          <MediaFields
+            media={media}
+            choice={choices.media ?? NO_MEDIA_CHOICE}
+            describedBy={note ? `${id}-media` : undefined}
+            disabled={running}
+            onChange={(chosen) => onChoices({ media: chosen })}
+          />
+        )}
+        {note && (
+          <p id={`${id}-media`} className="helper control-note">
+            {note}
+          </p>
         )}
         {attachments.length > 0 && (
           <label className="field">
@@ -508,9 +554,9 @@ export const Composer = ({
           {t('composer.modelBlocked')}
         </p>
       )}
-      <EstimateDetails shown={isBlocked ? null : estimate} models={models} />
+      <EstimateDetails shown={isBlocked ? null : estimate} models={models} tool={made} />
       <div className="composer-actions">
-        {!isBlocked && <EstimateLine shown={estimate} />}
+        {!isBlocked && <CostLine shown={estimate} made={made} />}
         {/* One button in one place, so keyboard focus survives the change. */}
         <button
           type="submit"
