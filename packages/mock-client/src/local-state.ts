@@ -24,6 +24,7 @@ import { NewerDatabaseError, type StateStore } from './state-store.ts';
 import type { TabSignal } from './tab-signal.ts';
 import { withoutRunsOf } from './workflow-store.ts';
 
+export * from './schedule-store.ts';
 export * from './state-store.ts';
 export * from './tab-signal.ts';
 export * from './workflow-store.ts';

@@ -17,7 +17,8 @@
     "@ai-hub/fixtures": "workspace:*",
     "@ai-hub/i18n": "workspace:*",
     "@ai-hub/orchestrator": "workspace:*",
-    "@ai-hub/providers": "workspace:*"
+    "@ai-hub/providers": "workspace:*",
+    "@ai-hub/workflow": "workspace:*"
   },
   "devDependencies": {
     "fake-indexeddb": "6.2.9"

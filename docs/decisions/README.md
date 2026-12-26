@@ -27,6 +27,7 @@ Rayyan accepted ADR-001 to ADR-008 at gate G0 on 2026-12-23, including their doc
 | [ADR-021](ADR-021-browser-extension.md) | Browser extension: access, handover and what a hostile page can do, contract 2.8.0 | accepted |
 | [ADR-022](ADR-022-workflow-runner.md) | How a workflow runs, goes on after a crash, and ends | accepted |
 | [ADR-023](ADR-023-research-browser-media-schedules.md) | Research, a controlled browser, media, voice and schedules, contract 2.9.0 | proposed |
+| [ADR-025](ADR-025-voice-schedules-media.md) | How voice and schedules work in detail. Media follows with step B of P5-02 | proposed |
 
 [DEPENDENCY-INVENTORY.md](DEPENDENCY-INVENTORY.md) lists every npm package and its license. [RUST-DEPENDENCIES.md](../../apps/desktop/RUST-DEPENDENCIES.md) does the same for the Windows app.
 
