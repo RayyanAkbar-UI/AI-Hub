@@ -331,7 +331,9 @@ describe.skipIf(!canRunPostgres)('a task that makes media', { timeout: 30_000 },
       const first = await play(studio('image', THREE));
       const { artifacts, storedBytes } = await libraryOf(first.person);
       const person = await server.addPerson(100);
-      await fill(person, storedBytes - (artifacts[2]?.sizeBytes ?? 0));
+      // Files that were stored together have the same time, so their order in the list says nothing.
+      const third = artifacts.find(({ displayName }) => displayName === 'gambar-simulasi-3.png');
+      await fill(person, storedBytes - (third?.sizeBytes ?? 0));
       const { id } = await start(person, studio('image', THREE));
       const { result, details, events } = await outcomeOf(person, id);
       expect(result).toEqual(FULL);

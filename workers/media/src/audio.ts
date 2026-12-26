@@ -40,9 +40,9 @@ const melodyAt = (at: number): number => {
 const soundAt = (at: number, seconds: number): number => {
   const inPart = at % AUDIO_PART_SECONDS;
   if (inPart < SIGNAL_SECONDS) return signalAt(inPart);
-  // A very short sound has only the signal at its start.
+  // Also in the shortest sound, which has room for both signals.
   const fromLast = at - (seconds - SIGNAL_SECONDS);
-  if (seconds > 1 && fromLast >= 0) return signalAt(fromLast);
+  if (fromLast >= 0) return signalAt(fromLast);
   return melodyAt(at);
 };
 

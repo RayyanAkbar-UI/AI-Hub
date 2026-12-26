@@ -101,6 +101,23 @@ it('every letter of the labels can be drawn', () => {
   expect(() => hasDot('É', 0, 0)).toThrow(RangeError);
 });
 
+const listenTo = (samples: Int16Array) => {
+  const loudest = (from: number, to: number): number =>
+    samples
+      .subarray(Math.round(from * SAMPLE_RATE), Math.round(to * SAMPLE_RATE))
+      .reduce((most, sample) => Math.max(most, Math.abs(sample)), 0);
+  /** A tone crosses zero twice in each of its waves. */
+  const pitch = (from: number, to: number): number => {
+    const part = samples.subarray(Math.round(from * SAMPLE_RATE), Math.round(to * SAMPLE_RATE));
+    let crossings = 0;
+    part.forEach((sample, index) => {
+      if (index > 0 && sample < 0 !== (part[index - 1] ?? 0) < 0) crossings += 1;
+    });
+    return crossings / 2 / (to - from);
+  };
+  return { loudest, pitch };
+};
+
 describe('a sound', () => {
   it.each([1, 2, 10, 11, MEDIA_LIMITS.seconds])(
     'of %i seconds is a valid WAV file of exactly this length',
@@ -122,22 +139,14 @@ describe('a sound', () => {
     },
   );
 
-  it('has three beeps at its start, every 10 seconds and at its end', async () => {
-    const { samples } = readWav((await makeSound(25)).bytes);
-    const loudest = (from: number, to: number): number =>
-      samples
-        .subarray(Math.round(from * SAMPLE_RATE), Math.round(to * SAMPLE_RATE))
-        .reduce((most, sample) => Math.max(most, Math.abs(sample)), 0);
-    /** A tone crosses zero twice in each of its waves. */
-    const pitch = (from: number, to: number): number => {
-      const part = samples.subarray(Math.round(from * SAMPLE_RATE), Math.round(to * SAMPLE_RATE));
-      let crossings = 0;
-      part.forEach((sample, index) => {
-        if (index > 0 && sample < 0 !== (part[index - 1] ?? 0) < 0) crossings += 1;
-      });
-      return crossings / 2 / (to - from);
-    };
-    for (const start of [0, 10, 20, 24.52]) {
+  it.each([
+    [1, [0, 0.52]],
+    [2, [0, 1.52]],
+    [25, [0, 10, 20, 24.52]],
+  ])('of %i seconds has three beeps at the seconds %j', async (seconds, starts) => {
+    const { samples } = readWav((await makeSound(seconds)).bytes);
+    const { loudest, pitch } = listenTo(samples);
+    for (const start of starts) {
       for (const beep of [0, 0.16, 0.32]) {
         const at = start + beep;
         expect(loudest(at, at + 0.08)).toBeGreaterThan(12_000);
@@ -145,10 +154,14 @@ describe('a sound', () => {
         expect(loudest(at + 0.081, at + 0.159)).toBe(0);
       }
     }
-    // Tones in between, which nobody can take for the signal.
+    expect(loudest(0, seconds)).toBeLessThan(32_767);
+  });
+
+  it('has quieter and lower tones between the signals', async () => {
+    const { samples } = readWav((await makeSound(25)).bytes);
+    const { loudest, pitch } = listenTo(samples);
     expect(pitch(3.1, 3.4)).toBeLessThan(500);
     expect(loudest(3, 4)).toBeGreaterThan(5_000);
-    expect(loudest(0, 25)).toBeLessThan(32_767);
   });
 
   it('is only finished with all its parts, and not after a stop', async () => {

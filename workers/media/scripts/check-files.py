@@ -63,7 +63,7 @@ for file in sorted(folder.glob("*.wav")):
     facts = probe(file)
     assert float(facts["format"]["duration"]) == seconds
     assert facts["format"]["tags"]["comment"] == LABEL[locale]
-    starts = [*range(0, seconds, 10), *([seconds - 0.48] if seconds > 1 else [])]
+    starts = [*range(0, seconds, 10), seconds - 0.48]
     for start in starts:
         for beep in range(3):
             at = round((start + beep * 0.16) * 16000)
