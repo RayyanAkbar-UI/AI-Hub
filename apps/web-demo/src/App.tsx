@@ -15,7 +15,9 @@ import { SettingsPage } from './SettingsPage.tsx';
 import { StopBar } from './StopBar.tsx';
 import { TaskPage } from './TaskPage.tsx';
 import { VIEW_TASK, viewOfTask } from './task-request.ts';
+import { useWorkflows, type CostOf } from './use-workflows.ts';
 import { useWorkspace } from './use-workspace.ts';
+import { WorkflowBanner, WorkflowsPage } from './WorkflowsPage.tsx';
 
 const START = { view: 'chat', conversation: null, project: null } as const;
 
@@ -23,13 +25,23 @@ const NO_PAGES: readonly ExtraPage[] = [];
 
 export const App = ({
   client,
+  costOf,
   extension,
 }: {
   readonly client: AiHubClient;
+  /** What a task of a workflow has cost that failed or was stopped. */
+  readonly costOf: CostOf;
   readonly extension?: Extension;
 }) => {
   const { t, intro, adoptEpoch } = usePreferences();
   const workspace = useWorkspace(client, adoptEpoch, extension?.service);
+  const workflows = useWorkflows(
+    client,
+    workspace.state,
+    costOf,
+    workspace.change,
+    extension?.service.readBalance,
+  );
   const extraPages = extension?.pages ?? NO_PAGES;
   const { state, draft, samples, run, notice, clearNotice, download, reset } = workspace;
   const [railOpen, setRailOpen] = useState(false);
@@ -84,6 +96,8 @@ export const App = ({
       if ('conversation' in current) navigate({ ...START, view: current.view }, { replace: true });
       else if (current.view === 'projects') {
         navigate({ view: 'projects', project: null }, { replace: true });
+      } else if (current.view === 'workflows') {
+        navigate({ view: 'workflows', page: 'list', id: null }, { replace: true });
       }
     } else if (location.hash === '' && draft && draft.text.trim() !== '') {
       // Opens where the unfinished instructions were written.
@@ -196,6 +210,7 @@ export const App = ({
           state={state}
           open={railOpen}
           extraPages={extraPages}
+          hasWorkflows={client.workflows !== undefined}
           onDelete={onDelete}
         />
         <main id="main" ref={main} tabIndex={-1}>
@@ -213,6 +228,10 @@ export const App = ({
 
           {/* The views with a composer have their own stop button. */}
           {running && !('conversation' in route) && <StopBar onStop={stop} />}
+
+          {state && route.view !== 'workflows' && (
+            <WorkflowBanner runs={state.workflowRuns} workflows={workflows} />
+          )}
 
           {!state && (
             <>
@@ -255,6 +274,7 @@ export const App = ({
               ) : (
                 <ConversationList
                   conversations={state.conversations}
+                  runs={state.workflowRuns}
                   currentId={null}
                   onDelete={onDelete}
                 />
@@ -263,6 +283,14 @@ export const App = ({
           )}
           {state && route.view === 'projects' && (
             <ProjectsPage projectId={route.project} state={state} workspace={workspace} />
+          )}
+          {state && route.view === 'workflows' && client.workflows && (
+            <WorkflowsPage
+              route={route}
+              state={state}
+              models={workspace.models}
+              workflows={workflows}
+            />
           )}
           {state && route.view === 'settings' && (
             <SettingsPage state={state} workspace={workspace} />

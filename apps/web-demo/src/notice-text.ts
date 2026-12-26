@@ -1,3 +1,4 @@
+import { WORKFLOW_LIMITS } from '@ai-hub/contracts';
 import { ERROR_MESSAGE_KEYS, type Translate } from '@ai-hub/i18n';
 import type { Notice, RunEnding } from './use-workspace.ts';
 
@@ -8,6 +9,12 @@ export const isErrorNotice = (notice: Notice | null): boolean =>
   notice?.kind === 'project_limit' ||
   notice?.kind === 'note_limit' ||
   notice?.kind === 'item_gone' ||
+  notice?.kind === 'workflow_limit' ||
+  notice?.kind === 'workflow_unsaved' ||
+  notice?.kind === 'workflow_changed' ||
+  notice?.kind === 'workflow_run_limit' ||
+  notice?.kind === 'workflow_balance' ||
+  notice?.kind === 'workflow_balance_unknown' ||
   (notice?.kind === 'ended' &&
     (typeof notice.ending === 'object' || notice.ending === 'not_stored'));
 
@@ -100,6 +107,24 @@ export const noticeText = (t: Translate, notice: Notice): string => {
       return t('memory.noteLimit');
     case 'item_gone':
       return t('memory.itemGone');
+    case 'workflow_saved':
+      return t('workflow.savedNotice');
+    case 'workflow_deleted':
+      return t('workflow.deletedNotice');
+    case 'workflow_limit':
+      return t('workflow.limit', { count: WORKFLOW_LIMITS.workflows });
+    case 'workflow_unsaved':
+      return t('workflow.unsavedNotice');
+    case 'workflow_changed':
+      return t('workflow.changedNotice');
+    case 'workflow_run_limit':
+      return t('workflow.runLimit');
+    case 'workflow_run_deleted':
+      return t('workflow.runDeleted');
+    case 'workflow_balance_unknown':
+      return t('workflow.balanceUnknown');
+    case 'workflow_balance':
+      return t('workflow.balanceChanged');
     case 'error':
       if (notice.code === 'storage') return t('error.storage');
       if (notice.code === 'store_full') return t('created.storeFull');

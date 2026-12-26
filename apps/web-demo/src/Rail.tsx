@@ -14,6 +14,7 @@ import {
   Settings,
   SquarePen,
   Trash2,
+  Workflow,
   type LucideIcon,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -56,15 +57,19 @@ export const newestFirst = (conversations: readonly Conversation[]): readonly Co
 /** Every given conversation, with a link and a button that asks before it deletes. */
 export const ConversationList = ({
   conversations,
+  runs,
   currentId,
   onDelete,
 }: {
   readonly conversations: readonly Conversation[];
+  /** Of all workflows. Those that belong to a conversation are deleted with it. */
+  readonly runs: LocalState['workflowRuns'];
   readonly currentId: Uuid | null;
   readonly onDelete: (id: Uuid) => void;
 }) => {
   const { t } = usePreferences();
   const [asked, setAsked] = useState<Uuid | null>(null);
+  const lostRuns = runs.filter(({ conversationId }) => conversationId === asked);
   return (
     <>
       <ul className="conversation-list">
@@ -95,7 +100,19 @@ export const ConversationList = ({
       {asked !== null && conversations.some(({ id }) => id === asked) && (
         <ConfirmDialog
           title={t('history.deleteTitle')}
-          body={t('history.deleteBody')}
+          body={
+            <>
+              <p>{t('history.deleteBody')}</p>
+              {lostRuns.length > 0 && (
+                <p>
+                  {t('workflow.withConversation', {
+                    count: lostRuns.length,
+                    names: lostRuns.map(({ workflow }) => workflow.title).join(', '),
+                  })}
+                </p>
+              )}
+            </>
+          }
           cancel={t('reset.cancel')}
           confirm={t('history.deleteConfirm')}
           onCancel={() => setAsked(null)}
@@ -158,6 +175,7 @@ export const Rail = ({
   state,
   open,
   extraPages,
+  hasWorkflows,
   onDelete,
 }: {
   readonly route: Route;
@@ -165,6 +183,7 @@ export const Rail = ({
   readonly state: LocalState | null;
   readonly open: boolean;
   readonly extraPages: readonly ExtraPage[];
+  readonly hasWorkflows: boolean;
   readonly onDelete: (id: Uuid) => void;
 }) => {
   const { t } = usePreferences();
@@ -189,6 +208,14 @@ export const Rail = ({
         label={t('nav.projects')}
         current={route.view === 'projects'}
       />
+      {hasWorkflows && (
+        <RailLink
+          href="#workflows"
+          icon={Workflow}
+          label={t('nav.workflows')}
+          current={route.view === 'workflows'}
+        />
+      )}
       <p className="rail-heading">{t('nav.tools')}</p>
       {TOOLS.map(([view, icon, key]) => (
         <RailLink
@@ -221,6 +248,7 @@ export const Rail = ({
           <p className="rail-heading">{t('nav.conversations')}</p>
           <ConversationList
             conversations={state.conversations}
+            runs={state.workflowRuns}
             currentId={conversationId}
             onDelete={onDelete}
           />

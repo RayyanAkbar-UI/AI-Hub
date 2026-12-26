@@ -257,12 +257,12 @@ export const en = {
   'about.logoAlt': 'AI Hub logo',
   'about.licenses': 'Third-party licenses',
   'about.storage':
-    'Tasks, drafts, projects and preferences are stored only on this device. The data is not encrypted and is not sent anywhere.',
+    'Tasks, drafts, projects, workflows and preferences are stored only on this device. The data is not encrypted and is not sent anywhere.',
 
   'reset.action': 'Delete demo data',
   'reset.title': 'Delete demo data?',
   'reset.body':
-    'Conversations, drafts, projects, notes, saved consent and the demo credit balance on this device will be deleted. The language returns to Bahasa Indonesia, the theme returns to dark and the introduction is shown again. This cannot be undone.',
+    'Conversations, drafts, projects, notes, workflows and their runs, saved consent and the demo credit balance on this device will be deleted. The language returns to Bahasa Indonesia, the theme returns to dark and the introduction is shown again. This cannot be undone.',
   'reset.confirm': 'Delete data',
   'reset.cancel': 'Cancel',
   'reset.done': 'Demo data deleted.',
@@ -276,7 +276,7 @@ export const en = {
     'You can change the language at any time. Your tasks will not be lost.',
   'onboarding.dataTitle': 'Demo data is stored on this device',
   'onboarding.dataBody':
-    'Tasks, drafts, projects and preferences are stored only on this device and are not sent anywhere. The data is not encrypted, so other people who use this device may be able to open it.',
+    'Tasks, drafts, projects, workflows and preferences are stored only on this device and are not sent anywhere. The data is not encrypted, so other people who use this device may be able to open it.',
   'onboarding.dataWarning':
     'Use sample data. Do not enter passwords, personal data or confidential documents.',
   'onboarding.dataDelete': 'You can delete all demo data in Settings.',
@@ -353,6 +353,207 @@ export const en = {
   'note.deleteConfirm': 'Delete note',
   'note.deleted': 'Note deleted.',
 
+  'nav.workflows': 'Workflows',
+  'workflow.intro': 'Save steps that you use often, and run them one after the other.',
+  'workflow.empty': 'No workflows yet. Create one, or open the example and change it.',
+  'workflow.new': 'New workflow',
+  'workflow.openExample': 'Open the example',
+  'workflow.saved': 'Saved workflows',
+  'workflow.back': 'All workflows',
+  'workflow.missing': 'This workflow no longer exists.',
+  'workflow.steps': '{count, plural, one {{count, number} step} other {{count, number} steps}}',
+  'workflow.unsaved': 'Not saved',
+  'workflow.unsavedNotice':
+    'A workflow that you changed is not saved. Save it or discard the changes before you close AI Hub.',
+  'workflow.continueEditing': 'Continue editing: {title}',
+  'workflow.untitled': 'Untitled workflow',
+  'workflow.open': 'Prepare',
+  'workflow.openNamed': 'Prepare to run: {title}',
+  'workflow.edit': 'Edit',
+  'workflow.editNamed': 'Edit workflow: {title}',
+  'workflow.delete': 'Delete workflow: {title}',
+  'workflow.deleteTitle': 'Delete this workflow?',
+  'workflow.deleteBody':
+    'The saved steps will be deleted from this device. Its runs and their conversations stay. This cannot be undone.',
+  'workflow.deleteConfirm': 'Delete workflow',
+  'workflow.deletedNotice': 'Workflow deleted.',
+  'workflow.savedNotice': 'Workflow saved.',
+  'workflow.limit':
+    'You have saved {count, number} workflows, and that is the limit. Delete one to save a new one.',
+  'workflow.newTitle': 'New workflow',
+  'workflow.exampleTitle': 'Example workflow',
+  'workflow.editTitle': 'Edit workflow',
+  'workflow.exampleNote': 'This example is not saved yet. Change it as you like, then save it.',
+  'workflow.name': 'Name of the workflow',
+  'workflow.stepsTitle': 'Steps',
+  'workflow.priceNote':
+    'The price beside a model is for one answer. Creating a file costs more. You see the full cost of every step before you run the workflow.',
+  'workflow.stepNumber': 'Step {number}',
+  'workflow.stepNamed': 'Step {number}: {title}',
+  'workflow.stepTitle': 'Title of the step',
+  'workflow.stepKind': 'Kind of step',
+  'workflow.kindAsk': 'One answer',
+  'workflow.kindCompare': 'Side by side (AI Arena)',
+  'workflow.kindCouncil': 'Joint answer (AI Council)',
+  'workflow.kindCreate': 'Create a document',
+  'workflow.kindApproval': 'Wait for my approval',
+  'workflow.approvalHint':
+    'The workflow stops here until you continue or end it. No credits are used or held while it waits.',
+  'workflow.compareHint': 'This step gives several answers, so other steps cannot use its result.',
+  'workflow.promptTitle': 'Instructions of the step',
+  'workflow.promptHint':
+    'Build the instructions from your text, the input given at the start and the results of other steps. Input and results are put in as data, not as commands.',
+  'workflow.partText': 'Part {number}: text',
+  'workflow.partInput': 'Part {number}: input given at the start',
+  'workflow.partResult': 'Part {number}: result of another step',
+  'workflow.partInputHint': 'You give the input each time you run this workflow.',
+  'workflow.chooseResult': 'Choose a step',
+  'workflow.addText': 'Add text',
+  'workflow.addInput': 'Add input',
+  'workflow.addResult': 'Add a step result',
+  'workflow.partUp': 'Move part {part} of step {step} up',
+  'workflow.partDown': 'Move part {part} of step {step} down',
+  'workflow.partRemove': 'Remove part {part} from step {step}',
+  'workflow.waitsFor': 'Run after these steps are complete',
+  'workflow.removedStep': 'A step that was removed',
+  'workflow.addStep': 'Add a step',
+  'workflow.stepLimit': 'A workflow has at most {count, number} steps.',
+  'workflow.stepUp': 'Move step {number} up',
+  'workflow.stepDown': 'Move step {number} down',
+  'workflow.stepRemove': 'Remove step {number}',
+  'workflow.save': 'Save workflow',
+  'workflow.discard': 'Discard changes',
+  'workflow.discardTitle': 'Discard these changes?',
+  'workflow.discardBody': 'The changes that are not saved will be lost.',
+  'workflow.keepEditing': 'Keep editing',
+  'workflow.changedElsewhere':
+    'This workflow was changed or deleted in another tab. If you save, the version on this screen takes its place.',
+  'workflow.faultsTitle': 'The workflow cannot be saved yet',
+  'workflow.faultName': 'Give this workflow a name.',
+  'workflow.faultStepTitle': 'Give this step a title.',
+  'workflow.faultText': 'Write at least one text that says what this step has to do.',
+  'workflow.faultLong':
+    'The text of this step is too long. The limit is {limit, number} characters for all text parts together.',
+  'workflow.faultSame': 'Choose different models for this comparison.',
+  'workflow.faultReview': 'The check has to be done by another model.',
+  'workflow.faultModel': 'Choose an available model for this step.',
+  'workflow.faultMissing':
+    'This step uses or waits for a step that was removed. Choose another step, or remove that part.',
+  'workflow.faultChoose': 'Choose the step whose result you want to use.',
+  'workflow.faultNoResult':
+    'This step uses the result of a comparison or an approval, and neither gives one answer. Choose another step.',
+  'workflow.faultNotWaited':
+    'This step uses the result of step {number}, so it has to run after that step is complete.',
+  'workflow.faultCircle':
+    'These steps wait for each other, so none of them can begin: {steps}. Change the choice “Run after these steps are complete”.',
+  'workflow.faultOther': 'Something here cannot be saved. Check all steps, then try again.',
+  'workflow.startTitle': 'Run: {title}',
+  'workflow.startIntro': 'Check the order and the cost first. Nothing runs until you accept it.',
+  'workflow.simulated':
+    'In this simulation, every answer is a prepared sample. It does not use your input or the results of other steps.',
+  'workflow.whileOpen':
+    'The workflow runs while AI Hub is open. If you close it, the workflow goes on when you open AI Hub again.',
+  'workflow.input': 'Input for this workflow',
+  'workflow.inputHint': 'At most {limit, number} characters. Use sample data.',
+  'workflow.check': 'Check the order and the cost',
+  'workflow.checking': 'Checking…',
+  'workflow.inputMissing': 'Give the input first.',
+  'workflow.planTitle': 'What will run',
+  'workflow.planNote': 'Nothing has run, and nothing is stored or held yet.',
+  'workflow.stepCost':
+    'At most {credits, plural, one {{credits, number} demo credit} other {{credits, number} demo credits}}',
+  'workflow.stepCostUnknown': 'The cost of this step could not be calculated: {reason}',
+  'workflow.models': 'Models: {names}',
+  'workflow.showPrompt': 'Show the instructions that are sent',
+  'workflow.promptNote':
+    'What stands between the signs ⟦ and ⟧ is data. The results of other steps are filled in while the workflow runs.',
+  'workflow.inputCut': 'The input is too long for this step. Only its beginning is sent.',
+  'workflow.total':
+    'All steps together: at most {credits, plural, one {{credits, number} demo credit} other {{credits, number} demo credits}}.',
+  'workflow.totalUnknown':
+    'The cost of some steps is not known, so this workflow cannot run yet. Correct those steps, or check again later.',
+  'workflow.aboveBalance':
+    'Your balance is {credits, plural, one {{credits, number} demo credit} other {{credits, number} demo credits}}, which is less than the highest cost of this workflow. It may stop on the way.',
+  'workflow.stepAboveBalance':
+    'One step needs up to {needed, plural, one {{needed, number} demo credit} other {{needed, number} demo credits}}, but your balance is {credits, plural, one {{credits, number} demo credit} other {{credits, number} demo credits}}. This workflow cannot run yet. Choose a cheaper model for that step, or check again when your balance is higher.',
+  'workflow.balanceUnknown':
+    'Your newest balance could not be read, so the workflow has not started and no credits were used. Try again.',
+  'workflow.balanceChanged':
+    'Your balance has just changed, so the workflow has not started. Check the cost, then accept it again.',
+  'workflow.accept':
+    'Accept at most {credits, plural, one {{credits, number} demo credit} other {{credits, number} demo credits}} and run',
+  'workflow.acceptNote':
+    'Each step is calculated again before it starts. If it would go above this amount, the workflow stops.',
+  'workflow.checkFailed': 'The workflow could not be checked now. {reason}',
+  'workflow.runLimit':
+    'Too many workflows are still running or waiting. Finish or stop one of them.',
+  'workflow.runs': 'Workflow runs',
+  'workflow.runsNote':
+    'AI Hub keeps at most {count, number} runs. The oldest finished run is deleted first.',
+  'workflow.runMissing': 'This workflow run no longer exists.',
+  'workflow.statusPending': 'Not started',
+  'workflow.statusRunning': 'Running',
+  'workflow.statusWaiting': 'Waiting for your decision',
+  'workflow.statusCompleted': 'Completed',
+  'workflow.statusFailed': 'Failed',
+  'workflow.statusSkipped': 'Skipped',
+  'workflow.statusCancelled': 'Stopped',
+  'workflow.statusInterrupted': 'Interrupted',
+  'workflow.startedAt': 'Started {time}',
+  'workflow.progress': '{done} of {total} steps are complete.',
+  'workflow.spent':
+    'Used {used, plural, one {{used, number} demo credit} other {{used, number} demo credits}} of at most {accepted, plural, one {{accepted, number} demo credit} other {{accepted, number} demo credits}} that you accepted.',
+  'workflow.spentUnknown':
+    'The cost of some steps is not certain. It counts as the highest possible amount: {credits, plural, one {{credits, number} demo credit} other {{credits, number} demo credits}}.',
+  'workflow.stepUsed':
+    '{credits, plural, one {{credits, number} demo credit} other {{credits, number} demo credits}} used',
+  'workflow.stepUsedUnknown': 'Cost not certain',
+  'workflow.shownInput': 'Input',
+  'workflow.resultCut': 'This data was too long and was cut in the instructions: {names}.',
+  'workflow.stop': 'Stop the workflow',
+  'workflow.stopping': 'Stopping…',
+  'workflow.decisionTitle': 'Continue this workflow?',
+  'workflow.decisionBody':
+    'Check the results so far. If you continue, the next steps use credits up to the amount that you accepted.',
+  'workflow.continue': 'Continue',
+  'workflow.end': 'End here',
+  'workflow.changedNotice':
+    'This workflow has changed, perhaps in another tab. Check where it stands now.',
+  'workflow.interrupted':
+    'The workflow was interrupted because the service or the storage could not be used. Everything that is stored stays, and no step is paid for twice.',
+  'workflow.resume': 'Try to go on',
+  'workflow.failedAccepted':
+    'This step did not start, because it could cost more than you accepted.',
+  'workflow.failedCredits': 'This step did not start, because you do not have enough demo credits.',
+  'workflow.failedResult':
+    'A result that this step needs is gone or has changed, so it did not start.',
+  'workflow.failedUnknown': 'It is not certain what became of this step, so the workflow stopped.',
+  'workflow.answerGone': 'The answer of this step no longer exists.',
+  'workflow.toConversation': 'Open its conversation',
+  'workflow.runAgain': 'Run again',
+  'workflow.runDelete': 'Delete this run',
+  'workflow.runDeleteTitle': 'Delete this workflow run?',
+  'workflow.runDeleteBody':
+    'This run and its input will be deleted from this device. The workflow and the conversation stay. This cannot be undone.',
+  'workflow.runDeleted': 'Workflow run deleted.',
+  'workflow.bannerRunning': 'The workflow “{title}” is running.',
+  'workflow.bannerWaiting': 'The workflow “{title}” is waiting for your decision.',
+  'workflow.bannerInterrupted': 'The workflow “{title}” was interrupted.',
+  'workflow.bannerOpen': 'Show the workflow',
+  'workflow.withConversation':
+    '{count, plural, one {This conversation belongs to a workflow. {count, number} workflow run will also be deleted: {names}. If it is still running, it is stopped. The saved steps stay.} other {This conversation belongs to a workflow. {count, number} workflow runs will also be deleted: {names}. Those that are still running are stopped. The saved steps stay.}}',
+  'workflow.exampleName': 'From an idea to a short proposal',
+  'workflow.exampleStep1': 'Collect the considerations',
+  'workflow.exampleText1':
+    'Write five things to consider for the following business idea. Name the opportunities and the risks.',
+  'workflow.exampleStep2': 'Agree on a recommendation',
+  'workflow.exampleText2':
+    'Use the following considerations to write one clear recommendation with its reasons.',
+  'workflow.exampleStep3': 'Check the recommendation',
+  'workflow.exampleStep4': 'Create the proposal',
+  'workflow.exampleText4':
+    'Create a one-page proposal from the following recommendation. Use simple language.',
+
   'server.documentTitle': 'AI Hub · Local server (simulated)',
   'server.checking': 'Checking the session…',
   'server.unreachableTitle': 'The local server does not answer',
@@ -365,7 +566,7 @@ export const en = {
   'server.gateTitle': 'Sign in to AI Hub',
   'server.gateIntro': 'This page comes from the local AI Hub server on this computer.',
   'server.gateStorage':
-    'Conversations stay in this browser after you sign out, and they are not encrypted. Other people who use this browser may be able to read them, even though this page does not show them. Projects, notes and files are stored on the local server.',
+    'Conversations and workflows stay in this browser after you sign out, and they are not encrypted. Other people who use this browser may be able to read them, even though this page does not show them. Projects, notes and files are stored on the local server.',
   'server.signInTitle': 'You have an account',
   'server.inviteTitle': 'You have an invite',
   'server.invite': 'Invite code',
@@ -409,7 +610,7 @@ export const en = {
     'Try to sign in to that account. If it works, the account was not deleted and you can delete it again. If it does not, you can delete its data from this browser only.',
   'server.localAsk': 'Delete the data of that account from this browser?',
   'server.localWhat':
-    'The conversations and drafts of that account are stored only in this browser and will be lost. The account on the server with its projects, notes and files is not deleted by this. This cannot be undone.',
+    'The conversations, drafts and workflows of that account are stored only in this browser and will be lost. The account on the server with its projects, notes and files is not deleted by this. This cannot be undone.',
   'server.localFailed':
     'The data could not be deleted yet. Close other AI Hub tabs, make sure that the server is running, then try again.',
   'server.localOnlyDeleted':
@@ -473,7 +674,7 @@ export const en = {
   'server.signOutBody': 'Tasks that are running are still finished on the server.',
   'server.exportTitle': 'Export your data',
   'server.exportBody':
-    'One JSON file with the account data on the server, including projects, notes and the content of all stored files, and the conversations in this browser. The file is not encrypted.',
+    'One JSON file with the account data on the server, including projects, notes and the content of all stored files, and the conversations and workflows in this browser. The file is not encrypted.',
   'server.exportAction': 'Download my data',
   'server.exportDone': 'Your data was downloaded.',
   'server.deleteTitle': 'Delete the account',
@@ -482,7 +683,7 @@ export const en = {
   'server.deleteAction': 'Delete my account',
   'server.deleteAsk': 'Delete this account?',
   'server.deleteWhat':
-    'The name, email address, password, sessions, answers, projects, notes and files on the server, and the conversations in this browser will be deleted. You cannot sign in again. This cannot be undone.',
+    'The name, email address, password, sessions, answers, projects, notes and files on the server, and the conversations and workflows in this browser will be deleted. You cannot sign in again. This cannot be undone.',
   'server.deleteKept':
     'The server keeps the credit records, the version, language and times of the consent, and a record that the account was deleted. They carry only the random number of the account. The mark that the invite was used and the counter of sign-in attempts also stay.',
   'server.deleteRunning':
@@ -492,13 +693,13 @@ export const en = {
   'server.deleteNotNoted':
     'Nothing was deleted yet. This browser cannot store data right now, so an interrupted deletion could not be finished later. Allow this page to store data or free up storage space, then try again.',
   'server.aboutStorage':
-    'The conversations, drafts and preferences of this account are stored in this browser without encryption, also after you sign out. The local server on this computer stores the account, projects, notes, files, answers and credits. Nothing is sent to the internet.',
+    'The conversations, drafts, workflows and preferences of this account are stored in this browser without encryption, also after you sign out. The local server on this computer stores the account, projects, notes, files, answers and credits. Nothing is sent to the internet.',
   'server.dataTitle': 'The data is stored on this computer',
   'server.dataDelete': 'On the Account page, you can export all data and delete the account.',
   'server.resetAction': 'Delete data in this browser',
   'server.resetTitle': 'Delete the data in this browser?',
   'server.resetBody':
-    'The conversations and drafts of this account in this browser will be deleted. The account, projects, notes, files, answers on the server and credits stay. The language returns to Bahasa Indonesia, the theme returns to dark and the introduction is shown again. This cannot be undone.',
+    'The conversations, drafts and workflows of this account in this browser will be deleted. The account, projects, notes, files, answers on the server and credits stay. The language returns to Bahasa Indonesia, the theme returns to dark and the introduction is shown again. This cannot be undone.',
   'server.resetDone': 'The data in this browser was deleted.',
   'server.resetElsewhere': 'The data in this browser was deleted in another tab.',
   'server.resetElsewhereStopped':

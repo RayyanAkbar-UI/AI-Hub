@@ -23,6 +23,7 @@ html {
 body,
 h1,
 h2,
+h3,
 p,
 ol,
 ul,
@@ -38,7 +39,8 @@ body {
 }
 
 h1,
-h2 {
+h2,
+h3 {
   font-family: var(--ah-font-display);
   font-weight: 700;
   letter-spacing: -0.035em;
@@ -52,6 +54,11 @@ h1 {
 h2 {
   font-size: var(--ah-type-h3);
   line-height: 26px;
+}
+
+h3 {
+  font-size: var(--ah-type-body);
+  line-height: 24px;
 }
 
 p {
@@ -78,7 +85,9 @@ textarea {
 /* Focused by code only, so that a screen reader reads on from there. */
 main:focus-visible,
 h1:focus-visible,
-h2:focus-visible {
+h2:focus-visible,
+h3:focus-visible,
+legend:focus-visible {
   outline: none;
 }
 
@@ -479,7 +488,8 @@ select {
   max-width: 100%;
 }
 
-.field select {
+.field select,
+.field .helper {
   font-weight: 400;
 }
 
@@ -959,6 +969,116 @@ select {
 .dialog-body {
   display: grid;
   gap: var(--ah-space-3);
+}
+
+.file-choice {
+  display: grid;
+  gap: var(--ah-space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.file-choice > div {
+  display: grid;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.file-choice legend {
+  padding: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.file-choice .checkbox {
+  overflow-wrap: anywhere;
+  font-weight: 400;
+}
+
+/* Workflows */
+.workflow-form,
+.workflow-run,
+.workflow-plan,
+.workflow-parts ol {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ah-space-4);
+  list-style: none;
+}
+
+.workflow-run .panel,
+.workflow-step {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.workflow-step-head,
+.workflow-parts li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--ah-space-3);
+}
+
+.workflow-parts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ah-space-3);
+  min-width: 0;
+  border: 0;
+}
+
+.workflow-parts legend {
+  margin-bottom: var(--ah-space-2);
+  padding: 0;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.workflow-parts .field {
+  flex: 1 1 280px;
+}
+
+.workflow-plan-step {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ah-space-2);
+  padding: var(--ah-space-4);
+  border-radius: var(--ah-radius-medium);
+  background: var(--ah-surface-raised);
+}
+
+.workflow-prompt {
+  margin-top: var(--ah-space-2);
+}
+
+.workflow-faults {
+  display: grid;
+  gap: var(--ah-space-1);
+  list-style: none;
+}
+
+.workflow-summary > div {
+  display: grid;
+  gap: var(--ah-space-2);
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  text-align: start;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.cards a .badge {
+  flex: none;
+  margin-inline-start: auto;
 }
 
 /* The artwork includes its own dark ground and stays on Void in both themes. */

@@ -32,7 +32,7 @@ import { guardLeaving, setDraftFailed, trackSave } from './unsaved.ts';
 /** The consent of the person was changed somewhere else between two steps of one action. */
 class MemoryChangedError extends Error {}
 
-type SimpleNotice =
+export type SimpleNotice =
   | 'empty_prompt'
   | 'reset_done'
   | 'conversation_deleted'
@@ -47,6 +47,17 @@ type SimpleNotice =
   | 'project_limit'
   | 'note_limit'
   | 'item_gone'
+  | 'workflow_saved'
+  | 'workflow_deleted'
+  | 'workflow_limit'
+  | 'workflow_unsaved'
+  | 'workflow_changed'
+  | 'workflow_run_limit'
+  | 'workflow_run_deleted'
+  /** The balance fell below the cost of the workflow since the person saw it. */
+  | 'workflow_balance'
+  /** The service did not tell the newest balance, so nothing was started. */
+  | 'workflow_balance_unknown'
   /** The service never got the last task, which this page had begun before a reload. */
   | 'not_started';
 
@@ -125,6 +136,14 @@ export interface UploadInput {
   readonly memoryRevision: number;
 }
 
+/** Makes one change of the stored state, and returns whether it was stored. */
+export type ChangeState = (
+  action: (epoch: Uuid) => Promise<unknown>,
+  done: SimpleNotice | null,
+  /** Refusals that mean something else here than in general. */
+  refusals?: Partial<Record<ErrorCode, SimpleNotice>>,
+) => Promise<boolean>;
+
 export interface Workspace {
   /** The service keeps projects, notes and files itself, so this page offers uploads. */
   readonly canStoreFiles: boolean;
@@ -144,6 +163,8 @@ export interface Workspace {
   readonly decide: (decision: 'approve' | 'deny') => Promise<void>;
   readonly download: (artifact: Artifact) => Promise<void>;
   readonly reset: () => Promise<void>;
+  /** Shows the result of any other change of the stored state. */
+  readonly change: ChangeState;
   /** The next calls return whether the change was stored. A failure is shown as a notice. */
   readonly deleteConversation: (id: Uuid) => Promise<boolean>;
   readonly createProject: (id: Uuid, title: string) => Promise<boolean>;
@@ -285,7 +306,11 @@ export const useWorkspace = (
 
   useEffect(
     () =>
-      guardLeaving(() => {
+      guardLeaving((isOnlyEditing) => {
+        if (isOnlyEditing) {
+          setNotice({ kind: 'workflow_unsaved' });
+          return;
+        }
         closeRefused.current = { kind: 'error', code: 'storage' };
         setNotice(closeRefused.current);
       }),
@@ -599,13 +624,8 @@ export const useWorkspace = (
   }, [client]);
 
   /** One change of the stored state, bound to the state on the screen. */
-  const change = useCallback(
-    async (
-      action: (epoch: Uuid) => Promise<unknown>,
-      done: SimpleNotice | null,
-      /** Refusals that mean something else here than in general. */
-      refusals: Partial<Record<ErrorCode, SimpleNotice>> = {},
-    ): Promise<boolean> => {
+  const change = useCallback<ChangeState>(
+    async (action, done, refusals = {}) => {
       if (!screen.current || resetting.current) return false;
       const { epoch } = screen.current.state;
       setNotice(readError.current);
@@ -813,6 +833,7 @@ export const useWorkspace = (
     decide,
     download,
     reset,
+    change,
     deleteConversation,
     createProject,
     deleteProject,

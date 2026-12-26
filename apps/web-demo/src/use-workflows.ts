@@ -1,0 +1,279 @@
+import {
+  simulatedCredits,
+  type AiHubClient,
+  type Charge,
+  type LocalState,
+  type Uuid,
+  type Workflow,
+  type WorkflowRun,
+} from '@ai-hub/contracts';
+import {
+  createWorkflowRunner,
+  type CarryResult,
+  type DryRun,
+  type WorkflowRunner,
+} from '@ai-hub/workflow';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePreferences } from './preferences.tsx';
+import { simulatedAmount } from './task-request.ts';
+import { setEditing } from './unsaved.ts';
+import type { ChangeState } from './use-workspace.ts';
+import type { WorkflowDraft } from './workflow-draft.ts';
+
+/** What an ended task has cost whose events do not say it. Null if nobody knows. */
+export type CostOf = (runId: Uuid) => Promise<Charge | null>;
+
+/** What the person has written and not saved. It stays while they look at other views. */
+interface Unsaved {
+  readonly epoch: Uuid | undefined;
+  /** By the workflow, or by `new` and `example`. */
+  readonly drafts: Readonly<Record<string, WorkflowDraft>>;
+  /** The inputs for the next start, by the workflow. */
+  readonly inputs: Readonly<Record<Uuid, string>>;
+}
+
+export interface Workflows {
+  readonly drafts: Unsaved['drafts'];
+  /** Null discards the changes. */
+  readonly setDraft: (key: string, draft: WorkflowDraft | null) => void;
+  readonly inputs: Unsaved['inputs'];
+  readonly setInput: (workflowId: Uuid, input: string) => void;
+  readonly save: (workflow: Workflow) => Promise<boolean>;
+  readonly remove: (workflowId: Uuid) => Promise<boolean>;
+  readonly removeRun: (runId: Uuid) => Promise<boolean>;
+  /** Asks for the cost of every step. Rejects if there is no answer. */
+  readonly check: (workflow: Workflow, input: string) => Promise<DryRun>;
+  /** Returns the new run, or null if nothing was started. */
+  readonly start: (input: {
+    readonly workflow: Workflow;
+    readonly input: string;
+    /** What the person has seen and accepted. */
+    readonly plan: DryRun;
+    /** The balance on the screen when the person accepted. */
+    readonly balance: number;
+  }) => Promise<Uuid | null>;
+  readonly decide: (run: WorkflowRun, stepId: Uuid, decision: 'continue' | 'end') => Promise<void>;
+  readonly stop: (runId: Uuid) => void;
+  readonly isStopping: (runId: Uuid) => boolean;
+  /** This tab lost the service or the storage, and nothing goes on until `resume`. */
+  readonly isInterrupted: (run: WorkflowRun) => boolean;
+  readonly resume: (runId: Uuid) => void;
+}
+
+const without = <V>(map: ReadonlyMap<Uuid, V>, id: Uuid): ReadonlyMap<Uuid, V> => {
+  const next = new Map(map);
+  next.delete(id);
+  return next;
+};
+
+/** Carries on every open run for as long as the app is on the screen, whatever view it shows. */
+export const useWorkflows = (
+  client: AiHubClient,
+  state: LocalState | null,
+  /** Must not change while it is used. */
+  costOf: CostOf,
+  change: ChangeState,
+  /** Only for a service that keeps the credits itself. Null if it does not answer now. */
+  readBalance?: () => Promise<number | null>,
+): Workflows => {
+  const { locale } = usePreferences();
+  const runner = useRef<WorkflowRunner | null>(null);
+  /** Runs that this tab carries on now, or waits for because another tab does. */
+  const active = useRef(new Set<Uuid>());
+  /** For callbacks that outlive a render. */
+  const latest = useRef({ locale, state });
+  useEffect(() => {
+    latest.current = { locale, state };
+  }, [locale, state]);
+
+  const [interrupted, setInterrupted] = useState<ReadonlyMap<Uuid, number>>(new Map());
+  const [stopping, setStopping] = useState<ReadonlyMap<Uuid, true>>(new Map());
+  const epoch = state?.epoch;
+  const [stored, setStored] = useState<Unsaved>({ epoch: undefined, drafts: {}, inputs: {} });
+  const unsaved = useMemo(
+    // What was written for deleted data is gone with it.
+    () => (stored.epoch === epoch ? stored : { epoch, drafts: {}, inputs: {} }),
+    [stored, epoch],
+  );
+  const changeUnsaved = useCallback(
+    (next: (current: Unsaved) => Partial<Unsaved>): void =>
+      setStored((current) => {
+        const base = current.epoch === epoch ? current : { epoch, drafts: {}, inputs: {} };
+        return { ...base, ...next(base) };
+      }),
+    [epoch],
+  );
+
+  const isEditing = Object.keys(unsaved.drafts).length > 0;
+  useEffect(() => {
+    setEditing(isEditing);
+    return () => setEditing(false);
+  }, [isEditing]);
+
+  useEffect(() => {
+    const carried = active.current;
+    const own = createWorkflowRunner({
+      client,
+      locks: navigator.locks,
+      now: () => new Date(),
+      newId: () => crypto.randomUUID(),
+      language: () => ({ uiLocale: latest.current.locale, responseLanguage: 'auto' }),
+      costOf,
+    });
+    runner.current = own;
+    return () => {
+      own.close();
+      runner.current = null;
+      carried.clear();
+    };
+  }, [client, costOf]);
+
+  /** Remembers where a run was interrupted, so that only the person or another tab goes on. */
+  const note = useCallback((runId: Uuid, result: CarryResult): void => {
+    if (result.status !== 'interrupted') return;
+    const run = latest.current.state?.workflowRuns.find(({ id }) => id === runId);
+    if (run) setInterrupted((current) => new Map(current).set(runId, run.revision));
+  }, []);
+
+  const carryOn = useCallback(
+    (runId: Uuid, runEpoch: Uuid): void => {
+      const own = runner.current;
+      if (!own || active.current.has(runId)) return;
+      active.current.add(runId);
+      void own.carryOn({ runId, epoch: runEpoch }).then((result) => {
+        if (runner.current !== own) return;
+        active.current.delete(runId);
+        note(runId, result);
+      });
+    },
+    [note],
+  );
+
+  // New runs, runs from before this page was loaded, and runs of other tabs that may be closed.
+  useEffect(() => {
+    if (!state) return;
+    for (const { id, status, revision } of state.workflowRuns) {
+      if (status === 'running' && interrupted.get(id) !== revision) carryOn(id, state.epoch);
+    }
+  }, [state, interrupted, carryOn, client, costOf]);
+
+  const store = client.workflows;
+  return {
+    drafts: unsaved.drafts,
+    setDraft: useCallback(
+      (key, draft) =>
+        changeUnsaved(({ drafts }) => {
+          const others = Object.entries(drafts).filter(([other]) => other !== key);
+          return { drafts: Object.fromEntries(draft ? [...others, [key, draft]] : others) };
+        }),
+      [changeUnsaved],
+    ),
+    inputs: unsaved.inputs,
+    setInput: useCallback(
+      (workflowId, input) =>
+        changeUnsaved(({ inputs }) => ({ inputs: { ...inputs, [workflowId]: input } })),
+      [changeUnsaved],
+    ),
+    save: useCallback(
+      (workflow) =>
+        change(async (now) => store?.save({ workflow, epoch: now }), 'workflow_saved', {
+          INVALID_INPUT: 'workflow_limit',
+        }),
+      [change, store],
+    ),
+    remove: useCallback(
+      (id) => change(async (now) => store?.delete({ id, epoch: now }), 'workflow_deleted'),
+      [change, store],
+    ),
+    removeRun: useCallback(
+      (id) => change(async (now) => store?.deleteRun({ id, epoch: now }), 'workflow_run_deleted'),
+      [change, store],
+    ),
+    check: useCallback(
+      async (workflow, input) => {
+        if (!runner.current || epoch === undefined) throw new Error('The page is not ready');
+        void readBalance?.();
+        return runner.current.dryRun({ workflow, input, epoch });
+      },
+      [epoch, readBalance],
+    ),
+    start: useCallback(
+      async ({ workflow, input, plan, balance }) => {
+        const outcome: {
+          runId: Uuid | null;
+          refusal: 'workflow_balance' | 'workflow_balance_unknown' | null;
+        } = { runId: null, refusal: null };
+        const isDone = await change(
+          async (now) => {
+            const maxCharge = plan.knownCharge;
+            const cost = simulatedAmount(maxCharge);
+            const newest = readBalance
+              ? await readBalance()
+              : (await client.loadState()).simulatedCreditBalance;
+            // The balance on the screen may be old, so it never takes the place of an answer.
+            if (newest === null) {
+              outcome.refusal = 'workflow_balance_unknown';
+              return;
+            }
+            // Too little for one step is never accepted. Too little for all of them together is, if
+            // the page has said so.
+            if (newest < highestStepCost(plan) || (balance >= cost && newest < cost)) {
+              outcome.refusal = 'workflow_balance';
+              return;
+            }
+            const run = await runner.current?.create({ workflow, input, maxCharge, epoch: now });
+            outcome.runId = run?.id ?? null;
+          },
+          null,
+          { INVALID_INPUT: 'workflow_run_limit' },
+        );
+        if (isDone && outcome.refusal) await change(async () => undefined, outcome.refusal);
+        return outcome.runId;
+      },
+      [client, change, readBalance],
+    ),
+    decide: useCallback(
+      async ({ id, revision }, stepId, decision) => {
+        await change(
+          async (now) =>
+            runner.current?.decide({ runId: id, epoch: now, stepId, revision, decision }),
+          null,
+          { INVALID_INPUT: 'workflow_changed' },
+        );
+      },
+      [change],
+    ),
+    stop: useCallback(
+      (runId) => {
+        const own = runner.current;
+        if (!own || epoch === undefined) return;
+        setStopping((current) => new Map(current).set(runId, true));
+        void own.stop({ runId, epoch }).then((result) => {
+          if (runner.current !== own) return;
+          setStopping((current) => without(current, runId));
+          note(runId, result);
+        });
+      },
+      [epoch, note],
+    ),
+    isStopping: (runId) => stopping.has(runId),
+    isInterrupted: ({ id, revision }) => interrupted.get(id) === revision,
+    // The effect above carries it on again.
+    resume: useCallback((runId) => setInterrupted((current) => without(current, runId)), []),
+  };
+};
+
+/** What the most expensive step costs at most. With less than that, the workflow cannot end. */
+export const highestStepCost = ({ steps }: DryRun): number =>
+  Math.max(0, ...steps.map(({ charge }) => (charge ? simulatedAmount(charge) : 0)));
+
+/** For a service that keeps the credits itself. An amount that is still held is not certain. */
+export const costFrom =
+  (
+    creditsOf: (runId: Uuid) => Promise<{ readonly used: number; readonly held: number } | null>,
+  ): CostOf =>
+  async (runId) => {
+    const credits = await creditsOf(runId);
+    if (!credits || credits.held > 0) return null;
+    return { kind: 'simulated', simulatedCredits: simulatedCredits(credits.used) };
+  };

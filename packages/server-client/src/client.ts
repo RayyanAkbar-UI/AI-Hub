@@ -127,6 +127,11 @@ export interface ServerClient extends AiHubClient {
   /** The newest answer of the server. Null until the first one. */
   readonly statement: Observable<CreditStatement | null>;
   readonly refreshCredits: () => Promise<void>;
+  /**
+   * What may be spent, from the answer to this very request. Null if it fails, whatever another
+   * request has learned in the meantime.
+   */
+  readonly readBalance: () => Promise<number | null>;
   /** Asks the server. Null if it does not answer or has not ended the run after a short wait. */
   readonly creditsOf: (runId: Uuid) => Promise<RunCredits | null>;
   /** Follows the open runs of this browser that no other tab follows. */
@@ -562,6 +567,8 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
   const refreshCredits = async (): Promise<void> => {
     await readStatement();
   };
+  const readBalance = async (): Promise<number | null> =>
+    (await readStatement())?.balance.available ?? null;
   const creditsChanged = async (): Promise<void> => {
     options.tellTabs();
     await refreshCredits();
@@ -1180,6 +1187,7 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     space,
     statement,
     refreshCredits,
+    readBalance,
 
     listModels: async () =>
       (await repeat(() => http.send('GET', '/models', { schema: ModelListSchema }))).models,

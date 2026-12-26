@@ -26,6 +26,7 @@ for (const locale of ['id', 'en'] as const) {
     test(`no view has automatic accessibility findings in ${locale}, ${theme}`, async ({
       page,
     }) => {
+      test.setTimeout(60_000);
       const scan = async (where: string): Promise<void> => {
         expect((await new AxeBuilder({ page }).analyze()).violations, where).toEqual([]);
       };

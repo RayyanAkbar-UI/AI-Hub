@@ -29,7 +29,7 @@ const modelText = (t: Translate, { displayName, tier, answerCharge }: ModelDescr
     .filter(Boolean)
     .join(' · ');
 
-const ModelSelect = ({
+export const ModelSelect = ({
   label,
   models,
   value,
