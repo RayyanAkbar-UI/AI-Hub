@@ -179,7 +179,7 @@ export const ScheduleEditor = ({
       return;
     }
     setIsSaving(true);
-    void schedules.save(schedule).then((isStored) => {
+    void schedules.save(schedule, stored).then((isStored) => {
       setIsSaving(false);
       if (!isStored) return;
       schedules.setDraft(draftKey, null);

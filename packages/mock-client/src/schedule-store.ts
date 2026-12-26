@@ -67,6 +67,30 @@ const withHistory = (
   return [...occurrences, ...missed.slice(-room), ...decided].slice(-SCHEDULE_LIMITS.occurrences);
 };
 
+/** Stores a changed schedule. This closes what is due by the old plan, also a time that the page asks about. */
+const withChanged = <S extends LocalState>(
+  state: S,
+  existing: Schedule,
+  changed: Schedule,
+  now: string,
+): S => ({
+  ...state,
+  schedules: state.schedules.map((item) =>
+    item === existing
+      ? {
+          ...changed,
+          createdAt: existing.createdAt,
+          openAfter: later(existing.openAfter, now),
+        }
+      : item,
+  ),
+  occurrences: withHistory(state, existing, {
+    until: new Date(Date.parse(now) + 1).toISOString(),
+    now,
+    decided: [],
+  }),
+});
+
 /**
  * Schedules and what became of their times, in the state of this browser. It starts nothing. Every
  * rule is checked in the transaction that writes, with the clock of that moment, so it also holds
@@ -81,7 +105,7 @@ export const createScheduleStore = <S extends LocalState>({
   const refuse = createRefuse(fail);
 
   return {
-    save: ({ schedule: input, epoch }) =>
+    save: ({ schedule: input, replaces, epoch }) =>
       enqueue(async () => {
         const parsed = ScheduleSchema.safeParse(input);
         if (!parsed.success) throw fail('INVALID_INPUT', 'The schedule is not valid');
@@ -91,30 +115,29 @@ export const createScheduleStore = <S extends LocalState>({
             throw refuse('The workflow of the schedule is not stored', 'unknown_workflow');
           }
           const existing = state.schedules.find(({ id }) => id === schedule.id);
-          const now = timestamp();
-          if (existing) {
-            const changed: Schedule = {
-              ...schedule,
-              createdAt: existing.createdAt,
-              openAfter: later(existing.openAfter, now),
-            };
-            return {
-              ...state,
-              schedules: state.schedules.map((item) => (item === existing ? changed : item)),
-              // Saving closes what is due by the old plan, also a time that the page asks about.
-              occurrences: withHistory(state, existing, {
-                until: new Date(Date.parse(now) + 1).toISOString(),
-                now,
-                decided: [],
-              }),
-            };
+          if (replaces !== undefined && (existing?.updatedAt ?? null) !== replaces) {
+            throw refuse('Another version of the schedule is stored', 'schedule_changed');
           }
+          const now = timestamp();
+          if (existing) return withChanged(state, existing, schedule, now);
           if (state.schedules.length >= SCHEDULE_LIMITS.schedules) {
             throw refuse('There are too many schedules', 'too_many');
           }
           return { ...state, schedules: [...state.schedules, { ...schedule, openAfter: now }] };
         });
       }),
+
+    setActive: ({ id, isActive, epoch }) =>
+      enqueue(() =>
+        commit(epoch, (state) => {
+          const existing = state.schedules.find((item) => item.id === id);
+          if (!existing) throw refuse('The schedule is not stored', 'unknown_schedule');
+          // Another tab was faster. Nothing is due by another plan now.
+          if (existing.isActive === isActive) return state;
+          const now = timestamp();
+          return withChanged(state, existing, { ...existing, isActive, updatedAt: now }, now);
+        }),
+      ),
 
     delete: ({ id, epoch }) =>
       enqueue(() =>

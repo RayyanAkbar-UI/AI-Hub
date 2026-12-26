@@ -31,12 +31,13 @@ If a country changes its rules, the browser learns them with an update. Times th
 - A run ID counts as used if a run with it is stored or a decided time names it. In addition, the run has to be made between the planned time and the present. A run of an earlier time of the same schedule is always older, so it cannot come back, even if it was deleted and its time has left the history.
 - `create` of the workflow runner takes the planned time and stores the run with its decision in one write. `carryOn` then runs it like any other.
 - If the store has no room for another run, the time stays open.
+- **No tab undoes what another one has just done** (step A of P5-03). `setActive` switches the schedule that is stored in that moment and changes nothing else of it. It records missed times and moves `openAfter` like every save. If the schedule was deleted, it is refused, and if it already is on or off, nothing changes. The editor saves with `replaces`, the version that the person has seen. If another one is stored, nothing is saved, and the page shows that there is a newer version. Only then can the person replace it.
 
 | `details.reason` | Meaning |
 | --- | --- |
 | `superseded` | A later time of the schedule has come, so this one is missed |
 | `already_decided` | The time is not open any more |
-| `schedule_changed` | The time or the run does not fit what is stored now, or the schedule is off |
+| `schedule_changed` | The time or the run does not fit what is stored now, or the schedule is off. When saving: another version is stored than the person has seen |
 | `unknown_schedule`, `unknown_workflow` | Deleted in the meantime |
 | `too_many` | A limit is reached |
 

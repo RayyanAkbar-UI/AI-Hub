@@ -19,7 +19,8 @@ export interface Schedules {
   readonly drafts: Readonly<Record<string, ScheduleDraft>>;
   /** Null discards the changes. */
   readonly setDraft: (key: string, draft: ScheduleDraft | null) => void;
-  readonly save: (schedule: Schedule) => Promise<boolean>;
+  /** Refused if another version than `seen` is stored, or if that one is gone. */
+  readonly save: (schedule: Schedule, seen: Schedule | undefined) => Promise<boolean>;
   readonly setActive: (id: Uuid, isActive: boolean) => Promise<boolean>;
   readonly remove: (id: Uuid) => Promise<boolean>;
   readonly skip: (time: OpenTime) => Promise<boolean>;
@@ -111,35 +112,30 @@ export const useSchedules = (
       [epoch],
     ),
     save: useCallback(
-      (schedule) =>
-        change(async (now) => store?.save({ schedule, epoch: now }), 'schedule_saved', {
-          INVALID_INPUT: saveRefusalOf,
-        }),
-      [change, store],
+      (schedule, seen) =>
+        change(
+          async (now) => {
+            try {
+              await store?.save({ schedule, replaces: seen?.updatedAt ?? null, epoch: now });
+            } catch (error) {
+              // Shows what is stored now, and with it the notice of the editor.
+              await client.loadState().catch(() => undefined);
+              throw error;
+            }
+          },
+          'schedule_saved',
+          { INVALID_INPUT: saveRefusalOf },
+        ),
+      [change, client, store],
     ),
     setActive: useCallback(
       (id, isActive) =>
         change(
-          async (now) => {
-            // The newest version, so that a change in another tab is not lost, and a schedule that
-            // was deleted there does not come back.
-            const schedule = (await client.loadState()).schedules.find((item) => item.id === id);
-            if (!schedule) {
-              throw new AiHubError({
-                code: 'INVALID_INPUT',
-                humanMessage: 'The schedule is not stored',
-                requestId: crypto.randomUUID(),
-                retryable: false,
-                details: { reason: 'unknown_schedule' },
-              });
-            }
-            const updatedAt = new Date().toISOString();
-            await store?.save({ schedule: { ...schedule, isActive, updatedAt }, epoch: now });
-          },
+          async (now) => store?.setActive({ id, isActive, epoch: now }),
           isActive ? 'schedule_on' : 'schedule_off',
           { INVALID_INPUT: refusalOf },
         ),
-      [change, client, store],
+      [change, store],
     ),
     remove: useCallback(
       (id) => change(async (now) => store?.delete({ id, epoch: now }), 'schedule_deleted'),

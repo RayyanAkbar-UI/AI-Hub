@@ -185,8 +185,26 @@ export interface ScheduleStore {
    * INVALID_INPUT if the workflow is not stored. Deleting a workflow deletes its schedules. The store
    * sets `openAfter` itself, to the present or to the stored value if that is later. So neither an
    * edit nor an old tab opens a time again.
+   *
+   * With `replaces`, it only takes the place of the version that the person has seen: the `updatedAt`
+   * of that one, or null if none was stored. Anything else is INVALID_INPUT with
+   * `details.reason = "schedule_changed"`.
    */
-  save(input: { readonly schedule: Schedule; readonly epoch: Uuid }): Promise<void>;
+  save(input: {
+    readonly schedule: Schedule;
+    readonly replaces?: string | null;
+    readonly epoch: Uuid;
+  }): Promise<void>;
+  /**
+   * Switches the schedule that is stored in this moment on or off, and changes nothing else of it. One
+   * transaction, so it neither undoes the edit of another tab nor brings a deleted schedule back.
+   * INVALID_INPUT with `details.reason = "unknown_schedule"` if there is none.
+   */
+  setActive(input: {
+    readonly id: Uuid;
+    readonly isActive: boolean;
+    readonly epoch: Uuid;
+  }): Promise<void>;
   /** Also forgets its decided times. The runs that it led to stay. */
   delete(input: DeleteInput): Promise<void>;
   /**

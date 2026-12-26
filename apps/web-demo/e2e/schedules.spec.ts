@@ -426,6 +426,61 @@ for (const locale of ['id', 'en'] as const) {
       }
     }
 
+    test('keep the edit or the deletion of a tab that was faster', async ({ page }) => {
+      const { t, button, items, status, addWorkflow, addSchedule } = actions(page, locale);
+      await addWorkflow('Laporan', true);
+      await addSchedule(() =>
+        page.getByRole('textbox', { name: t('workflow.input') }).fill('Dari tab ini'),
+      );
+      const input = page.getByRole('textbox', { name: t('workflow.input') });
+      const time = page.getByLabel(t('schedule.time'), { exact: true });
+      const theirs = async (text: string, updatedAt: string) => {
+        await expect(page.locator('html')).not.toHaveAttribute('data-unsaved');
+        const { schedules } = await storedState(page);
+        await changeStored(page, {
+          schedules: schedules.map((item) => ({ ...item, input: text, updatedAt })),
+        });
+      };
+
+      // The other tab saves its edit, and this one has not heard of it when the person presses.
+      await theirs('Dari tab lain', '2026-12-28T12:51:00.000Z');
+      await items.getByRole('button', { name: t('schedule.turnOff') }).click();
+      await expect(status).toHaveText(t('schedule.turnedOff'));
+      expect((await storedState(page)).schedules).toMatchObject([
+        { input: 'Dari tab lain', isActive: false },
+      ]);
+
+      // The editor stops first, shows that there is another version, and then replaces it.
+      await items.getByRole('link').click();
+      await expect(input).toHaveValue('Dari tab lain');
+      await time.fill('17:30');
+      const { schedules } = await storedState(page);
+      await changeStored(page, {
+        schedules: schedules.map((item) => ({
+          ...item,
+          input: 'Lebih baru',
+          updatedAt: '2026-12-28T12:52:00.000Z',
+        })),
+      });
+      const notice = page.getByText(t('schedule.changedElsewhere'));
+      await expect(notice).toHaveCount(0);
+      await button(t('schedule.save')).click();
+      await expect(status).toHaveText(t('schedule.changedNotice'));
+      await expect(notice).toBeVisible();
+      expect((await storedState(page)).schedules).toMatchObject([{ input: 'Lebih baru' }]);
+      await button(t('schedule.save')).click();
+      await expect(status).toHaveText(t('schedule.savedNotice'));
+      expect((await storedState(page)).schedules).toMatchObject([
+        { input: 'Dari tab lain', time: '17:30' },
+      ]);
+
+      // The other tab deletes it.
+      await changeStored(page, { schedules: [] });
+      await items.getByRole('button', { name: t('schedule.turnOn') }).click();
+      await expect(status).toHaveText(t('schedule.goneNotice'));
+      expect((await storedState(page)).schedules).toEqual([]);
+    });
+
     test('go with their workflow, which says so before, and with a reset', async ({ page }) => {
       const { t, button, addWorkflow, addSchedule, comes, skip, items } = actions(page, locale);
       const dialog = page.getByRole('dialog');
