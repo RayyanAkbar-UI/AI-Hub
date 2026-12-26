@@ -1164,14 +1164,20 @@ export const en = {
   'media.portrait': 'Portrait (2:3)',
   'media.landscape': 'Landscape (3:2)',
   'media.length': 'Length',
-  'media.seconds': '{seconds, plural, one {{seconds, number} second} other {{seconds, number} seconds}}',
+  'media.seconds':
+    '{seconds, plural, one {{seconds, number} second} other {{seconds, number} seconds}}',
   'media.images': '{count, plural, one {{count, number} image} other {{count, number} images}}',
-  'media.fixedVideo': 'You always get the same sample video. It is {seconds, number} seconds long and has no sound. The demo credits depend on the length you choose.',
-  'media.fixedAudio': 'You always get the same sample audio. It is {seconds, number} seconds long. The demo credits depend on the length you choose.',
-  'media.fixedImage': 'You always get the same single sample image, in portrait shape. The demo credits depend on the number you choose.',
+  'media.fixedVideo':
+    'You always get the same sample video. It is {seconds, number} seconds long and has no sound. The demo credits depend on the length you choose.',
+  'media.fixedAudio':
+    'You always get the same sample audio. It is {seconds, number} seconds long. The demo credits depend on the length you choose.',
+  'media.fixedImage':
+    'You always get the same single sample image, in portrait shape. The demo credits depend on the number you choose.',
   'media.tones': 'The audio holds tones made with code, not speech or music.',
   'media.rendering': 'Creating the media',
-  'media.finished': '{done, number} of {total, plural, one {{total, number} part} other {{total, number} parts}} finished',
-  'media.charge': 'This task only costs demo credits if all its files are finished and stored. If you stop it or it fails before that, no file is stored and it costs nothing. If the server cannot tell what happened, the credits stay reserved.',
+  'media.finished':
+    '{done, number} of {total, plural, one {{total, number} part} other {{total, number} parts}} finished',
+  'media.charge':
+    'This task only costs demo credits if all its files are finished and stored. If you stop it or it fails before that, no file is stored and it costs nothing. If the server cannot tell what happened, the credits stay reserved.',
   'media.created': 'Created media',
 } as const satisfies MessageCatalog;

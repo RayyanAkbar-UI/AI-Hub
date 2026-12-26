@@ -1172,12 +1172,16 @@ export const id = {
   'media.length': 'Durasi',
   'media.seconds': '{seconds, number} detik',
   'media.images': '{count, number} gambar',
-  'media.fixedVideo': 'Hasilnya selalu video contoh yang sama, berdurasi {seconds, number} detik dan tanpa suara. Kredit demo dihitung dari durasi yang Anda pilih.',
-  'media.fixedAudio': 'Hasilnya selalu audio contoh yang sama, berdurasi {seconds, number} detik. Kredit demo dihitung dari durasi yang Anda pilih.',
-  'media.fixedImage': 'Hasilnya selalu satu gambar contoh yang sama, dalam bentuk tegak. Kredit demo dihitung dari jumlah yang Anda pilih.',
+  'media.fixedVideo':
+    'Hasilnya selalu video contoh yang sama, berdurasi {seconds, number} detik dan tanpa suara. Kredit demo dihitung dari durasi yang Anda pilih.',
+  'media.fixedAudio':
+    'Hasilnya selalu audio contoh yang sama, berdurasi {seconds, number} detik. Kredit demo dihitung dari durasi yang Anda pilih.',
+  'media.fixedImage':
+    'Hasilnya selalu satu gambar contoh yang sama, dalam bentuk tegak. Kredit demo dihitung dari jumlah yang Anda pilih.',
   'media.tones': 'Audio ini berisi nada yang dibuat dengan kode, bukan ucapan atau musik.',
   'media.rendering': 'Membuat media',
   'media.finished': '{done, number} dari {total, number} bagian selesai',
-  'media.charge': 'Tugas ini hanya memakai kredit demo jika semua berkasnya selesai dan tersimpan. Jika Anda menghentikannya atau tugas gagal sebelum itu, tidak ada berkas yang disimpan dan kredit demo tidak berkurang. Jika server tidak dapat memastikan apa yang terjadi, kredit demo tetap ditahan.',
+  'media.charge':
+    'Tugas ini hanya memakai kredit demo jika semua berkasnya selesai dan tersimpan. Jika Anda menghentikannya atau tugas gagal sebelum itu, tidak ada berkas yang disimpan dan kredit demo tidak berkurang. Jika server tidak dapat memastikan apa yang terjadi, kredit demo tetap ditahan.',
   'media.created': 'Media yang dibuat',
 } as const;
