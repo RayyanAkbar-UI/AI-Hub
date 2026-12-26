@@ -92,10 +92,11 @@ const CHECKS: readonly (readonly [name: string, sql: string])[] = [
        SELECT run_id, seq, event->>'kind' IN
          ('run.completed', 'run.failed', 'run.cancelled') AS is_end FROM run_events
      ) e ON e.run_id = runs.id
-     GROUP BY runs.id, runs.finished_at, runs.content_deleted_at
+     GROUP BY runs.id
      HAVING count(*) FILTER (WHERE e.is_end) <> (runs.finished_at IS NOT NULL)::int
-       -- The deleted text of a temporary run leaves gaps, and only there (ADR-020).
-       OR (runs.content_deleted_at IS NULL AND coalesce(max(e.seq), 0) <> count(e.seq))
+       -- The deleted text of a finished temporary run leaves gaps, and only there (ADR-020).
+       OR (coalesce(max(e.seq), 0) <> count(e.seq) AND NOT (runs.is_temporary
+         AND runs.finished_at IS NOT NULL AND runs.content_deleted_at IS NOT NULL))
        OR max(e.seq) FILTER (WHERE e.is_end) <> max(e.seq)`,
   ],
 ];

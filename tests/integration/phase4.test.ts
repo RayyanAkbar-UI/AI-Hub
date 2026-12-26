@@ -313,9 +313,15 @@ describe.skipIf(!canRunPostgres)('Phase 4 on the server', { timeout: 120_000 }, 
           await person.json('POST', `/runs/${job.id}/cancel`);
         }
         const events = await person.events(job.id);
-        expect(['run.completed', 'run.failed', 'run.cancelled']).toContain(events.at(-1)?.kind);
+        // The failing call is the last one, so the others still count, unless its usage is unknown.
+        const isLost = trouble === 'sends nonsense' || (trouble !== undefined && !last);
+        const end = trouble === 'stop' ? 'cancelled' : isLost ? 'failed' : 'completed';
+        expect(events.at(-1)?.kind, where).toBe(`run.${end}`);
         // The question is nowhere, not even while the answer still is.
-        expect(isKept(await server.dump()), where).not.toContain(QUESTION);
+        const kept = isKept(await server.dump());
+        expect(kept, where).not.toContain(QUESTION);
+        if (last || trouble === undefined || trouble === 'stop')
+          expect(kept, where).toEqual([ANSWER]);
         expect((await person.send('DELETE', `/runs/${job.id}/content`)).status, where).toBe(204);
         expect(isKept(await server.dump()), where).toEqual([]);
         expect(isKept(JSON.stringify(await person.json('GET', '/me/data'))), where).toEqual([]);
@@ -323,6 +329,46 @@ describe.skipIf(!canRunPostgres)('Phase 4 on the server', { timeout: 120_000 }, 
       }
     }
     expect(isKept(server.log.join('\n'))).toEqual([]);
+    await expectBooked();
+  });
+
+  it('would notice a gap or a wrong end in the events, except where text was deleted', async () => {
+    const person = await server.addPerson(100);
+    const runs: string[] = [];
+    for (const kind of [{}, { isTemporary: true }, { isTemporary: true }] as const) {
+      const { id } = await start(person, taskRequest('Halo', { modelId: A, ...kind }));
+      await person.events(id);
+      runs.push(id);
+    }
+    expect((await person.send('DELETE', `/runs/${runs[2]}/content`)).status).toBe(204);
+    await expectBooked();
+
+    /** What the audit says about one change, which is taken back afterwards. */
+    const problemsAfter = async (sql: string, id: string) => {
+      const client = await owner.connect();
+      try {
+        await client.query('BEGIN');
+        const { rowCount } = await client.query(sql, [id]);
+        expect(rowCount, sql).toBe(1);
+        return (await auditLedger(client)).problems;
+      } finally {
+        await client.query('ROLLBACK');
+        client.release();
+      }
+    };
+    const LOSE_TEXT = `DELETE FROM run_events WHERE run_id = $1 AND seq = 2`;
+    const LOSE_END = `DELETE FROM run_events WHERE run_id = $1
+      AND seq = (SELECT max(seq) FROM run_events WHERE run_id = $1)`;
+    const DOUBLE_END = `INSERT INTO run_events (run_id, owner_id, seq, event)
+      SELECT run_id, owner_id, seq + 1, event FROM run_events WHERE run_id = $1
+      ORDER BY seq DESC LIMIT 1`;
+    for (const id of runs.slice(0, 2)) {
+      expect(await problemsAfter(LOSE_TEXT, id)).toEqual([expect.stringContaining(id)]);
+    }
+    for (const id of runs) {
+      expect(await problemsAfter(LOSE_END, id)).toEqual([expect.stringContaining(id)]);
+      expect(await problemsAfter(DOUBLE_END, id)).toEqual([expect.stringContaining(id)]);
+    }
     await expectBooked();
   });
 
@@ -404,7 +450,7 @@ describe.skipIf(!canRunPostgres)('Phase 4 on the server', { timeout: 120_000 }, 
           () => instruct(person, 1).then(({ status }) => status),
           () => instruct(person, 2).then(({ status }) => status),
         ];
-        // Another order in every round.
+        // Another one begins in every round.
         const turn = round % work.length;
         const order = [...work.slice(turn), ...work.slice(0, turn)];
         const answers = await Promise.all(order.map((act) => act()));
