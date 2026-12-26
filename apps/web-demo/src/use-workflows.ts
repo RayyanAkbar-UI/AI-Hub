@@ -73,8 +73,8 @@ export const useWorkflows = (
   /** Must not change while it is used. */
   costOf: CostOf,
   change: ChangeState,
-  /** Only for a service that keeps the credits itself. Never fails. */
-  refreshCredits?: () => Promise<void>,
+  /** Only for a service that keeps the credits itself. Null if it does not answer now. */
+  readBalance?: () => Promise<number | null>,
 ): Workflows => {
   const { locale } = usePreferences();
   const runner = useRef<WorkflowRunner | null>(null);
@@ -192,36 +192,45 @@ export const useWorkflows = (
     check: useCallback(
       async (workflow, input) => {
         if (!runner.current || epoch === undefined) throw new Error('The page is not ready');
-        void refreshCredits?.();
+        void readBalance?.();
         return runner.current.dryRun({ workflow, input, epoch });
       },
-      [epoch, refreshCredits],
+      [epoch, readBalance],
     ),
     start: useCallback(
       async ({ workflow, input, plan, balance }) => {
-        const outcome: { runId: Uuid | null; isTooLow: boolean } = { runId: null, isTooLow: false };
+        const outcome: {
+          runId: Uuid | null;
+          refusal: 'workflow_balance' | 'workflow_balance_unknown' | null;
+        } = { runId: null, refusal: null };
         const isDone = await change(
           async (now) => {
             const maxCharge = plan.knownCharge;
             const cost = simulatedAmount(maxCharge);
-            await refreshCredits?.();
-            const { simulatedCreditBalance } = await client.loadState();
+            const newest = readBalance
+              ? await readBalance()
+              : (await client.loadState()).simulatedCreditBalance;
+            // The balance on the screen may be old, so it never takes the place of an answer.
+            if (newest === null) {
+              outcome.refusal = 'workflow_balance_unknown';
+              return;
+            }
             // Too little for one step is never accepted. Too little for all of them together is, if
             // the page has said so.
-            outcome.isTooLow =
-              simulatedCreditBalance < highestStepCost(plan) ||
-              (balance >= cost && simulatedCreditBalance < cost);
-            if (outcome.isTooLow) return;
+            if (newest < highestStepCost(plan) || (balance >= cost && newest < cost)) {
+              outcome.refusal = 'workflow_balance';
+              return;
+            }
             const run = await runner.current?.create({ workflow, input, maxCharge, epoch: now });
             outcome.runId = run?.id ?? null;
           },
           null,
           { INVALID_INPUT: 'workflow_run_limit' },
         );
-        if (isDone && outcome.isTooLow) await change(async () => undefined, 'workflow_balance');
+        if (isDone && outcome.refusal) await change(async () => undefined, outcome.refusal);
         return outcome.runId;
       },
-      [client, change, refreshCredits],
+      [client, change, readBalance],
     ),
     decide: useCallback(
       async ({ id, revision }, stepId, decision) => {

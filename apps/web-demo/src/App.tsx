@@ -40,7 +40,7 @@ export const App = ({
     workspace.state,
     costOf,
     workspace.change,
-    extension?.service.refreshCredits,
+    extension?.service.readBalance,
   );
   const extraPages = extension?.pages ?? NO_PAGES;
   const { state, draft, samples, run, notice, clearNotice, download, reset } = workspace;

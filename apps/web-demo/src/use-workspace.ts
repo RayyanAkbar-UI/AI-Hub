@@ -56,6 +56,8 @@ export type SimpleNotice =
   | 'workflow_run_deleted'
   /** The balance fell below the cost of the workflow since the person saw it. */
   | 'workflow_balance'
+  /** The service did not tell the newest balance, so nothing was started. */
+  | 'workflow_balance_unknown'
   /** The service never got the last task, which this page had begun before a reload. */
   | 'not_started';
 

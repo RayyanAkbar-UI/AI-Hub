@@ -476,6 +476,8 @@ export const en = {
     'Your balance is {credits, plural, one {{credits, number} demo credit} other {{credits, number} demo credits}}, which is less than the highest cost of this workflow. It may stop on the way.',
   'workflow.stepAboveBalance':
     'One step needs up to {needed, plural, one {{needed, number} demo credit} other {{needed, number} demo credits}}, but your balance is {credits, plural, one {{credits, number} demo credit} other {{credits, number} demo credits}}. This workflow cannot run yet. Choose a cheaper model for that step, or check again when your balance is higher.',
+  'workflow.balanceUnknown':
+    'Your newest balance could not be read, so the workflow has not started and no credits were used. Try again.',
   'workflow.balanceChanged':
     'Your balance has just changed, so the workflow has not started. Check the cost, then accept it again.',
   'workflow.accept':

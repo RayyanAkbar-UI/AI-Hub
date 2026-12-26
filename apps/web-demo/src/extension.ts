@@ -25,8 +25,8 @@ export interface Readable<T> {
 /** What a service can do whose runs go on without this page. The demo has none of it. */
 export interface RunService {
   readonly statement: Readable<CreditStatement | null>;
-  /** Asks the server for the balance. If it does not answer, the last one stays. */
-  readonly refreshCredits: () => Promise<void>;
+  /** Asks the service now. Null if it does not answer, never the balance of before. */
+  readonly readBalance: () => Promise<number | null>;
   /** Null until the service has told it. A new value comes before the state it belongs to. */
   readonly space: Pick<Readable<StoredSpace | null>, 'get'>;
   /** Notes and files that were deleted for certain. Also comes before the state. */

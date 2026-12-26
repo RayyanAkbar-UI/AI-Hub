@@ -22,7 +22,12 @@ for (const locale of ['id', 'en'] as const) {
     expect(page.getByText(t('workflow.progress', { done, total }))).toBeVisible(RUN_TIMEOUT);
 
   /** Saves a workflow of questions with these texts, checks it, and returns the last button. */
-  const plan = async (page: Page, title: string, texts: readonly string[]): Promise<Locator> => {
+  const plan = async (
+    page: Page,
+    title: string,
+    texts: readonly string[],
+    firstModel?: string,
+  ): Promise<Locator> => {
     await page.goto('/#workflows/new');
     await page.getByRole('textbox', { name: t('workflow.name') }).fill(title);
     for (const [index, text] of texts.entries()) {
@@ -31,9 +36,17 @@ for (const locale of ['id', 'en'] as const) {
       await step.getByRole('textbox', { name: t('workflow.stepTitle') }).fill(`L${index + 1}`);
       await step.getByRole('textbox', { name: t('workflow.partText', { number: 1 }) }).fill(text);
     }
+    if (firstModel) {
+      const first = page.locator('.workflow-step').first();
+      await first
+        .getByRole('combobox', { name: t('composer.model'), exact: true })
+        .selectOption(firstModel);
+    }
     await button(page, t('workflow.save')).click();
     await button(page, t('workflow.check')).click();
-    const accept = button(page, t('workflow.accept', { credits: 5 * texts.length }));
+    // The cheap model costs 2 credits instead of 5.
+    const credits = 5 * texts.length - (firstModel ? 3 : 0);
+    const accept = button(page, t('workflow.accept', { credits }));
     await expect(accept).toBeVisible();
     return accept;
   };
@@ -184,6 +197,63 @@ for (const locale of ['id', 'en'] as const) {
         await expect(own.locator('.credits')).toContainText('3');
       });
     }
+
+    test('starts nothing if the newest balance cannot be read', async ({ page, server }) => {
+      await enter(page, server, { locale, credits: 9 });
+      const own = await openOldTab(page, '#workflows');
+      const accept = await plan(own, 'Dua', ['Satu', 'Dua'], 'mock-model-c');
+      const posted: string[] = [];
+      own.on('request', (request) => {
+        if (request.method() === 'POST') posted.push(new URL(request.url()).pathname);
+      });
+
+      // Only the balance is out of reach. Estimates and tasks would still work.
+      let refused = 0;
+      await own.route('**/api/v1/credits', async (route) => {
+        refused += 1;
+        await route.abort();
+      });
+      // Another tab spends some. The first step still fits, and the second one no longer does.
+      await page.goto('/#chat/new');
+      await startTask(page, locale, 'Lain');
+      await expect(page.locator('.credits')).toContainText('4');
+      for (let press = 1; press <= 2; press += 1) {
+        await accept.click();
+        await expect.poll(() => refused).toBe(press);
+        await expect(notice(own)).toHaveText(t('workflow.balanceUnknown'));
+        await expect(accept).toHaveAttribute('aria-disabled', 'false');
+        await expect(own.locator('.credits')).toContainText('9');
+      }
+      await expectAccessible(own, 'a start without a balance');
+
+      await own.unroute('**/api/v1/credits');
+      await accept.click();
+      await expect(notice(own)).toHaveText(t('workflow.balanceChanged'));
+      await expect(own.getByRole('alert')).toHaveText(
+        t('workflow.stepAboveBalance', { needed: 5, credits: 4 }),
+      );
+      await expect(accept).toHaveAttribute('aria-disabled', 'true');
+      expect(posted).toEqual([]);
+      await own.goto('/#workflows');
+      await expect(own.locator('a[href*="workflows/start/"]')).toHaveCount(1);
+      await expect(own.locator('.cards')).toHaveCount(0);
+      await page.reload();
+      await expect(page.locator('.credits')).toContainText('4');
+    });
+
+    test('starts as soon as the balance can be read again', async ({ page, server }) => {
+      await enter(page, server, { locale, credits: 8 });
+      const accept = await plan(page, 'Dua', ['Satu', 'Dua']);
+      await page.route('**/api/v1/credits', (route) => route.abort());
+      await accept.click();
+      await expect(notice(page)).toHaveText(t('workflow.balanceUnknown'));
+      await page.unroute('**/api/v1/credits');
+      await accept.click();
+      // Each step fits, so the sum above the balance is still only a warning.
+      await expect(state(page)).toContainText(t('workflow.statusFailed'), RUN_TIMEOUT);
+      await expect(page.getByText(t('workflow.spent', { used: 5, accepted: 10 }))).toBeVisible();
+      await expect(page.locator('.credits')).toContainText('3');
+    });
 
     test('a second tab shows the run, takes over and is never paid twice', async ({
       page,
