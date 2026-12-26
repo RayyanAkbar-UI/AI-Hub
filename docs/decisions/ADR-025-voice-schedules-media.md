@@ -91,10 +91,10 @@ To protect privacy, a browser reports `downloadable` for a package that is alrea
 
 ### On the page
 
-- Reading aloud is at every stored answer and uses the voice of the page's language, because an answer does not say which language it has. An answer in the other language is read with the wrong voice.
+- Reading aloud is at every stored answer and uses the voice of the page's language, because an answer does not say which language it has. An answer in the other language is read with the wrong voice. Choosing another answer ends the first one and reads the new one. An answer that leaves the screen only ends its own reading.
 - The agreement to speak is kept in the memory of the page. It ends when the page is closed, with a sign-out and with a reset. `available()` is never called before it.
 - The state of the microphone always stands below the question field and is announced. While the microphone is open, a label stays in view wherever the page is scrolled.
-- The words are added to the text as it is when they arrive. A task that the person starts, another view, another language, Escape and reading aloud close the microphone, and the words are forgotten.
+- The words are added to the text as it is when they arrive. A task that the person starts, another view, another conversation or project, another language, Escape and reading aloud close the microphone, and the words are forgotten, also if the browser delivers them later. What was said for one conversation never reaches another one.
 - The local server sends no `Permissions-Policy`, so it does not block the microphone. The Windows app grants nothing by itself. If its browser cannot keep speech on the computer, the page says so there. This was not run on Windows.
 
 ## Decision: media

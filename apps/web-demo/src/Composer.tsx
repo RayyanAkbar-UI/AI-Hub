@@ -234,6 +234,7 @@ const ProjectFileChoice = ({
 };
 
 export const Composer = ({
+  place,
   draft,
   taskType,
   models,
@@ -259,6 +260,8 @@ export const Composer = ({
   onStart,
   onStop,
 }: {
+  /** The conversation, or the project of a new one. */
+  readonly place: string;
   readonly draft: Draft;
   readonly taskType: TaskType;
   readonly models: readonly ModelDescriptor[];
@@ -345,7 +348,12 @@ export const Composer = ({
         onChange={(event) => onDraft({ text: event.target.value })}
         onKeyDown={onKeyDown}
       />
-      <Dictation text={draft.text} disabled={running} onText={(text) => onDraft({ text })} />
+      <Dictation
+        place={place}
+        text={draft.text}
+        disabled={running}
+        onText={(text) => onDraft({ text })}
+      />
       {suggestion && (
         <ModelChoiceControl
           value={modelChoice}

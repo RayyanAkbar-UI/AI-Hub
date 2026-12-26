@@ -253,6 +253,110 @@ for (const locale of ['id', 'en'] as const) {
       await expect.poll(async () => (await voiceCalls(page)).cancelled).toBeGreaterThan(cancelled);
     });
 
+    test('reads another answer instead, and only that one ends with it', async ({ page }) => {
+      await fakeVoice(page);
+      await open(page);
+      for (const question of ['Satu', 'Dua']) {
+        await prompt(page).fill(question);
+        await expectCost(page);
+        await page.getByRole('button', { name: t('run.start') }).click();
+        await expect(page.locator('.message-assistant')).toHaveCount(question === 'Satu' ? 1 : 2, {
+          timeout: 15_000,
+        });
+        await expect(button(page, 'voice.read')).toHaveCount(question === 'Satu' ? 1 : 2);
+      }
+      const answers = page.locator('.message-assistant');
+      const spoken = async () => (await voiceCalls(page)).spoken.length;
+      await answers
+        .nth(0)
+        .getByRole('button', { name: t('voice.read'), exact: true })
+        .click();
+      await expect.poll(spoken).toBe(1);
+      const before = (await voiceCalls(page)).cancelled;
+
+      // The second takes over, and goes on to its next part.
+      await answers
+        .nth(1)
+        .getByRole('button', { name: t('voice.read'), exact: true })
+        .click();
+      await expect.poll(spoken).toBe(2);
+      const second = answers.nth(1).getByRole('button', { name: t('voice.stopReading') });
+      await expect(second).toBeVisible();
+      await expect(button(page, 'voice.stopReading')).toHaveCount(1);
+      // Only its own start has ended the first one.
+      expect((await voiceCalls(page)).cancelled).toBe(before + 1);
+      // And back again.
+      await answers
+        .nth(0)
+        .getByRole('button', { name: t('voice.read'), exact: true })
+        .click();
+      await expect.poll(spoken).toBe(3);
+      await expect(
+        answers.nth(0).getByRole('button', { name: t('voice.stopReading') }),
+      ).toBeVisible();
+      await expect
+        .poll(async () => {
+          await finishReading(page);
+          return button(page, 'voice.stopReading').count();
+        })
+        .toBe(0);
+
+      await answers
+        .nth(1)
+        .getByRole('button', { name: t('voice.read'), exact: true })
+        .click();
+      await second.click();
+      await expect(button(page, 'voice.stopReading')).toHaveCount(0);
+      await answers
+        .nth(1)
+        .getByRole('button', { name: t('voice.read'), exact: true })
+        .click();
+      await expect(second).toBeVisible();
+      const { cancelled } = await voiceCalls(page);
+      await page.goto('/#settings');
+      await expect.poll(async () => (await voiceCalls(page)).cancelled).toBeGreaterThan(cancelled);
+    });
+
+    test('what is said for one conversation never reaches another', async ({ page }) => {
+      await fakeVoice(page);
+      await open(page);
+      await prompt(page).fill('Halo');
+      await expectCost(page);
+      await page.getByRole('button', { name: t('run.start') }).click();
+      await expect(page.locator('.message-assistant')).toHaveCount(1, { timeout: 15_000 });
+      await expect(button(page, 'voice.speak')).toBeEnabled();
+      const old = new URL(page.url()).hash;
+      expect(old).not.toBe('#chat/new');
+      const expectForgotten = async () => {
+        await expect(page.locator('.microphone-open')).toHaveCount(0);
+        await expect(state(page)).toHaveText(t('voice.closed'));
+        await expect(prompt(page)).toHaveValue('Tetap');
+      };
+      await prompt(page).fill('Tetap');
+
+      // The view is the same, and only the conversation changes.
+      await agree(page);
+      await say(page, 'rahasia');
+      await page.evaluate(() => (location.hash = '#chat/new'));
+      await expectForgotten();
+
+      // The browser still works on the last words.
+      await page.evaluate(() => {
+        const { prototype } = Reflect.get(globalThis, 'SpeechRecognition') as {
+          prototype: { stop: () => void };
+        };
+        prototype.stop = () => undefined;
+      });
+      await button(page, 'voice.speak').click();
+      await expect(state(page)).toContainText(t('voice.open'));
+      await say(page, 'rahasia');
+      await button(page, 'voice.finish').click();
+      await expect(state(page)).toHaveText(t('voice.closing'));
+      await page.evaluate((hash) => (location.hash = hash), old);
+      await expect(page.locator('.message-assistant')).toHaveCount(1);
+      await expectForgotten();
+    });
+
     test('fits narrow and wide windows', async ({ page }) => {
       await fakeVoice(page);
       await open(page);

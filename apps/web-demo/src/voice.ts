@@ -1,5 +1,5 @@
 import type { Locale, Uuid } from '@ai-hub/contracts';
-import { createContext, use, useCallback, useEffect, useMemo, useState } from 'react';
+import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createBrowserListener, type Listener } from './voice-listener.ts';
 import { createBrowserReader, type Reader } from './voice-reader.ts';
 
@@ -11,7 +11,8 @@ export interface Voice {
   /** Why the last answer was not read to its end. */
   readonly failure: { readonly id: Uuid; readonly reason: 'no_voice' | 'failed' } | null;
   readonly read: (id: Uuid, text: string, locale: Locale) => void;
-  readonly stopReading: () => void;
+  /** With an ID, only if that answer is the one that is being read. */
+  readonly stopReading: (id?: Uuid) => void;
   /** Holds until the page is closed, a sign-out or a reset. Never stored. */
   readonly hasConsent: boolean;
   readonly agree: () => void;
@@ -34,6 +35,8 @@ const browserVoice = () =>
 export const useBrowserVoice = (epoch: Uuid | undefined): Voice => {
   const { reader, listener } = browserVoice();
   const [readingId, setReadingId] = useState<Uuid | null>(null);
+  /** The same, but at once. The screen of an older answer only learns later that it was replaced. */
+  const readingNow = useRef<Uuid | null>(null);
   const [failure, setFailure] = useState<Voice['failure']>(null);
   const [agreedEpoch, setAgreedEpoch] = useState<Uuid | null>(null);
   const hasConsent = epoch !== undefined && agreedEpoch === epoch;
@@ -43,20 +46,27 @@ export const useBrowserVoice = (epoch: Uuid | undefined): Voice => {
       // The microphone never hears what is read.
       listener.cancel();
       setFailure(null);
+      readingNow.current = id;
       setReadingId(id);
       void reader.read(text, locale).then((result) => {
         // Another text has taken over.
         if (result === 'stopped') return;
+        readingNow.current = null;
         setReadingId(null);
         if (result !== 'done') setFailure({ id, reason: result });
       });
     },
     [reader, listener],
   );
-  const stopReading = useCallback((): void => {
-    reader.stop();
-    setReadingId(null);
-  }, [reader]);
+  const stopReading = useCallback(
+    (id?: Uuid): void => {
+      if (id !== undefined && id !== readingNow.current) return;
+      reader.stop();
+      readingNow.current = null;
+      setReadingId(null);
+    },
+    [reader],
+  );
   const agree = useCallback(() => setAgreedEpoch(epoch ?? null), [epoch]);
 
   // After a sign-out or a reset nothing is read any longer, and the microphone is closed.

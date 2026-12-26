@@ -53,10 +53,16 @@ const DictationControls = ({
   useLayoutEffect(() => {
     latest.current = { text, onText };
   });
+  /** What is being said now, for the place where it began. */
+  const spoken = useRef({ isCancelled: false });
   const isActive = phase === 'starting' || phase === 'open' || phase === 'closing';
 
-  const cancel = useCallback((): void => listener.cancel(), [listener]);
-  // A started task, another view and another language close the microphone.
+  const cancel = useCallback((): void => {
+    // Also what the browser has recognized already, but this page has not taken yet.
+    spoken.current.isCancelled = true;
+    listener.cancel();
+  }, [listener]);
+  // A started task, another view, conversation or language close the microphone.
   useEffect(() => cancel, [cancel, disabled, locale]);
   useEffect(() => {
     if (!isActive) return;
@@ -72,8 +78,8 @@ const DictationControls = ({
     setPhase('closed');
   };
 
-  const take = (result: ListenResult): void => {
-    if (result.status === 'cancelled') close('voice.discarded');
+  const take = (result: ListenResult, isCancelled: boolean): void => {
+    if (isCancelled || result.status === 'cancelled') close('voice.discarded');
     else if (result.status === 'refused') {
       close(REASON_KEYS[result.reason]);
       if (result.reason === 'downloadable') setQuestion('package');
@@ -89,7 +95,11 @@ const DictationControls = ({
   const listen = (): void => {
     stopReading();
     setPhase('starting');
-    void listener.listen({ locale, hasConsent: true, onOpen: () => setPhase('open') }).then(take);
+    const own = { isCancelled: false };
+    spoken.current = own;
+    void listener
+      .listen({ locale, hasConsent: true, onOpen: () => setPhase('open') })
+      .then((result) => take(result, own.isCancelled));
   };
 
   const onPress = (): void => {
@@ -211,7 +221,13 @@ const DictationControls = ({
 };
 
 /** Fills a text by voice. It never replaces what is there and starts nothing. */
-export const Dictation = (props: Props) => {
+export const Dictation = ({
+  place,
+  ...props
+}: Props & {
+  /** Where the text belongs. What is said for one place never goes to another. */
+  readonly place: string;
+}) => {
   const voice = useVoice();
-  return voice && <DictationControls voice={voice} {...props} />;
+  return voice && <DictationControls key={place} voice={voice} {...props} />;
 };

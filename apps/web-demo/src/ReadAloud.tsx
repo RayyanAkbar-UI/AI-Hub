@@ -10,8 +10,8 @@ export const ReadAloud = ({ id, text }: { readonly id: Uuid; readonly text: stri
   const voice = useVoice();
   const isReading = voice?.readingId === id;
   const stopReading = voice?.stopReading;
-  // An answer that leaves the screen is not read any longer.
-  useEffect(() => (isReading ? stopReading : undefined), [isReading, stopReading]);
+  // An answer that leaves the screen is not read any longer. Another one that has taken over is.
+  useEffect(() => (isReading ? () => stopReading?.(id) : undefined), [isReading, stopReading, id]);
   if (!voice || text.trim() === '') return null;
   return (
     <div className="read-aloud">
