@@ -150,6 +150,8 @@ export const messageParams = {
   'media.fixedVideo': { seconds: 'number' },
   'media.fixedAudio': { seconds: 'number' },
   'media.finished': { done: 'number', total: 'number' },
+  'voice.openHint': { seconds: 'number' },
+  'voice.consentMicrophone': { seconds: 'number' },
 } as const satisfies Partial<Record<MessageKey, Readonly<Record<string, ParamType>>>>;
 
 type Declared = typeof messageParams;

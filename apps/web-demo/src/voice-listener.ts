@@ -32,13 +32,17 @@ export interface RecognitionClass {
     readonly langs: readonly string[];
     readonly processLocally: true;
   }) => Promise<unknown>;
+  readonly install?: (options: {
+    readonly langs: readonly string[];
+    readonly processLocally: true;
+  }) => Promise<unknown>;
 }
 
 /** Why the browser cannot recognize this language on the computer now. */
 export type NoSpeechInput =
   /** The browser has no speech recognition, or cannot promise that it stays on the computer. */
   | 'unsupported'
-  /** The browser could load a language package. AI Hub does not start that. */
+  /** The browser could load a language package. Only `install` starts that. */
   | 'downloadable'
   | 'downloading'
   /** Not for this language. */
@@ -63,7 +67,14 @@ export type ListenResult =
     };
 
 export interface Listener {
+  /** Whether the browser can keep speech on the computer at all. Asks it nothing. */
+  readonly isSupported: boolean;
   readonly check: (locale: Locale) => Promise<SpeechInput>;
+  /**
+   * Lets the browser download its language package. **Call it only from the click of a person who
+   * was asked** (ADR-025). Tells whether the package is there. Never rejects, opens no microphone.
+   */
+  readonly install: (locale: Locale) => Promise<boolean>;
   /**
    * Opens the microphone until `release`, `cancel` or the time limit. Never rejects. The browser
    * asks for its own permission as well. `onOpen` tells when the microphone is about to open.
@@ -109,9 +120,12 @@ export const createListener = (Recognizer: RecognitionClass | undefined): Listen
   }
   let current: Session | undefined;
 
+  // Without the property, setting it would change nothing, and the sound could leave.
+  const isSupported =
+    Recognizer?.available !== undefined && 'processLocally' in Recognizer.prototype;
+
   const check = async (locale: Locale): Promise<SpeechInput> => {
-    // Without the property, setting it would change nothing, and the sound could leave.
-    if (!Recognizer?.available || !('processLocally' in Recognizer.prototype)) {
+    if (!isSupported) {
       return { isAvailable: false, reason: 'unsupported' };
     }
     const options = { langs: [LANGUAGE_TAGS[locale]], processLocally: true } as const;
@@ -206,7 +220,23 @@ export const createListener = (Recognizer: RecognitionClass | undefined): Listen
     });
 
   return {
+    isSupported,
     check,
+
+    install: async (locale) => {
+      if (!isSupported || !Recognizer.install) return false;
+      try {
+        // Before anything is waited for, because the browser wants to see the click.
+        await Recognizer.install({
+          langs: [LANGUAGE_TAGS[locale]],
+          processLocally: true,
+        });
+        // Only this answer counts, whatever `install` has said.
+        return (await check(locale)).isAvailable;
+      } catch {
+        return false;
+      }
+    },
 
     listen: async ({ locale, hasConsent, onOpen }) => {
       cancel();

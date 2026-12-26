@@ -1,7 +1,6 @@
-import type { Replacements } from './preferences.tsx';
+import type { Fitting, Replacements } from './preferences.tsx';
 
-/** Where the demo speaks of data that never leaves the browser, this page says what is true here. */
-export const SERVER_TEXTS: Replacements = {
+const TEXTS = {
   'app.documentTitle': 'server.documentTitle',
   'about.storage': 'server.aboutStorage',
   'onboarding.dataTitle': 'server.dataTitle',
@@ -39,4 +38,7 @@ export const SERVER_TEXTS: Replacements = {
   'error.serverFailed': 'server.noAnswer',
   'error.stateReset': 'server.stateReset',
   'error.validationFailed': 'server.unreadable',
-};
+} as const satisfies Replacements;
+
+/** Where the demo speaks of data that never leaves the browser, this page says what is true here. */
+export const SERVER_TEXTS: Replacements = TEXTS satisfies Fitting<typeof TEXTS>;

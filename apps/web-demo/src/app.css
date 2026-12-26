@@ -565,6 +565,32 @@ input:is([type='date'], [type='time']) {
   margin: 0;
 }
 
+.dictation,
+.read-aloud {
+  display: grid;
+  gap: var(--ah-space-2);
+  justify-items: start;
+}
+
+.read-aloud .helper:empty {
+  display: none;
+}
+
+.microphone-open {
+  position: fixed;
+  top: 72px;
+  right: var(--ah-space-4);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--ah-space-2);
+  padding: var(--ah-space-2) var(--ah-space-3);
+  border-radius: var(--ah-radius-medium);
+  background: var(--ah-danger-bg);
+  color: var(--ah-danger);
+  font-weight: 600;
+}
+
 .estimate-details summary {
   cursor: pointer;
 }

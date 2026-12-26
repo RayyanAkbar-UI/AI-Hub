@@ -74,7 +74,7 @@ export const id = {
   'view.agentIntro':
     'Agen simulasi di situs contoh. Tidak ada situs nyata yang dibuka atau diubah.',
   'view.voiceIntro':
-    'Contoh interaksi suara. Mikrofon tidak digunakan dan suara Anda tidak direkam.',
+    'Contoh interaksi suara. Tugas ini tidak memakai mikrofon. Untuk mengisi instruksi dengan suara, pilih Bicara.',
   'view.automationIntro':
     'Contoh tugas terjadwal. Contoh ini tidak membuat jadwal, dan tidak ada tugas yang berjalan sendiri. Jadwal untuk alur kerja Anda ada di bagian Jadwal.',
   'view.conversationsIntro': 'Semua percakapan yang tersimpan di perangkat ini.',
@@ -1184,4 +1184,58 @@ export const id = {
   'media.charge':
     'Tugas ini hanya memakai kredit demo jika semua berkasnya selesai dan tersimpan. Jika Anda menghentikannya atau tugas gagal sebelum itu, tidak ada berkas yang disimpan dan kredit demo tidak berkurang. Jika server tidak dapat memastikan apa yang terjadi, kredit demo tetap ditahan.',
   'media.created': 'Media yang dibuat',
+
+  'voice.read': 'Bacakan jawaban',
+  'voice.stopReading': 'Berhenti membacakan',
+  'voice.noVoice':
+    'Tidak ada suara bahasa Indonesia yang terpasang di komputer ini, jadi jawaban tidak dibacakan. AI Hub tidak memakai suara yang mengirim teks ke internet.',
+  'voice.readFailed': 'Pembacaan berhenti karena suara di komputer ini gagal. Coba lagi.',
+  'voice.speak': 'Bicara',
+  'voice.finish': 'Selesai bicara',
+  'voice.cancel': 'Batalkan rekaman ucapan',
+  'voice.closed': 'Mikrofon tertutup.',
+  'voice.starting': 'Memeriksa apakah ucapan dapat dikenali di komputer ini…',
+  'voice.open': 'Mikrofon terbuka',
+  'voice.openHint':
+    'Bicaralah, lalu pilih Selesai bicara. Mikrofon tertutup sendiri setelah {seconds, number} detik. Escape membatalkan.',
+  'voice.closing': 'Mikrofon sedang ditutup. Menunggu kata-kata terakhir…',
+  'voice.added':
+    'Mikrofon tertutup. Kata-kata Anda ditambahkan ke instruksi. Periksa dulu sebelum menjalankan tugas.',
+  'voice.addedPart':
+    'Mikrofon tertutup. Hanya sebagian kata yang ditambahkan, karena instruksi sudah mencapai batas panjangnya.',
+  'voice.nothing': 'Mikrofon tertutup. Tidak ada kata yang dikenali.',
+  'voice.discarded': 'Mikrofon tertutup. Tidak ada yang ditambahkan.',
+  'voice.consentTitle': 'Sebelum Anda bicara',
+  'voice.consentLocal':
+    'Peramban di komputer ini mengubah ucapan Anda menjadi teks. Suara Anda tidak dikirim, dan AI Hub tidak merekam atau menyimpannya.',
+  'voice.consentMicrophone':
+    'Peramban juga akan meminta izin mikrofon. Mikrofon tertutup saat Anda selesai, saat halaman disembunyikan, atau setelah {seconds, number} detik.',
+  'voice.consentWords':
+    'Kata-kata Anda ditambahkan di akhir instruksi. Tidak ada tugas yang dimulai. Kata-kata itu lalu diperlakukan seperti teks yang Anda ketik.',
+  'voice.consentEnds':
+    'Persetujuan ini berlaku sampai halaman ini ditutup, Anda keluar, atau data dihapus, dan tidak disimpan.',
+  'voice.consentYes': 'Setuju dan buka mikrofon',
+  'voice.packageTitle': 'Unduh paket ucapan bahasa Indonesia?',
+  'voice.packageWhy':
+    'Menurut peramban, paket ini diperlukan untuk mengenali ucapan di komputer ini. Jika paket sudah ada, peramban tidak mengunduhnya lagi.',
+  'voice.packageSource':
+    'Peramban mengunduh berkas dari pembuatnya, bukan AI Hub. Ukuran berkas tidak diketahui, dan unduhan dapat memakai kuota internet Anda.',
+  'voice.packageNothing':
+    'Suara, teks, dan data AI Hub Anda tidak dikirim. Seperti pada unduhan lain, pembuat peramban dapat melihat bahasa paket dan alamat internet Anda.',
+  'voice.packageNo': 'Jangan unduh',
+  'voice.packageYes': 'Unduh paket',
+  'voice.installing': 'Peramban sedang menyiapkan paket ucapan. Mikrofon tertutup.',
+  'voice.installed': 'Paket ucapan siap. Pilih Bicara untuk membuka mikrofon.',
+  'voice.installFailed': 'Peramban tidak menyiapkan paket ucapan. Anda tetap dapat mengetik.',
+  'voice.notDownloaded': 'Paket tidak diunduh, jadi mikrofon tetap tertutup.',
+  'voice.unsupported':
+    'Peramban ini tidak dapat memastikan bahwa ucapan dikenali di komputer ini, jadi mikrofon tetap tertutup. AI Hub tidak memakai layanan yang mengirim suara Anda.',
+  'voice.unavailable':
+    'Peramban ini tidak dapat mengenali ucapan bahasa Indonesia di komputer ini, jadi mikrofon tetap tertutup.',
+  'voice.downloading': 'Peramban masih mengunduh paket ucapan. Coba lagi nanti.',
+  'voice.noPermission':
+    'Peramban tidak mengizinkan mikrofon. Anda dapat mengubahnya di pengaturan situs pada peramban.',
+  'voice.noMicrophone': 'Mikrofon tidak ditemukan atau sedang tidak dapat dipakai.',
+  'voice.failed':
+    'Ucapan tidak dapat dikenali kali ini. Mikrofon tertutup, dan tidak ada yang ditambahkan.',
 } as const;

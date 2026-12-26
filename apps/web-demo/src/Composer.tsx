@@ -14,6 +14,7 @@ import { ERROR_MESSAGE_KEYS, type Translate } from '@ai-hub/i18n';
 import { CircleAlert, CircleOff, Play, Square } from 'lucide-react';
 import { useId, type KeyboardEvent, type Ref } from 'react';
 import { formatText } from './demo-text.ts';
+import { Dictation } from './Dictation.tsx';
 import { mediaNote, mediaText, NO_MEDIA_CHOICE, type MediaChoice } from './media-choice.ts';
 import { MediaFields } from './Media.tsx';
 import { usePreferences } from './preferences.tsx';
@@ -344,6 +345,7 @@ export const Composer = ({
         onChange={(event) => onDraft({ text: event.target.value })}
         onKeyDown={onKeyDown}
       />
+      <Dictation text={draft.text} disabled={running} onText={(text) => onDraft({ text })} />
       {suggestion && (
         <ModelChoiceControl
           value={modelChoice}
