@@ -5,3 +5,5 @@ ALTER TABLE runs ADD CONSTRAINT runs_status_check CHECK (
 );
 ALTER TABLE runs ADD CONSTRAINT only_some_tasks_pause
   CHECK (status <> 'paused' OR task_type IN ('research', 'agent'));
+-- Why the run is being stopped: the time of its pause was over, and nobody has stopped it.
+ALTER TABLE runs ADD COLUMN pause_expired boolean NOT NULL DEFAULT false;

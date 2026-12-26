@@ -613,6 +613,8 @@ interface PauseState {
   readonly status: JobStatus;
   /** Neither ended nor being stopped, and nothing that the run was given is deleted. */
   readonly isOpen: boolean;
+  /** Its time was over, and that is why it is being stopped. */
+  readonly hasExpired: boolean;
   readonly seq: number;
   readonly now: Date;
   /** The last pause or its end. */
@@ -621,12 +623,16 @@ interface PauseState {
 
 /** Locks the run and nothing else, like `decideAction`. */
 const lockPause = async (client: Client, ownerId: Uuid, runId: Uuid): Promise<PauseState> => {
-  const { rows: runs } = await client.query<{ status: JobStatus; is_open: boolean }>(
-    `SELECT status, finished_at IS NULL AND NOT cancel_requested AND NOT context_revoked AS is_open
+  const { rows: runs } = await client.query<{
+    status: JobStatus;
+    is_open: boolean;
+    pause_expired: boolean;
+  }>(
+    `SELECT status, pause_expired, finished_at IS NULL AND NOT cancel_requested AND NOT context_revoked AS is_open
      FROM runs WHERE owner_id = $1 AND id = $2 FOR UPDATE`,
     [ownerId, runId],
   );
-  const { status, is_open: isOpen } = single(runs);
+  const { status, is_open: isOpen, pause_expired: hasExpired } = single(runs);
   // A new statement, so it sees what was stored while this one waited for the lock.
   const { rows } = await client.query<{
     seq: number;
@@ -640,7 +646,7 @@ const lockPause = async (client: Client, ownerId: Uuid, runId: Uuid): Promise<Pa
     [ownerId, runId],
   );
   const { seq, now, last } = single(rows);
-  return { status, isOpen, seq, now, last: last ?? undefined };
+  return { status, isOpen, hasExpired, seq, now, last: last ?? undefined };
 };
 
 /** Undefined if the run does not work any more, or waits for something else. */
@@ -688,7 +694,10 @@ export const endPause = (
   { isTimeOver }: { readonly isTimeOver: boolean },
 ): Promise<PauseEnd> =>
   asAccount(app, ownerId, async (client) => {
-    const { status, isOpen, seq, now, last } = await lockPause(client, ownerId, runId);
+    const pause = await lockPause(client, ownerId, runId);
+    const { status, isOpen, seq, now, last } = pause;
+    // An earlier try was stored, but reported a failure.
+    if (pause.hasExpired) return { kind: 'expired' };
     if (!isOpen || !last) return { kind: 'none' };
     if (status !== 'paused') {
       return last.kind === 'run.resumed' ? { kind: 'resumed', event: last } : { kind: 'none' };
@@ -697,7 +706,7 @@ export const endPause = (
       last.kind === 'run.paused' && now.getTime() >= Date.parse(last.payload.expiresAt);
     if (isTimeOver || isLate) {
       await client.query(
-        `UPDATE runs SET cancel_requested = true, updated_at = now()
+        `UPDATE runs SET cancel_requested = true, pause_expired = true, updated_at = now()
          WHERE owner_id = $1 AND id = $2`,
         [ownerId, runId],
       );

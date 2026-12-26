@@ -445,6 +445,33 @@ describe.skipIf(!canRunPostgres)('a pause that nobody ends', () => {
     expect(await balanceOf(person)).toMatchObject({ reserved: 0, settled: 0 });
   });
 
+  // The statement of the expiry sets this, and that of a stop by the person, which these do not do.
+  it.each(['before', 'after'] as const)(
+    'ends as out of time and not as stopped if the answer from the database is lost (%s the commit)',
+    async (moment) => {
+      const person = await server.addPerson(100);
+      const { id } = await start(person, agent());
+      expect((await pause(person, id)).status).toBe(200);
+      server.breakNextCommit('cancel_requested = true', moment);
+      const events = await person.events(id);
+      expect(events.at(-1)).toMatchObject({
+        kind: 'run.cancelled',
+        payload: { reason: 'timeout' },
+      });
+      expect(kindsOf(events).filter((kind) => kind === 'run.cancelled')).toHaveLength(1);
+      expect(await balanceOf(person)).toMatchObject({ reserved: 0, settled: 0 });
+    },
+  );
+
+  it('ends as stopped if the person stops it before its time', async () => {
+    const person = await server.addPerson(100);
+    const { id } = await start(person, agent());
+    expect((await pause(person, id)).status).toBe(200);
+    expect((await person.send('POST', `/runs/${id}/cancel`)).status).toBe(200);
+    const events = await person.events(id);
+    expect(events.at(-1)).toMatchObject({ kind: 'run.cancelled', payload: { reason: 'user' } });
+  });
+
   it('has a time of its own, which the pause before it does not end', async () => {
     const person = await server.addPerson(100);
     const { id } = await start(person, agent());
