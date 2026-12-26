@@ -50,11 +50,14 @@ export class Refusal extends Error {
   }
 }
 
-const STORAGE: Readonly<Record<StorageRefusal, readonly [ErrorCode, FailureStatus?]>> = {
+const STORAGE: Readonly<
+  Record<StorageRefusal, readonly [ErrorCode, FailureStatus?, FailureReason?]>
+> = {
   // The same answer for a record that does not exist and one that belongs to somebody else.
   not_found: ['INVALID_INPUT', 404],
   epoch_replaced: ['STATE_RESET'],
   same_key_other_content: ['INVALID_INPUT', 409],
+  request_changed: ['INVALID_INPUT', 409, 'request_changed'],
   estimate_mismatch: ['INVALID_INPUT'],
   estimate_expired: ['ESTIMATE_EXPIRED'],
   paused: ['RUNS_PAUSED'],
@@ -69,12 +72,16 @@ const STORAGE: Readonly<Record<StorageRefusal, readonly [ErrorCode, FailureStatu
   unknown_context: ['INVALID_INPUT'],
   id_refused: ['INVALID_INPUT'],
   store_full: ['QUOTA_EXCEEDED', 409],
+  content_deleted: ['INVALID_INPUT', 409, 'content_deleted'],
+  content_kept: ['INVALID_INPUT', 409],
 };
 
 /** Everything that is not a known refusal is a fault of the server. */
 export const toRefusal = (error: unknown): Refusal => {
   if (error instanceof Refusal) return error;
-  if (error instanceof StorageError) return new Refusal(...STORAGE[error.refusal]);
+  if (error instanceof StorageError) {
+    return new Refusal(...STORAGE[error.refusal]);
+  }
   if (error instanceof AiHubError) {
     const isChanged = error.data.details.reason === 'suggestion_changed';
     return new Refusal(error.data.code, undefined, isChanged ? 'suggestion_changed' : undefined);

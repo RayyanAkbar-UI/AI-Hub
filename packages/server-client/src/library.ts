@@ -6,7 +6,7 @@ export interface LibraryService {
   /** Undefined until the server has answered for the first time. */
   readonly get: () => Library | undefined;
   /**
-   * Notes and files that were deleted: a request that was sent after their first mention came back
+   * Notes, files and instructions that were deleted: a request that was sent after their first mention came back
    * without them. One that is only absent may be new, because another tab can mention it first.
    */
   readonly gone: () => ReadonlySet<Uuid>;
@@ -25,8 +25,8 @@ export interface LibraryService {
   readonly change: (send: () => Promise<Library>) => Promise<Library>;
 }
 
-const idsIn = ({ notes, files, artifacts }: Library): Set<Uuid> =>
-  new Set([...notes, ...files, ...artifacts].map(({ id }) => id));
+const idsIn = ({ notes, files, artifacts, instructions }: Library): Set<Uuid> =>
+  new Set([...notes, ...files, ...artifacts, ...instructions].map(({ id }) => id));
 
 /**
  * Requests for the library run one at a time. The library has no version number, so only this
@@ -34,7 +34,7 @@ const idsIn = ({ notes, files, artifacts }: Library): Set<Uuid> =>
  */
 export const createLibrary = (options: {
   readonly fetch: () => Promise<Library>;
-  /** Every note and file that this tab knows to have existed. */
+  /** Every note, file and instruction that this tab knows to have existed. */
   readonly mentioned: () => readonly Uuid[];
   /** Shows the newest library. Resolves once it is on the screen. */
   readonly publish: () => Promise<void>;

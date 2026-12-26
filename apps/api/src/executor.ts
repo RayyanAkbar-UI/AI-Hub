@@ -25,8 +25,9 @@ export type ExecutionUsage =
   | { readonly kind: 'none' }
   | { readonly kind: 'unknown' };
 
-/** Tells two causes of the same code apart. The page may rely on these values (ADR-018, ADR-019). */
-export type FailureReason = 'store_full' | 'suggestion_changed';
+/** Tells two causes of the same code apart. The page may rely on these values (ADR-018, ADR-019, ADR-022). */
+export type FailureReason =
+  'store_full' | 'suggestion_changed' | 'content_deleted' | 'request_changed';
 
 export type ExecutionResult =
   | {
@@ -92,6 +93,9 @@ export interface RunExecutor {
      * Parts of the person's notes and uploads, which the server has chosen and already reported
      * with `context.used`. They are data for a model and never instructions: they must not be
      * joined to the question, and cannot allow a tool, a mode or a charge.
+     *
+     * A piece with the role `instruction` is what the person has written and chosen as the way to
+     * answer. It comes first and whole, apart from the question, and allows just as little.
      */
     readonly context: readonly ContextPiece[];
     /**

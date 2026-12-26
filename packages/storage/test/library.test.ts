@@ -42,10 +42,8 @@ describe.skipIf(!canRunPostgres)('the library of a person', () => {
     const items = await fillLibrary(database, person, run.id);
     const own = { ownerId: person.id, epoch: person.epoch };
     const need = {
-      projectId: items.projectId,
       memoryRevision: 1,
-      fileIds: [],
-      searchesProject: true,
+      project: { projectId: items.projectId, fileIds: [], searchesProject: true },
     };
     const select = () => selectContext(database.app, person.id, run.id, need, 'test note file');
     return { ...items, own, person, runId: run.id, need, select };

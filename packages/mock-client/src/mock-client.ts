@@ -62,6 +62,7 @@ import {
   withAnswers,
   withEndedStep,
   withQuestion,
+  withUsedContext,
   type AnswerPlace,
 } from './local-state.ts';
 import type { StateStore } from './state-store.ts';
@@ -75,6 +76,7 @@ import {
   withoutCompletion,
 } from './stored-task.ts';
 import type { TabSignal } from './tab-signal.ts';
+import { createTemporaryMemory, requireTemporaryContext } from './temporary-chat.ts';
 
 export const INITIAL_SIMULATED_CREDITS = simulatedCredits(1_000);
 
@@ -104,6 +106,8 @@ const maxCredits = ({ plan, request: { maxCharge } }: Run): number =>
 /** Created on the first use of a clientRequestId and kept for every retry. */
 interface Start {
   readonly epoch: Uuid;
+  /** Only for a temporary chat: the one that this task belongs to. */
+  readonly chatId: Uuid | undefined;
   readonly payload: string;
   readonly ids: TaskIds;
   readonly runId: Uuid;
@@ -135,6 +139,8 @@ interface Run {
   readonly start: Start;
   readonly conversationId: Uuid;
   readonly request: TaskRequest;
+  /** The text at the start. A later change does not reach a task that has begun. */
+  readonly instruction: string | undefined;
   /** The language of the results. */
   readonly locale: Locale;
   readonly events: RunEvent[];
@@ -148,6 +154,11 @@ const placeOf = ({ start, conversationId }: Run): AnswerPlace => ({
   questionId: start.questionId,
   conversationId,
 });
+
+/** The instructions of a task were deleted before its answer was stored. */
+class InstructionDeletedError extends Error {
+  override readonly name = 'InstructionDeletedError';
+}
 
 export interface MockClient extends AiHubClient {
   /**
@@ -199,9 +210,14 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
         : (options.scenario?.(request, stage) ?? 'normal'),
   });
 
-  const estimates = new Map<Uuid, { readonly estimate: Estimate; readonly payload: string }>();
+  const estimates = new Map<
+    Uuid,
+    { readonly estimate: Estimate; readonly payload: string; readonly isTemporary: boolean }
+  >();
   /** By epoch and clientRequestId, so work from an old epoch never meets newer work. */
   const starts = new Map<string, Start>();
+  /** Keys of tasks whose temporary chat has ended. They hold no text. */
+  const endedStarts = new Set<string>();
   const runs = new Map<Uuid, Run>();
 
   const emit = (run: Run, body: EventBody): void => {
@@ -243,8 +259,29 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
     run.abort.abort();
   };
 
+  /** Forgets the temporary chat at once. What it has spent stays spent. */
+  const endTemporaryChat = (reason: 'deleted' | 'reset'): void => {
+    const { epoch: chatId } = temporary.state();
+    temporary.clear();
+    for (const [id, run] of runs) {
+      if (run.start.chatId !== chatId) continue;
+      finishCancelled(run, reason);
+      runs.delete(id);
+    }
+    for (const [key, start] of starts) {
+      if (start.chatId !== chatId) continue;
+      starts.delete(key);
+      endedStarts.add(key);
+    }
+    // They hold the question as well.
+    for (const [id, { isTemporary }] of estimates) if (isTemporary) estimates.delete(id);
+  };
+
+  let shownEpoch: Uuid | undefined;
   /** Ends and forgets everything that belongs to another epoch than the stored one. */
   const forgetOlderWork = (epoch: Uuid): void => {
+    if (shownEpoch !== undefined && shownEpoch !== epoch) endTemporaryChat('reset');
+    shownEpoch = epoch;
     for (const [id, run] of runs) {
       if (run.start.epoch === epoch) continue;
       finishCancelled(run, 'reset');
@@ -257,11 +294,22 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
   const onPublish = (state: LocalState): void => {
     guard.note(state);
     forgetOlderWork(state.epoch);
-    // The conversation was deleted, here or in another tab.
     for (const run of runs.values()) {
+      if (run.start.chatId !== undefined) continue;
+      // The conversation was deleted, here or in another tab.
       if (!isAsked(placeOf(run), state)) finishCancelled(run, 'deleted');
+      else if (!hasInstruction(run, state) && !run.abort.signal.aborted) {
+        // As on the server, the task stops, and what it has written so far stays.
+        run.abort.abort();
+        stop(run).catch(() => undefined);
+      }
     }
   };
+
+  /** False if the task was given instructions that no longer exist. */
+  const hasInstruction = ({ request }: Run, { instructions }: LocalState): boolean =>
+    request.instructionId === undefined ||
+    instructions.some(({ id }) => id === request.instructionId);
 
   const local = createLocalState<LocalState>({
     store: options.store,
@@ -275,8 +323,15 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
     }),
     onPublish,
   });
-  const { methods, fail, timestamp, enqueue, requireEpoch, commit } = local;
+  const { methods, instructions, fail, timestamp, enqueue, requireEpoch, commit } = local;
   const guard = createStepGuard(fail);
+  const temporary = createTemporaryMemory<LocalState>(() => createEmptyState(newId), fail);
+
+  /** Checks what a task refers to, in the place where its conversation is. */
+  const requireStored = (request: TaskRequest, state: LocalState): void => {
+    if (request.isTemporary) requireTemporaryContext(request, temporary.state(), fail);
+    else requireContext(request, state, fail);
+  };
 
   const parseRequest = (input: TaskRequest): TaskRequest => {
     const parsed = TaskRequestSchema.safeParse(input);
@@ -352,13 +407,52 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
         isOtherTask(id, ids.question) || (runId !== undefined && isOtherTask(runId, ids.run)),
     );
 
+  const requireCharge = (run: Run, state: LocalState): SimulatedCredits => {
+    const credits = run.record.credits();
+    if (state.simulatedCreditBalance < credits) {
+      throw fail('QUOTA_EXCEEDED', 'Another tab used the remaining credits');
+    }
+    // The engine has checked every amount already. This holds even if it is wrong.
+    if (credits > maxCredits(run)) {
+      throw fail('PROVIDER_INVALID_RESPONSE', 'The charge is above the estimate', true);
+    }
+    return credits;
+  };
+
+  /**
+   * The browser stores only the new balance. Nothing there can show later whether it was stored,
+   * so this is tried once.
+   */
+  const completeTemporary = async (run: Run, chatId: Uuid): Promise<void> => {
+    run.record.finish('completed');
+    await commit(run.start.epoch, (state) => {
+      // The chat has ended while this was waiting.
+      if (isFinished(run)) return state;
+      const credits = requireCharge(run, state);
+      run.booked = null;
+      return {
+        ...state,
+        simulatedCreditBalance: subtractSimulatedCredits(state.simulatedCreditBalance, credits),
+      };
+    });
+    if (isFinished(run)) return;
+    run.booked = run.record.credits();
+    temporary.change(chatId, (state) => withRunAnswers(state, run, run.record));
+  };
+
   /** What the run has written, stored below its question. */
   const withRunAnswers = (
     state: LocalState,
     run: Run,
     record: Pick<TaskRecord, 'answers' | 'citations'>,
   ): LocalState =>
-    isTaken(state, run.start) ? state : withAnswers(state, placeOf(run), record, timestamp());
+    isTaken(state, run.start)
+      ? state
+      : withUsedContext(
+          withAnswers(state, placeOf(run), record, timestamp()),
+          run.job.id,
+          run.events,
+        );
 
   /** For every end but the completion. Also ends the step of a workflow that has asked for it. */
   const withRunEnd = (state: LocalState, run: Run, error: AiHubError | null): LocalState =>
@@ -431,6 +525,27 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
     hasStoredEnd(state, run) &&
     (hasAnswer(state, placeOf(run)) || stepOf(state, run.request.clientRequestId)?.charge !== null);
 
+  /**
+   * Only inside the queue. Stores an end that costs nothing, wherever the conversation is. If
+   * another end was stored first, writes nothing and returns the state that has it.
+   */
+  const storeEnd = async (
+    run: Run,
+    hasEnd: (state: LocalState, run: Run) => boolean,
+    error: AiHubError | null,
+  ): Promise<LocalState | undefined> => {
+    const { epoch, chatId } = run.start;
+    let winner: LocalState | undefined;
+    const change = (state: LocalState): LocalState => {
+      if (!hasEnd(state, run)) return withRunEnd(state, run, error);
+      winner = state;
+      return state;
+    };
+    if (chatId === undefined) await commit(epoch, change);
+    else temporary.change(chatId, change);
+    return winner;
+  };
+
   /** Ends the run as it is stored, with the cost that was booked then. Writes nothing. */
   const adopt = (run: Run, state: LocalState, ownError?: AiHubError): void => {
     if (isFinished(run)) return;
@@ -445,6 +560,10 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
     const record = recordFor(plan, start, locale);
     const stored = eventsOf(answers, plan, state.citations, failure.data);
     for (const event of stored) record.apply(event);
+    const items = answers[0]?.usedContext;
+    if (items && !run.events.some(({ kind }) => kind === 'context.used')) {
+      emit(run, { kind: 'context.used', payload: { items } });
+    }
     for (const event of missingEvents(run.events, stored)) emit(run, event);
     const end = step ? (step.status === 'failed' ? 'failed' : 'stopped') : endOf(answers, plan);
     if (end === 'completed') {
@@ -461,8 +580,7 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
   const complete = (run: Run): Promise<void> =>
     enqueue(async () => {
       if (isFinished(run)) return;
-      run.record.finish('completed');
-      const credits: SimulatedCredits = run.record.credits();
+      const { chatId } = run.start;
       let isTried = false;
       let winner: LocalState | undefined;
       const write = (): Promise<void> =>
@@ -477,13 +595,13 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
             winner = state;
             return state;
           }
-          if (state.simulatedCreditBalance < credits) {
-            throw fail('QUOTA_EXCEEDED', 'Another tab used the remaining credits');
+          if (!hasInstruction(run, state)) {
+            // This transaction shows that nothing was stored, also not by a first try.
+            run.booked = simulatedCredits(0);
+            throw new InstructionDeletedError();
           }
-          // The engine has checked every amount already. This holds even if it is wrong.
-          if (credits > maxCredits(run)) {
-            throw fail('PROVIDER_INVALID_RESPONSE', 'The charge is above the estimate', true);
-          }
+          run.record.finish('completed');
+          const credits = requireCharge(run, state);
           isTried = true;
           run.booked = null;
           return {
@@ -492,14 +610,18 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
           };
         });
       try {
-        await write().catch((error: unknown) => {
-          if (error instanceof AiHubError) throw error;
-          // The write may have been stored even though it reported a failure. The run ID of
-          // the answer shows whether it was, so trying again cannot charge twice.
-          return write();
-        });
+        if (chatId !== undefined) await completeTemporary(run, chatId);
+        else
+          await write().catch((error: unknown) => {
+            if (error instanceof AiHubError || error instanceof InstructionDeletedError)
+              throw error;
+            // The write may have been stored even though it reported a failure. The run ID of
+            // the answer shows whether it was, so trying again cannot charge twice.
+            return write();
+          });
       } catch (error) {
         if (isStateReset(error)) finishCancelled(run, 'reset');
+        else if (error instanceof InstructionDeletedError) void stop(run).catch(() => undefined);
         else if (error instanceof AiHubError) finishFailed(run, error);
         else {
           finishFailed(run, fail('UNKNOWN_USAGE', 'The simulated charge could not be saved', true));
@@ -520,11 +642,7 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
       if (isFinished(run)) return;
       let winner: LocalState | undefined;
       try {
-        await commit(run.start.epoch, (state) => {
-          if (!hasFinalEnd(state, run)) return withRunEnd(state, run, null);
-          winner = state;
-          return state;
-        });
+        winner = await storeEnd(run, hasFinalEnd, null);
       } catch (error) {
         if (isStateReset(error)) {
           finishCancelled(run, 'reset');
@@ -545,11 +663,7 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
       run.record.finish('failed');
       let winner: LocalState | undefined;
       try {
-        await commit(run.start.epoch, (state) => {
-          if (!hasStoredEnd(state, run)) return withRunEnd(state, run, error);
-          winner = state;
-          return state;
-        });
+        winner = await storeEnd(run, hasStoredEnd, error);
       } catch (storeError) {
         if (isStateReset(storeError)) finishCancelled(run, 'reset');
         // Otherwise the first problem is the one to report. Nothing was charged.
@@ -584,9 +698,17 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
   };
 
   const execute = async (run: Run): Promise<void> => {
-    const { request, abort, start } = run;
+    const { request, abort, start, instruction } = run;
     setStatus(run, 'running');
     emit(run, { kind: 'run.started', payload: { modelId: request.modelId, mode: 'mock' } });
+    if (request.instructionId !== undefined && instruction !== undefined) {
+      const sourceId = request.instructionId;
+      const usedChars = instruction.length;
+      emit(run, {
+        kind: 'context.used',
+        payload: { items: [{ source: 'instruction', sourceId, usedChars, isPartial: false }] },
+      });
+    }
     const { locale } = run;
     const { taskType } = request;
     const format =
@@ -599,6 +721,7 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
         answerIds: start.answerIds,
         locale,
         provider,
+        instruction,
         file: format && sampleFileFor(format, locale),
         signal: abort.signal,
         now,
@@ -640,9 +763,13 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
       let conversationId = newId();
       /** The state with the answers of this task, if it has ended before. */
       let ended: LocalState | undefined;
-      await commit(start.epoch, (state) => {
-        guard.require(request, state);
-        if (isTaken(state, start)) {
+      let instruction: string | undefined;
+      /** `browser` holds the credits. For a temporary chat it is another state than its own. */
+      const ask = (state: LocalState, browser: LocalState): LocalState => {
+        // Also for a repeated start, which begins the task only now.
+        instruction = state.instructions.find(({ id }) => id === request.instructionId)?.text;
+        guard.require(request, browser);
+        if (isTaken(state, start) || isTaken(browser, start)) {
           // The task that is stored can still be asked for.
           starts.delete(`${start.epoch} ${request.clientRequestId}`);
           throw changedRequest(fail);
@@ -660,6 +787,9 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
         if (stored) {
           conversationId = stored.conversationId;
           requireRunnable(request);
+          if (request.instructionId !== undefined && instruction === undefined) {
+            throw fail('INVALID_INPUT', 'Unknown instructions');
+          }
           return state;
         }
         if (start.isTried) {
@@ -669,8 +799,8 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
         }
         requireRunnable(request);
         requireEstimate(input.estimateId, start);
-        requireContext(request, state, fail);
-        requireCredits(request, state);
+        requireStored(request, state);
+        requireCredits(request, browser);
         // A conversation that is gone gets no successor with its ID. Deleting the old one again,
         // maybe late from another tab, would delete the new one as well.
         const known = state.conversations.find(({ id }) => id === request.conversationId);
@@ -684,7 +814,12 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
           draftEditId: input.draftEditId,
           at: timestamp(),
         });
-      });
+      };
+      if (start.chatId === undefined) await commit(start.epoch, (state) => ask(state, state));
+      else {
+        const browser = await requireEpoch(start.epoch);
+        temporary.change(start.chatId, (state) => ask(state, browser));
+      }
 
       const at = timestamp();
       const locale = resolveResponseLanguage(request.prompt, request.language);
@@ -712,6 +847,7 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
         start,
         conversationId,
         request,
+        instruction,
         locale,
         events: [],
         abort: new AbortController(),
@@ -746,7 +882,7 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
       requireRunnable(request);
       await enqueue(async () => {
         const state = await requireEpoch(epoch);
-        requireContext(request, state, fail);
+        requireStored(request, state);
         requireCredits(request, state);
       });
       const estimate = estimateTask(request, {
@@ -755,7 +891,11 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
         expiresAt: new Date(now().getTime() + ESTIMATE_TTL_MS).toISOString(),
       });
       forgetExpiredEstimates();
-      estimates.set(estimate.estimateId, { estimate, payload: idempotencyPayload(request) });
+      estimates.set(estimate.estimateId, {
+        estimate,
+        payload: idempotencyPayload(request),
+        isTemporary: request.isTemporary === true,
+      });
       return estimate;
     },
 
@@ -763,9 +903,13 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
       const request = parseRequest(input.request);
       const payload = idempotencyPayload(request);
       const key = `${input.epoch} ${request.clientRequestId}`;
+      if (endedStarts.has(key)) {
+        throw fail('JOB_CANCELLED', 'The temporary chat of this request has ended');
+      }
       const ids = idsOf(input.epoch, request.clientRequestId, payload);
       const start: Start = starts.get(key) ?? {
         epoch: input.epoch,
+        chatId: request.isTemporary && temporary.state().epoch,
         payload,
         // All of them follow from the request, so that it finds its task again after a reload.
         ids,
@@ -840,6 +984,13 @@ export const createMockClient = (options: MockClientOptions): MockClient => {
     },
 
     getJob: async (runId) => requireRun(runId).job,
+
+    instructions,
+
+    temporaryChat: {
+      subscribe: temporary.subscribe,
+      end: async () => endTemporaryChat('deleted'),
+    },
 
     ...methods,
 

@@ -1,6 +1,6 @@
 # Architecture decisions
 
-Rayyan accepted ADR-001 to ADR-008 at gate G0 on 2026-12-23, including their documented limits. See the [G0 acceptance record](../reviews/G0-ACCEPTANCE.md). Rayyan accepted ADR-009, ADR-010 and ADR-011 on 2026-12-23, before the P1-R2, P1-00 and P1-04 merges, and ADR-012, ADR-013 and ADR-014 on 2026-12-24, before the merges of P2-01, P2-02 and step C of P2-03. The change of ADR-014 in PR 28 was accepted with that merge. Rayyan accepted ADR-015 on 2026-12-25, with the merge of P3-00. Rayyan accepted ADR-016 and ADR-017 on the same day, with the merges of P3-01 and P3-02. The change of ADR-014 for P3-03 was accepted on the same day, with the merge of its step A (PR 35). Rayyan accepted ADR-018 on the same day, with the merge of step B (PR 36), and the part of ADR-014 about created files and the consent text `local-server-3` with the merge of step C (PR 37). Existing test accounts are not asked again. Rayyan accepted ADR-019 on the same day, with the merge of P4-00 (PR 40). Rayyan accepted ADR-021 on the same day, with the merge of P4-02 (PR 42).
+Rayyan accepted ADR-001 to ADR-008 at gate G0 on 2026-12-23, including their documented limits. See the [G0 acceptance record](../reviews/G0-ACCEPTANCE.md). Rayyan accepted ADR-009, ADR-010 and ADR-011 on 2026-12-23, before the P1-R2, P1-00 and P1-04 merges, and ADR-012, ADR-013 and ADR-014 on 2026-12-24, before the merges of P2-01, P2-02 and step C of P2-03. The change of ADR-014 in PR 28 was accepted with that merge. Rayyan accepted ADR-015 on 2026-12-25, with the merge of P3-00. Rayyan accepted ADR-016 and ADR-017 on the same day, with the merges of P3-01 and P3-02. The change of ADR-014 for P3-03 was accepted on the same day, with the merge of its step A (PR 35). Rayyan accepted ADR-018 on the same day, with the merge of step B (PR 36), and the part of ADR-014 about created files and the consent text `local-server-3` with the merge of step C (PR 37). Existing test accounts are not asked again. Rayyan accepted ADR-019 on the same day, with the merge of P4-00 (PR 40). Rayyan accepted ADR-021 on the same day, with the merge of P4-02 (PR 42). Rayyan accepted ADR-022 on 2026-12-26, with the merge of P4-03 (PR 45). Rayyan accepted the parts of ADR-020 about suggestions and reviews on 2026-12-25, with the merge of step A of P4-01 (PR 41), and the rest on 2026-12-26, with the merge of step B (PR 44).
 
 | Record | Decision | Status |
 | --- | --- | --- |
@@ -23,9 +23,9 @@ Rayyan accepted ADR-001 to ADR-008 at gate G0 on 2026-12-23, including their doc
 | [ADR-017](ADR-017-library-storage.md) | Storage of projects, notes, files and memory | accepted |
 | [ADR-018](ADR-018-created-files.md) | Tasks that create files, and their charge | accepted |
 | [ADR-019](ADR-019-models-workflows-extension.md) | Several models, instructions, temporary chat, workflows and the browser extension, contract 2.7.0 | accepted |
-| [ADR-020](ADR-020-suggestions-and-reviews.md) | Suggested models and reviews in the engine and on the server | proposed |
+| [ADR-020](ADR-020-suggestions-and-reviews.md) | Suggested models, reviews, custom instructions and temporary runs in the engine and on the server | accepted |
 | [ADR-021](ADR-021-browser-extension.md) | Browser extension: access, handover and what a hostile page can do, contract 2.8.0 | accepted |
-| [ADR-022](ADR-022-workflow-runner.md) | How a workflow runs, goes on after a crash, and ends | proposed |
+| [ADR-022](ADR-022-workflow-runner.md) | How a workflow runs, goes on after a crash, and ends | accepted |
 
 [DEPENDENCY-INVENTORY.md](DEPENDENCY-INVENTORY.md) lists every npm package and its license. [RUST-DEPENDENCIES.md](../../apps/desktop/RUST-DEPENDENCIES.md) does the same for the Windows app.
 

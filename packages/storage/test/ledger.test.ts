@@ -144,7 +144,7 @@ describe.skipIf(!canRunPostgres)('simulated ledger on PostgreSQL', () => {
       const other = await prepareRun(database, person, 10);
       await expect(
         reserveRun(database.app, { ...other, clientRequestId: run.clientRequestId }),
-      ).rejects.toEqual(refusal('same_key_other_content'));
+      ).rejects.toEqual(refusal('request_changed'));
       expect(await balance(person)).toMatchObject({ reserved: 10 });
     });
 

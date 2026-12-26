@@ -43,6 +43,10 @@ The server stores them in the database, only for the person who added them. Note
 
 A "create" task makes a real Word, Excel, PowerPoint or PDF file, always with the same prepared sample content. The file is stored after the answer, counts for the space of the person together with its preview, and costs nothing if it could not be made. [ADR-018](../../docs/decisions/ADR-018-created-files.md) has the rules. Until step C of P3-03, the page cannot download these files.
 
+## Instructions and temporary runs
+
+Custom instructions follow the rules of notes. The text of a temporary run is deleted when the page asks for it, 10 minutes after its end at the latest, and when the server starts. What it cost stays. [ADR-020](../../docs/decisions/ADR-020-suggestions-and-reviews.md) has the rules.
+
 ## Tests
 
 `pnpm test` starts temporary databases with the PostgreSQL 16 programs on this computer and deletes them afterwards. Without PostgreSQL, the database tests are reported as skipped, and on GitHub they fail.

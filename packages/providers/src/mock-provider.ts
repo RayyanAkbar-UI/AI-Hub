@@ -8,6 +8,7 @@ import {
 } from '@ai-hub/contracts';
 import {
   contextSummary,
+  instructionSummary,
   findScript,
   mockModels,
   samplePlanFor,
@@ -54,10 +55,14 @@ const REFUSALS: Partial<Record<MockScenario, readonly [ErrorCode, string, retrya
 const SLOW_PAUSES = 8;
 
 /** The simulated model only counts what it was given. Nothing in it can change what it does. */
-const aboutGiven = ({ given, locale }: ModelCall): Script => {
-  if (!given) return [];
-  const count = (kind: 'note' | 'file') => given.filter(({ source }) => source === kind).length;
-  return [`\n\n${contextSummary({ notes: count('note'), files: count('file') }, locale)}`];
+const aboutGiven = ({ given, instruction, locale }: ModelCall): Script => {
+  const count = (kind: 'note' | 'file') => given?.filter(({ source }) => source === kind).length;
+  return [
+    ...(instruction === undefined ? [] : [`\n\n${instructionSummary(locale)}`]),
+    ...(given
+      ? [`\n\n${contextSummary({ notes: count('note') ?? 0, files: count('file') ?? 0 }, locale)}`]
+      : []),
+  ];
 };
 
 /**
