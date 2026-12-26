@@ -60,6 +60,24 @@ const AnswerMeta = ({
   );
 };
 
+/** What a person has to know about a check, and about an answer that failed. */
+const AnswerNote = ({
+  stage,
+  hasFailed,
+}: {
+  readonly stage: AnswerStage | null;
+  readonly hasFailed: boolean;
+}) => {
+  const { t } = usePreferences();
+  if (stage === 'review') {
+    return <p className="helper">{t(hasFailed ? 'review.failed' : 'review.note')}</p>;
+  }
+  return hasFailed ? <p className="helper">{t('answer.failedNote')}</p> : null;
+};
+
+const classOf = (stage: AnswerStage | null | undefined): string =>
+  stage === 'review' ? 'message message-assistant message-review' : 'message message-assistant';
+
 /** Saved text is shown as it was written. Only the labels around it are localized. */
 const MessageCard = ({
   message,
@@ -87,7 +105,7 @@ const MessageCard = ({
     <time dateTime={message.createdAt}>{formatTimestamp(locale, message.createdAt)}</time>
   );
   return (
-    <article className={`message message-${message.role}`}>
+    <article className={message.role === 'user' ? 'message message-user' : classOf(message.stage)}>
       {message.role === 'user' ? (
         <div className="message-meta">
           <strong>{t('history.you')}</strong>
@@ -139,6 +157,9 @@ const MessageCard = ({
             return null;
         }
       })}
+      {message.role === 'assistant' && (
+        <AnswerNote stage={message.stage ?? null} hasFailed={message.ending === 'failed'} />
+      )}
       <Sources citations={cited} />
       {message.usedContext && <UsedContext items={message.usedContext} state={state} />}
       {actions}
@@ -155,7 +176,7 @@ const LiveCard = ({
 }) => {
   const { t } = usePreferences();
   return (
-    <article className="message message-assistant">
+    <article className={classOf(answer.stage)}>
       <AnswerMeta modelName={modelName} stage={answer.stage}>
         {answer.status === 'failed' ? (
           <span className="badge badge-warning">
@@ -167,6 +188,7 @@ const LiveCard = ({
         ) : null}
       </AnswerMeta>
       <p className="message-text">{answer.text}</p>
+      <AnswerNote stage={answer.stage} hasFailed={answer.status === 'failed'} />
     </article>
   );
 };

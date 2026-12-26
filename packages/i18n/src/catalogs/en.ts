@@ -102,6 +102,45 @@ export const en = {
   'model.not_installed': 'not installed',
   'model.not_authorized': 'no permission yet',
   'model.unlisted': 'not in the list',
+  'composer.thirdModel': 'Third model',
+  'composer.noThirdModel': 'No third model',
+  'composer.thirdBlocked':
+    'The third model is already chosen for another answer or is not available. Choose another one, or choose no third model.',
+  'tier.economy': 'Economy',
+  'tier.balanced': 'Balanced',
+  'tier.frontier': 'Frontier',
+  'suggestion.legend': 'How to choose the model',
+  'suggestion.manual': 'Manual',
+  'suggestion.title': 'Suggested model',
+  'suggestion.loading': 'Looking for a suggestion…',
+  'suggestion.lowestCost':
+    '{count, plural, one {Only {count, number} model can do this task.} other {{count, number} models can do this task, and this one costs the least.}}',
+  'suggestion.lowestCostInTier': 'This model costs the least in the {tier} tier for this task.',
+  'suggestion.cost':
+    'At most {credits, plural, one {{credits, number} demo credit} other {{credits, number} demo credits}} for one answer.',
+  'suggestion.sampleNote':
+    'The tiers and prices of the models in this simulation are only samples.',
+  'suggestion.noneCapable':
+    'No model can do this task right now. Change the task or its output format, or ask for a suggestion again later.',
+  'suggestion.noneInTier':
+    'No model in the {tier} tier can do this task. AI Hub does not take another tier instead. Choose another tier, or choose a model yourself.',
+  'suggestion.failed':
+    'The suggestion could not be loaded. Ask for it again, or choose a model yourself.',
+  'suggestion.retry': 'Ask for a suggestion again',
+  'suggestion.changed':
+    'The suggested model has changed. Check the model and its cost before you run the task.',
+  'suggestion.changedNotice':
+    'The suggested model has changed, so the task has not run. Check the model and its cost, then run the task again.',
+  'review.label': 'Answer check',
+  'review.none': 'No check',
+  'review.hint':
+    'After the answer is complete, this second model checks it. Its cost is included in the estimate.',
+  'review.blocked':
+    'The model for the check is not available, or it is the one that answers. Choose another one, or choose no check.',
+  'review.note':
+    'A model that checks an answer can be wrong too. Here the check is only simulated, so the answer above has not really been checked.',
+  'review.failed': 'The check failed, so the answer above has not been checked. That answer stays.',
+  'answer.failedNote': 'This model failed to answer, and no other model took its place.',
   'composer.format': 'Output format',
   'composer.attachment': 'Sample attachment',
   'composer.noAttachment': 'No attachment',

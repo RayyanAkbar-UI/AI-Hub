@@ -12,6 +12,7 @@ import {
   type Locale,
   type ModelDescriptor,
   type OutputFormat,
+  type RoutePreference,
   type RunMode,
   type SimulatedCredits,
   type TaskRequest,
@@ -21,7 +22,7 @@ import {
 import { createTranslator } from '@ai-hub/i18n';
 import type { TaskView } from './route.ts';
 
-const MAX_OUTPUT_TOKENS = 512;
+export const MAX_OUTPUT_TOKENS = 512;
 
 export const VIEW_TASK: Readonly<Record<TaskView, TaskType>> = {
   chat: 'ask',
@@ -99,13 +100,21 @@ export const chosenModel = (
     : { model: undefined, isBlocked: models.length > 0 };
 };
 
+/** AI Hub names another model for the preference by now, or none. Nothing was started. */
+export const isSuggestionChanged = (error: unknown): boolean =>
+  error instanceof AiHubError && error.data.details.reason === 'suggestion_changed';
+
 /** Choices on the screen that are not part of the stored draft. */
 export interface TaskOptions {
   readonly taskType: TaskType;
   readonly conversationId: Uuid | null;
   readonly projectId: Uuid | null;
-  /** compare: the second model. council: the models of the critique and the synthesis. */
+  /** compare: the second model and the third, if there is one. council: the models of the critique and the synthesis. */
   readonly additionalModelIds: readonly string[];
+  /** The model that AI Hub suggested and the person saw. Absent if the person chose one. */
+  readonly suggested?: { readonly modelId: string; readonly preference: RoutePreference } | null;
+  /** Checks the answer. Only for a question to one model. */
+  readonly reviewModelId?: string | null;
   readonly outputFormat: OutputFormat | null;
   /** A sample file. */
   readonly attachmentId: Uuid | null;
@@ -141,7 +150,14 @@ export const buildRequest = ({
 }): TaskRequest => {
   const { taskType, conversationId, projectId, additionalModelIds, outputFormat } = options;
   const demoSample = findSample(prompt, taskType);
-  const { attachmentId, fileIds = [], useNotes, memoryRevision } = options;
+  const {
+    attachmentId,
+    fileIds = [],
+    useNotes,
+    memoryRevision,
+    suggested,
+    reviewModelId,
+  } = options;
   const severalModels = taskType === 'compare' || taskType === 'council';
   return {
     clientRequestId: crypto.randomUUID(),
@@ -152,6 +168,8 @@ export const buildRequest = ({
     modelId: model.id,
     ...(severalModels &&
       additionalModelIds.length > 0 && { additionalModelIds: [...additionalModelIds] }),
+    ...(taskType === 'ask' && reviewModelId && { reviewModelId }),
+    ...(suggested && { routePreference: suggested.preference }),
     mode,
     taskType,
     prompt,
@@ -162,7 +180,10 @@ export const buildRequest = ({
     // Never of a newer state, so that a task never uses data under a consent nobody saw.
     ...((useNotes || fileIds.length > 0) && memoryRevision !== undefined && { memoryRevision }),
     maxCharge: { kind: 'simulated', simulatedCredits: maxCredits },
-    maxOutputTokens: Math.min(MAX_OUTPUT_TOKENS, model.maxOutputTokens),
+    // A suggestion was made for this length, so it must not change with the model.
+    maxOutputTokens: suggested
+      ? MAX_OUTPUT_TOKENS
+      : Math.min(MAX_OUTPUT_TOKENS, model.maxOutputTokens),
     toolPolicy: {
       allowedCapabilities: capabilitiesOf(taskType, outputFormat),
       requireApproval: true,

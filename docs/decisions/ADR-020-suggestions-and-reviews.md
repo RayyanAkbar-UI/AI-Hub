@@ -1,7 +1,7 @@
 # ADR-020 — Suggested models, reviews, instructions and temporary runs
 
 Date: 2026-12-25
-Status: Rayyan accepted the parts about suggestions and reviews on 2026-12-25, with the merge of step A of P4-01 (PR 41). The parts about instructions and temporary chats are proposed. Rayyan decides about them with the merge of step B.
+Status: Rayyan accepted the parts about suggestions and reviews on 2026-12-25, with the merge of step A of P4-01 (PR 41). Rayyan accepted the parts about instructions and temporary chats on 2026-12-26, with the merge of step B (PR 44).
 Owner: Engine and server (P4-01), reviewed by QA
 
 ## Problem
@@ -119,7 +119,7 @@ The text goes at the first of three moments. None depends on the other two:
 - No simulated model follows an instruction. The answer says so.
 - Two browsers of the same person could use the same request ID at the same moment, once for each kind. The server then refuses one of them, but the normal question may have been stored for a moment. The page makes a new random ID for every question, so this needs a page that is changed on purpose.
 - Backups and the log files of PostgreSQL itself are outside this record. Today there is no hosted database.
-- The page does not offer preferences, reviews, instructions and temporary chats before P4-04. The text of the consent must name instructions before the page does, with a new version. It does show the two new models in its lists.
+- Since step A of P4-04 the page offers preferences and reviews. It does not offer instructions and temporary chats before step B of P4-04. The text of the consent must name instructions before the page does, with a new version.
 
 ## Rollback
 

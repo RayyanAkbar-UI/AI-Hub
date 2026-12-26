@@ -137,7 +137,7 @@ for (const locale of ['id', 'en'] as const) {
       await start(page).click();
       await expect(status(page)).toHaveText(t('run.completed', { credits: 5 }));
       await hold(page, true);
-      await page.getByLabel('Model').selectOption({ label: 'Mock Model B' });
+      await page.getByLabel('Model').selectOption('mock-model-b');
       await expect(page.locator('.estimate')).toHaveText(t('billing.estimateLoading'));
       await page.getByRole('button', { name: t('run.again') }).click();
       await expect(page.locator('.message-assistant')).toHaveCount(1);

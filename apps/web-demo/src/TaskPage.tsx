@@ -25,12 +25,14 @@ import {
   buildRequest,
   chosenModel,
   formatsOf,
+  MAX_OUTPUT_TOKENS,
   SAMPLE_TASK,
   samplePrompts,
   VIEW_TASK,
   type TaskOptions,
 } from './task-request.ts';
 import { useEstimate } from './use-estimate.ts';
+import { useSuggestion } from './use-suggestion.ts';
 import type { StartInput, Workspace } from './use-workspace.ts';
 
 const VIEW_TEXT = {
@@ -47,7 +49,10 @@ const VIEW_TEXT = {
 const CONCEPTS: readonly TaskView[] = ['developer', 'voice', 'automation'];
 
 const NO_CHOICES: Choices = {
+  modelChoice: 'manual',
+  reviewer: null,
   second: null,
+  third: null,
   critique: null,
   synthesis: null,
   format: null,
@@ -87,7 +92,7 @@ export const TaskPage = ({
 }) => {
   const { t, locale, intro, setIntro } = usePreferences();
   const { samples } = useFiles();
-  const { draft, models, run, setDraft, start, stop } = workspace;
+  const { draft, models, reloadModels, run, setDraft, start, stop } = workspace;
   const [chatMode, setChatMode] = useState<ChatMode>(() =>
     draft && isChatMode(draft.taskType) ? draft.taskType : 'ask',
   );
@@ -107,14 +112,53 @@ export const TaskPage = ({
 
   const taskType = view === 'chat' ? chatMode : VIEW_TASK[view];
   const enabled = models.filter((model) => model.enabled);
-  const { model, isBlocked } = chosenModel(models, draft?.modelId ?? null);
+  const outputFormat = choices.format ?? formatsOf(taskType)[0] ?? null;
+
+  // A suggestion names one model. In a comparison and a council, the person chooses every one.
+  const canSuggest =
+    client.suggestModel !== undefined && taskType !== 'compare' && taskType !== 'council';
+  const preference =
+    canSuggest && choices.modelChoice !== 'manual' ? (choices.modelChoice ?? null) : null;
+  const {
+    shown: suggestion,
+    round,
+    askAgain,
+  } = useSuggestion(
+    client,
+    preference && {
+      preference,
+      mode: client.mode,
+      taskType,
+      ...(outputFormat && { outputFormat }),
+      maxOutputTokens: MAX_OUTPUT_TOKENS,
+    },
+    reloadModels,
+    estimateKey,
+  );
+  const suggestedId = suggestion?.suggestion?.modelId ?? null;
+  const manual = chosenModel(models, draft?.modelId ?? null);
+  const model = preference
+    ? models.find(({ id, enabled: isOn }) => id === suggestedId && isOn)
+    : manual.model;
+
+  const { reviewer = null, third = null } = choices;
+  const canJoin = (id: string): boolean => id !== model?.id && enabled.some((one) => one.id === id);
   const second = choices.second !== null && choices.second !== model?.id ? choices.second : null;
+  const conflict =
+    !model || models.length === 0
+      ? null
+      : taskType === 'ask' && reviewer !== null && !canJoin(reviewer)
+        ? 'review'
+        : taskType === 'compare' && third !== null && (!canJoin(third) || third === second)
+          ? 'third'
+          : null;
+  const isBlocked = conflict !== null || (preference ? !model : manual.isBlocked);
   const effective: Choices = {
     ...choices,
-    second: second ?? enabled.find(({ id }) => id !== model?.id)?.id ?? null,
+    second: second ?? enabled.find(({ id }) => id !== model?.id && id !== third)?.id ?? null,
     critique: choices.critique ?? enabled.find(({ id }) => id !== model?.id)?.id ?? null,
     synthesis: choices.synthesis ?? model?.id ?? null,
-    format: choices.format ?? formatsOf(taskType)[0] ?? null,
+    format: outputFormat,
   };
 
   // The project of a stored conversation never changes. The address names it for a new one.
@@ -150,7 +194,7 @@ export const TaskPage = ({
 
   const additionalModelIds = (
     taskType === 'compare'
-      ? [effective.second]
+      ? [effective.second, third]
       : taskType === 'council'
         ? [effective.critique, effective.synthesis]
         : []
@@ -160,7 +204,9 @@ export const TaskPage = ({
     conversationId: conversation?.id ?? null,
     projectId: project?.id ?? null,
     additionalModelIds,
-    outputFormat: effective.format,
+    suggested: preference && model ? { modelId: model.id, preference } : null,
+    reviewModelId: taskType === 'ask' ? reviewer : null,
+    outputFormat,
     attachmentId: taskType === 'ask' ? choices.attachmentId : null,
     fileIds,
     useNotes: notesAvailable && choices.useNotes,
@@ -179,7 +225,7 @@ export const TaskPage = ({
   } = useEstimate(
     client,
     state.epoch,
-    model && !run
+    model && !isBlocked && !run
       ? buildRequest({
           mode: client.mode,
           // Not the real text: this only finds out what such a task costs.
@@ -191,12 +237,32 @@ export const TaskPage = ({
           uiLocale: DEFAULT_LOCALE,
         })
       : null,
-    estimateKey,
+    `${estimateKey} ${round}`,
   );
   // A start may have to wait for its cost. The cost of the choice before is not shown for it.
   const [isQuoting, setIsQuoting] = useState(false);
   const estimate = run && isQuoting ? null : shown;
   const unavailable = estimate?.error === 'CAPABILITY_UNAVAILABLE';
+
+  // The model, its cost and the total on the screen must belong to the same task.
+  const isWaiting = preference !== null && !run && shown?.estimate == null;
+
+  // Asks for a new suggestion on its own, but only once for each model, however often the answers
+  // change between them. So it always ends, and the person has a button. What the person does
+  // begins again: another choice, the button, or a start.
+  const isRefused = shown?.isSuggestionChanged === true && preference !== null;
+  const refusedIds = useRef(new Set<string>());
+  const wanted = `${preference} ${taskType} ${outputFormat}`;
+  useEffect(() => refusedIds.current.clear(), [wanted]);
+  useEffect(() => {
+    if (!isRefused || suggestedId === null || refusedIds.current.has(suggestedId)) return;
+    refusedIds.current.add(suggestedId);
+    askAgain();
+  }, [isRefused, suggestedId, askAgain]);
+  const askAsPerson = (): void => {
+    refusedIds.current.clear();
+    askAgain();
+  };
 
   const messages = useMemo(
     () => state.messages.filter((message) => message.conversationId === conversationId),
@@ -235,6 +301,7 @@ export const TaskPage = ({
         replaceEstimate(quoted);
         setIsQuoting(false);
       },
+      onSuggestionChanged: askAsPerson,
       onAccepted: (accepted, questionId) => {
         onStarted?.();
         if (questionId) onBranch(accepted, questionId);
@@ -344,7 +411,7 @@ export const TaskPage = ({
         storedCount={messages.length}
         models={models}
         run={shownRun}
-        canAnswerAgain={!run && !isBlocked && view === 'chat' && chatMode === 'ask'}
+        canAnswerAgain={!run && !isBlocked && !isWaiting && view === 'chat' && chatMode === 'ask'}
         onAgain={(question) =>
           begin(
             { questionId: question.id, prompt: textOf(question) },
@@ -352,7 +419,7 @@ export const TaskPage = ({
           )
         }
         edits={edits}
-        canSendEdit={!run && !isBlocked && !unavailable}
+        canSendEdit={!run && !isBlocked && !isWaiting && !unavailable}
         estimate={isBlocked ? null : <EstimateLine shown={estimate} />}
         onEdit={setEdit}
         onSendEdit={sendEdit}
@@ -393,13 +460,18 @@ export const TaskPage = ({
           draft={draft}
           taskType={taskType}
           models={models}
-          modelId={model?.id ?? draft.modelId}
+          modelId={model?.id ?? (preference ? null : draft.modelId)}
           isBlocked={isBlocked}
           choices={effective}
           attachments={attachments}
           projectFiles={projectFiles}
           notesAvailable={notesAvailable}
           hasLostChoice={hasLostChoice}
+          suggestion={
+            canSuggest ? { shown: suggestion, isRefused, onAskAgain: askAsPerson } : undefined
+          }
+          conflict={conflict}
+          isWaiting={isWaiting}
           running={run !== null}
           unavailable={unavailable}
           estimate={estimate}
