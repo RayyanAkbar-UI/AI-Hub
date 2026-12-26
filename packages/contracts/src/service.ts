@@ -188,7 +188,8 @@ export interface ScheduleStore {
    *
    * With `replaces`, it only takes the place of the version that the person has seen: the `updatedAt`
    * of that one, or null if none was stored. Anything else is INVALID_INPUT with
-   * `details.reason = "schedule_changed"`.
+   * `details.reason = "schedule_changed"`. Every change makes `updatedAt` later than it was, whatever
+   * the clock says, so that it names one version.
    */
   save(input: {
     readonly schedule: Schedule;

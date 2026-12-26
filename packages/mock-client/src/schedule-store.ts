@@ -31,6 +31,14 @@ export const withoutSchedules = <S extends LocalState>(
 
 const later = (a: string, b: string): string => (Date.parse(a) > Date.parse(b) ? a : b);
 
+/**
+ * `updatedAt` for a change of a stored version. It is always later than the one before, also within
+ * one tick of the clock and after the clock was set back. So it names exactly one version, and
+ * `replaces` can rely on it. Must run in the transaction that writes.
+ */
+export const versionAfter = (stored: string, wanted: string): string =>
+  Date.parse(wanted) > Date.parse(stored) ? wanted : new Date(Date.parse(stored) + 1).toISOString();
+
 /** Whether a run with this ID is stored, or was started by a planned time. */
 const isKnownRun = ({ workflowRuns, occurrences }: LocalState, runId: Uuid): boolean =>
   workflowRuns.some(({ id }) => id === runId) ||
@@ -80,6 +88,7 @@ const withChanged = <S extends LocalState>(
       ? {
           ...changed,
           createdAt: existing.createdAt,
+          updatedAt: versionAfter(existing.updatedAt, changed.updatedAt),
           openAfter: later(existing.openAfter, now),
         }
       : item,

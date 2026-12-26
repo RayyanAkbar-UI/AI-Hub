@@ -179,6 +179,38 @@ describe('a schedule that another tab has changed', () => {
     expect((await state()).schedules).toHaveLength(1);
   });
 
+  it.each([
+    ['within one tick of the clock', START],
+    ['after the clock was set back', '2026-12-25T12:00:00.000Z'],
+  ])('is another version, also if it was changed %s', async (_, now) => {
+    const { schedules, epoch, schedule, stored, clock } = await setUp();
+    clock.now = now;
+    const seen = [schedule.updatedAt];
+    const theirs = { ...schedule, input: 'Theirs', updatedAt: now };
+    const changes = [
+      () => schedules.save({ schedule: theirs, replaces: schedule.updatedAt, epoch }),
+      () => schedules.setActive({ id: schedule.id, isActive: false, epoch }),
+      () => schedules.save({ schedule: theirs, epoch }),
+    ];
+    for (const change of changes) {
+      await change();
+      const current = await stored();
+      // No version that somebody has seen before can replace this one.
+      for (const old of seen) {
+        await expect(
+          schedules.save({ schedule: { ...schedule, updatedAt: now }, replaces: old, epoch }),
+        ).rejects.toMatchObject(refused('schedule_changed'));
+      }
+      expect(await stored()).toEqual(current);
+      seen.push(String(current?.updatedAt));
+    }
+    expect(seen).toEqual(seen.toSorted());
+    expect(new Set(seen).size).toBe(4);
+    // Whoever has seen the last one still can.
+    await schedules.save({ schedule: theirs, replaces: String(seen.at(-1)), epoch });
+    expect(await stored()).toMatchObject({ input: 'Theirs' });
+  });
+
   it('keeps every other field when it is switched, and records what was missed', async () => {
     const { schedules, epoch, schedule, stored, state, clock } = await setUp();
     await schedules.save({
