@@ -287,6 +287,47 @@ describe.skipIf(!canRunPostgres)('the client of the local server', () => {
       expect(await spent(profile)).toEqual({ runs: 1, settled: 5, reserved: 0 });
     });
 
+    it('refuses another task with the request ID of one that has ended', async () => {
+      const { profile, tab, client } = await enter();
+      const request = task('Halo');
+      const { id } = await begin(client, request);
+      await collect(client, id);
+      const next = (await reload(profile, tab)).client();
+      const { messages } = await next.loadState();
+      const changed = { ...request, modelId: 'mock-model-b' };
+      await expect(begin(next, changed)).rejects.toMatchObject({ data: { code: 'INVALID_INPUT' } });
+      expect((await begin(next, request)).id).toBe(id);
+      await collect(next, id);
+      expect((await next.loadState()).messages).toEqual(messages);
+      expect(await openRuns(profile, next)).toBe(0);
+      expect(await spent(profile)).toEqual({ runs: 1, settled: 5, reserved: 0 });
+    });
+
+    it.each(['followed', 'not followed'])(
+      'refuses another task with the request ID of an open one that is %s',
+      async (how) => {
+        const { profile, tab, client } = await enter();
+        profile.fail(/events$/, 'lost', 1_000);
+        const request = task('Halo');
+        // The start is not answered either, so this browser only knows what it has asked for.
+        if (how === 'not followed') profile.fail(/^POST \/runs$/, 'unanswered', 4);
+        await begin(client, request).catch(() => undefined);
+        const next = (await reload(profile, tab)).client();
+        if (how === 'followed') await next.restore();
+        const changed = { ...request, modelId: 'mock-model-b' };
+        await expect(begin(next, changed)).rejects.toMatchObject({
+          data: { code: 'INVALID_INPUT', details: { reason: 'request_changed' } },
+        });
+        // Nothing is forgotten: the task itself is still found, and paid once.
+        const { id } = await begin(next, request);
+        await collect(next, id);
+        const { messages } = await next.loadState();
+        expect(messages.map(({ modelId }) => modelId)).toEqual([null, 'mock-model-a']);
+        expect(await openRuns(profile, next)).toBe(0);
+        expect(await spent(profile)).toEqual({ runs: 1, settled: 5, reserved: 0 });
+      },
+    );
+
     it('starts nothing on its own if the server never got the task', async () => {
       const { profile, tab, client } = await enter();
       profile.fail(/^POST \/runs$/, 'lost', 4);

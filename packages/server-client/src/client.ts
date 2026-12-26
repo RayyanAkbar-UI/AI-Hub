@@ -29,10 +29,14 @@ import {
 } from '@ai-hub/contracts';
 import { resolveResponseLanguage } from '@ai-hub/i18n';
 import {
+  changedRequest,
   createEmptyState,
   createLocalState,
   createSampleFiles,
+  createStepGuard,
+  createWorkflowStore,
   isAsked,
+  isOpenStep,
   isStateReset,
   requireContext,
   withAnswers,
@@ -246,6 +250,7 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     createEmpty: () => ({ ...createEmptyState(newId), runs: [], deletions: [] }),
     onPublish: (state) => {
       latest = state;
+      guard.note(state);
       for (const run of runs.values()) {
         if (run.isFinished) continue;
         const reason =
@@ -264,6 +269,7 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     },
   });
   const { fail, enqueue, commit, timestamp } = local;
+  const guard = createStepGuard(fail);
 
   const placeOf = ({ open: { runId, questionId, conversationId } }: Run) => ({
     runId,
@@ -532,21 +538,35 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
 
   /** True for the one tab that follows this run. It stays so until `release` or the tab ends. */
   const holds = new Map<Uuid, () => void>();
-  const hold = (id: Uuid): Promise<boolean> =>
-    new Promise((resolve, reject) => {
-      locks
-        .request(`ai-hub-server-run-${id}`, { ifAvailable: true }, async (lock) => {
-          if (!lock || isClosed()) {
+  /** Locks that this tab has let go of, until the browser has done it. */
+  const releases = new Map<Uuid, Promise<void>>();
+  const hold = async (id: Uuid): Promise<boolean> => {
+    // Otherwise the next try of the same request would meet the lock of the one before it.
+    await releases.get(id);
+    return new Promise((resolve, reject) => {
+      const lock = locks.request(
+        `ai-hub-server-run-${id}`,
+        { ifAvailable: true },
+        async (granted) => {
+          if (!granted || isClosed()) {
             resolve(false);
             return;
           }
-          const { promise, resolve: release } = Promise.withResolvers<undefined>();
-          holds.set(id, () => release(undefined));
+          const { promise, resolve: letGo } = Promise.withResolvers<undefined>();
+          holds.set(id, () => {
+            const done = lock.then(() => {
+              if (releases.get(id) === done) releases.delete(id);
+            });
+            releases.set(id, done);
+            letGo(undefined);
+          });
           resolve(true);
           await promise;
-        })
-        .catch(reject);
+        },
+      );
+      lock.catch(reject);
     });
+  };
   const release = (id: Uuid): void => {
     holds.get(id)?.();
     holds.delete(id);
@@ -688,6 +708,11 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
       enqueue(() =>
         commit(epoch, (state) => {
           const { request, questionId } = intent;
+          guard.require(request, state);
+          // A page that was opened later has never seen a run that is deleted.
+          if (intent.isStep && !isOpenStep(state, request.clientRequestId)) {
+            throw fail('JOB_CANCELLED', 'The workflow of this run was deleted');
+          }
           // An earlier try was stored, but reported a failure.
           const stored = state.messages.find(({ id }) => id === questionId);
           if (stored) {
@@ -764,7 +789,13 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
           }),
         attempts,
       );
-      if (job) return await adopt(open, job, epoch);
+      if (job) {
+        return await adopt(open, job, epoch).catch((error: unknown) => {
+          // Its workflow or its question is gone. The run is being stopped.
+          if (hasCode(error, 'JOB_CANCELLED')) return undefined;
+          throw error;
+        });
+      }
       await forget(open, epoch);
       release(clientRequestId);
       return null;
@@ -791,9 +822,29 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     const { epoch, estimateId, draftEditId } = input;
     await library.ready;
     await enqueue(() => local.requireEpoch(epoch));
+    const { clientRequestId } = request;
+    const payload = idempotencyPayload(request);
+    /** The server refuses a changed request too, but only after it was noted as an open run here. */
+    const requireSame = ({ request: earlier }: OpenRun): void => {
+      if (earlier.clientRequestId === clientRequestId && idempotencyPayload(earlier) !== payload) {
+        throw changedRequest(fail);
+      }
+    };
+    // This page has the run already, from an earlier start that could not tell its end.
+    const known = [...runs.values()].find(
+      (run) => run.epoch === epoch && run.open.request.clientRequestId === clientRequestId,
+    );
+    if (known) {
+      requireSame(known.open);
+      return toJob(await repeat(() => getJob(known.open.runId), START_ATTEMPTS), known);
+    }
+    latest?.runs.forEach(requireSame);
     // A start whose fate is unknown comes first. If the server has it and it was this same task,
-    // the person has only pressed the button again.
-    for (const open of latest?.runs.filter(({ runId }) => runId === null) ?? []) {
+    // the person has only pressed the button again. The same request also finds a run that began
+    // before this page was loaded. What a workflow has sent is left to the tab that carries it on.
+    const isEarlier = ({ request: { clientRequestId: id }, runId }: OpenRun): boolean =>
+      id === clientRequestId || (runId === null && !(latest && isOpenStep(latest, id)));
+    for (const open of latest?.runs.filter(isEarlier) ?? []) {
       const run = await recover(open, epoch, START_ATTEMPTS);
       if (run && taskOf(open.request) === taskOf(request)) {
         return toJob(await repeat(() => getJob(run.open.runId), START_ATTEMPTS), run);
@@ -803,19 +854,30 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     const intent: OpenRun = {
       request,
       runId: null,
-      questionId: request.questionId ?? newId(),
+      // The same after a reload, so that a repeated request never adds a second question.
+      questionId: request.questionId ?? clientRequestId,
       conversationId: request.conversationId ?? newId(),
       draftEditId,
     };
-    const { clientRequestId } = request;
-    if (!(await hold(clientRequestId))) throw fail('INVALID_INPUT', 'This request is in use');
+    // It may be free again in a moment, so nothing is known about the request itself.
+    if (!(await hold(clientRequestId))) throw fail('INVALID_INPUT', 'This request is in use', true);
+    try {
+      // Nobody else can add an open run with this ID as long as this tab has the lock.
+      await enqueue(() => local.requireEpoch(epoch));
+      latest?.runs.forEach(requireSame);
+    } catch (error) {
+      release(clientRequestId);
+      throw error;
+    }
     const faults: unknown[] = [];
     let job: Job;
     try {
       await enqueue(() =>
         commit(epoch, (state) => {
+          guard.require(request, state);
           requireContext(request, joined(state), fail);
-          return withOpenRun(state, intent);
+          const isStep = isOpenStep(state, clientRequestId);
+          return withOpenRun(state, isStep ? { ...intent, isStep } : intent);
         }),
       );
       job = await repeat(
@@ -878,6 +940,8 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     let hasLostStart = false;
     const { epoch, runs: found } = latest ?? { epoch: '', runs: [] };
     for (const open of found) {
+      // The workflow sends it again itself.
+      if (latest && isOpenStep(latest, open.request.clientRequestId)) continue;
       const recovered = await recover(open, epoch);
       if (recovered === null) hasLostStart = true;
       if (!recovered || run) continue;
@@ -1032,7 +1096,7 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
       const known = starts.get(key);
       if (known) {
         if (known.payload === payload) return known.job;
-        throw fail('INVALID_INPUT', 'clientRequestId was reused with a different payload');
+        throw changedRequest(fail);
       }
       const job = told(begin(input, request));
       starts.set(key, { payload, job });
@@ -1162,6 +1226,8 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
         memoryRevision: requireRevision(input.memoryRevision),
       });
     },
+
+    workflows: createWorkflowStore(local),
 
     ...createSampleFiles(fail),
 
