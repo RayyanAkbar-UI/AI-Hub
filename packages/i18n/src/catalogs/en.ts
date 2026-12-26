@@ -73,7 +73,7 @@ export const en = {
   'view.voiceIntro':
     'A sample voice interaction. The microphone is not used and your voice is not recorded.',
   'view.automationIntro':
-    'A sample scheduled task. No schedule is created and no task runs on its own.',
+    'A sample scheduled task. It creates no schedule, and no task runs on its own. Schedules for your workflows are under Schedules.',
   'view.conversationsIntro': 'All conversations stored on this device.',
   'view.projectsIntro': 'Keep related conversations and notes together.',
   'view.unavailable':
@@ -269,12 +269,12 @@ export const en = {
   'about.logoAlt': 'AI Hub logo',
   'about.licenses': 'Third-party licenses',
   'about.storage':
-    'Tasks, drafts, projects, workflows, custom instructions and preferences are stored only on this device. The data is not encrypted and is not sent anywhere.',
+    'Tasks, drafts, projects, workflows, schedules, custom instructions and preferences are stored only on this device. The data is not encrypted and is not sent anywhere.',
 
   'reset.action': 'Delete demo data',
   'reset.title': 'Delete demo data?',
   'reset.body':
-    'Conversations, drafts, projects, notes, custom instructions, workflows and their runs, saved consent and the demo credit balance on this device will be deleted. The language returns to Bahasa Indonesia, the theme returns to dark and the introduction is shown again. This cannot be undone.',
+    'Conversations, drafts, projects, notes, custom instructions, workflows and their runs, schedules, saved consent and the demo credit balance on this device will be deleted. The language returns to Bahasa Indonesia, the theme returns to dark and the introduction is shown again. This cannot be undone.',
   'reset.confirm': 'Delete data',
   'reset.cancel': 'Cancel',
   'reset.done': 'Demo data deleted.',
@@ -288,7 +288,7 @@ export const en = {
     'You can change the language at any time. Your tasks will not be lost.',
   'onboarding.dataTitle': 'Demo data is stored on this device',
   'onboarding.dataBody':
-    'Tasks, drafts, projects, workflows, custom instructions and preferences are stored only on this device and are not sent anywhere. The data is not encrypted, so other people who use this device may be able to open it.',
+    'Tasks, drafts, projects, workflows, schedules, custom instructions and preferences are stored only on this device and are not sent anywhere. The data is not encrypted, so other people who use this device may be able to open it.',
   'onboarding.dataWarning':
     'Use sample data. Do not enter passwords, personal data or confidential documents.',
   'onboarding.dataDelete': 'You can delete all demo data in Settings.',
@@ -386,7 +386,7 @@ export const en = {
   'workflow.delete': 'Delete workflow: {title}',
   'workflow.deleteTitle': 'Delete this workflow?',
   'workflow.deleteBody':
-    'Only this saved workflow will be deleted, not its runs and their conversations. If the text of its steps is in them, it stays there until you delete them. This cannot be undone.',
+    'This saved workflow will be deleted. Its runs and their conversations stay. If the text of its steps is in them, it stays there until you delete them. This cannot be undone.',
   'workflow.deleteConfirm': 'Delete workflow',
   'workflow.deletedNotice': 'Workflow deleted.',
   'workflow.savedNotice': 'Workflow saved.',
@@ -669,7 +669,7 @@ export const en = {
   'server.gateTitle': 'Sign in to AI Hub',
   'server.gateIntro': 'This page comes from the local AI Hub server on this computer.',
   'server.gateStorage':
-    'Conversations and workflows stay in this browser after you sign out, and they are not encrypted. Other people who use this browser may be able to read them, even though this page does not show them. Projects, notes, files and custom instructions are stored on the local server.',
+    'Conversations, workflows and schedules stay in this browser after you sign out, and they are not encrypted. Other people who use this browser may be able to read them, even though this page does not show them. Projects, notes, files and custom instructions are stored on the local server.',
   'server.signInTitle': 'You have an account',
   'server.inviteTitle': 'You have an invite',
   'server.invite': 'Invite code',
@@ -713,7 +713,7 @@ export const en = {
     'Try to sign in to that account. If it works, the account was not deleted and you can delete it again. If it does not, you can delete its data from this browser only.',
   'server.localAsk': 'Delete the data of that account from this browser?',
   'server.localWhat':
-    'The conversations, drafts and workflows of that account are stored only in this browser and will be lost. The account on the server with its projects, notes, files and custom instructions is not deleted by this. This cannot be undone.',
+    'The conversations, drafts, workflows and schedules of that account are stored only in this browser and will be lost. The account on the server with its projects, notes, files and custom instructions is not deleted by this. This cannot be undone.',
   'server.localFailed':
     'The data could not be deleted yet. Close other AI Hub tabs, make sure that the server is running, then try again.',
   'server.localOnlyDeleted':
@@ -777,7 +777,7 @@ export const en = {
   'server.signOutBody': 'Tasks that are running are still finished on the server.',
   'server.exportTitle': 'Export your data',
   'server.exportBody':
-    'One JSON file with the account data on the server, including projects, notes, custom instructions and the content of all stored files, and the conversations and workflows in this browser. The file is not encrypted.',
+    'One JSON file with the account data on the server, including projects, notes, custom instructions and the content of all stored files, and the conversations, workflows and schedules in this browser. The file is not encrypted.',
   'server.exportAction': 'Download my data',
   'server.exportDone': 'Your data was downloaded.',
   'server.deleteTitle': 'Delete the account',
@@ -786,7 +786,7 @@ export const en = {
   'server.deleteAction': 'Delete my account',
   'server.deleteAsk': 'Delete this account?',
   'server.deleteWhat':
-    'The name, email address, password, sessions, answers, projects, notes, files and custom instructions on the server, and the conversations and workflows in this browser will be deleted. You cannot sign in again. This cannot be undone.',
+    'The name, email address, password, sessions, answers, projects, notes, files and custom instructions on the server, and the conversations, workflows and schedules in this browser will be deleted. You cannot sign in again. This cannot be undone.',
   'server.deleteKept':
     'The server keeps the credit records, the version, language and times of the consent, and a record that the account was deleted. They carry only the random number of the account. The mark that the invite was used and the counter of sign-in attempts also stay.',
   'server.deleteRunning':
@@ -796,13 +796,13 @@ export const en = {
   'server.deleteNotNoted':
     'Nothing was deleted yet. This browser cannot store data right now, so an interrupted deletion could not be finished later. Allow this page to store data or free up storage space, then try again.',
   'server.aboutStorage':
-    'The conversations, drafts, workflows and preferences of this account are stored in this browser without encryption, also after you sign out. The local server on this computer stores the account, projects, notes, files, custom instructions, answers and credits. Nothing is sent to the internet.',
+    'The conversations, drafts, workflows, schedules and preferences of this account are stored in this browser without encryption, also after you sign out. The local server on this computer stores the account, projects, notes, files, custom instructions, answers and credits. Nothing is sent to the internet.',
   'server.dataTitle': 'The data is stored on this computer',
   'server.dataDelete': 'On the Account page, you can export all data and delete the account.',
   'server.resetAction': 'Delete data in this browser',
   'server.resetTitle': 'Delete the data in this browser?',
   'server.resetBody':
-    'The conversations, drafts and workflows of this account in this browser will be deleted. The account, projects, notes, files, custom instructions, answers on the server and credits stay. The language returns to Bahasa Indonesia, the theme returns to dark and the introduction is shown again. This cannot be undone.',
+    'The conversations, drafts, workflows and schedules of this account in this browser will be deleted. The account, projects, notes, files, custom instructions, answers on the server and credits stay. The language returns to Bahasa Indonesia, the theme returns to dark and the introduction is shown again. This cannot be undone.',
   'server.resetDone': 'The data in this browser was deleted.',
   'server.resetElsewhere': 'The data in this browser was deleted in another tab.',
   'server.resetElsewhereStopped':
@@ -1051,4 +1051,111 @@ export const en = {
   'feedback.decline': 'Not now',
   'feedback.offline': 'You are offline. Connect to the internet to open the questionnaire.',
   'feedback.notReady': 'The feedback questionnaire is not available yet.',
+
+  'nav.schedules': 'Schedules',
+  'schedule.intro':
+    'Choose a time for one of your workflows. When it comes, AI Hub asks whether you want to run it.',
+  'schedule.never':
+    'Nothing starts by itself. AI Hub asks only while it is open, and a workflow starts only after you accept its cost. A time that comes while AI Hub is closed is listed as missed and is not caught up.',
+  'schedule.needsWorkflow': 'A schedule needs a saved workflow. Create a workflow first.',
+  'schedule.toWorkflows': 'Open workflows',
+  'schedule.new': 'New schedule',
+  'schedule.saved': 'Saved schedules',
+  'schedule.empty': 'No schedules yet.',
+  'schedule.back': 'All schedules',
+  'schedule.missing': 'This schedule no longer exists.',
+  'schedule.limit':
+    'You have saved {count, number} schedules, and that is the limit. Delete one to save a new one.',
+  'schedule.once': 'Once, on {date} at {time}',
+  'schedule.daily': 'Every day at {time}',
+  'schedule.weekly': 'Every {days} at {time}',
+  'schedule.named': '{title} ({rule})',
+  'schedule.zone': 'Time zone: {zone}',
+  'schedule.next': 'Next: {time}',
+  'schedule.noNext': 'No further times.',
+  'schedule.on': 'On',
+  'schedule.off': 'Off',
+  'schedule.turnOn': 'Turn on',
+  'schedule.turnOnNamed': 'Turn on schedule: {name}',
+  'schedule.turnOff': 'Turn off',
+  'schedule.turnOffNamed': 'Turn off schedule: {name}',
+  'schedule.edit': 'Edit schedule',
+  'schedule.editNamed': 'Edit schedule: {name}',
+  'schedule.delete': 'Delete schedule',
+  'schedule.deleteNamed': 'Delete schedule: {name}',
+  'schedule.deleteTitle': 'Delete this schedule?',
+  'schedule.deleteBody':
+    'This schedule and the list of its past times will be deleted from this device. The workflow, its runs and their conversations stay. This cannot be undone.',
+  'schedule.savedNotice': 'Schedule saved.',
+  'schedule.deletedNotice': 'Schedule deleted.',
+  'schedule.turnedOn': 'Schedule turned on.',
+  'schedule.turnedOff': 'Schedule turned off.',
+  'schedule.workflow': 'Workflow',
+  'schedule.inputHint':
+    'This input is used each time the schedule is run. At most {limit, number} characters. Use sample data.',
+  'schedule.repeat': 'Repeat',
+  'schedule.repeatOnce': 'Once',
+  'schedule.repeatDaily': 'Every day',
+  'schedule.repeatWeekly': 'On certain days',
+  'schedule.date': 'Date',
+  'schedule.weekdays': 'Days',
+  'schedule.time': 'Time',
+  'schedule.timeZone': 'Time zone',
+  'schedule.zoneOwn': 'This computer',
+  'schedule.zoneIndonesia': 'Indonesia',
+  'schedule.zoneOther': 'Other time zones',
+  'schedule.previewTitle': 'Next times',
+  'schedule.previewZone': 'In the time zone {zone}.',
+  'schedule.previewLocal': 'On this computer: {time}',
+  'schedule.previewWait': 'Fill in all fields to see the next times.',
+  'schedule.save': 'Save schedule',
+  'schedule.faultsTitle': 'The schedule cannot be saved yet',
+  'schedule.faultWorkflow': 'Choose a workflow.',
+  'schedule.faultInput': 'This workflow needs an input. Fill it in.',
+  'schedule.faultDate': 'Choose a date.',
+  'schedule.faultDays': 'Choose at least one day.',
+  'schedule.faultTime': 'Enter a time.',
+  'schedule.faultPast': 'This time has passed. Choose a later date or time.',
+  'schedule.faultOther': 'Something here cannot be saved. Check all fields, then try again.',
+  'schedule.changedElsewhere':
+    'This schedule was changed or deleted in another tab. If you save, the version on this screen takes its place.',
+  'schedule.openWarning':
+    'A time is waiting for your decision. If you change or turn off this schedule, that time is listed as missed.',
+  'schedule.unsavedNotice':
+    'A schedule that you changed is not saved. Save it or discard the changes before you close AI Hub.',
+  'schedule.question': 'The workflow “{title}” is due: {time}. Do you want to run it?',
+  'schedule.questions':
+    '{count, plural, one {{count, number} schedule is waiting for your decision.} other {{count, number} schedules are waiting for your decision.}}',
+  'schedule.questionsOpen': 'Show the schedules',
+  'schedule.waiting': 'Waiting for your decision',
+  'schedule.run': 'See the cost first',
+  'schedule.runNamed': 'See the cost first: {title}, {time}',
+  'schedule.skip': 'Skip',
+  'schedule.skipNamed': 'Skip: {title}, {time}',
+  'schedule.skippedNotice': 'This time was skipped. Nothing was run.',
+  'schedule.dueIntro':
+    'This schedule was due at {time}. Check the order and the cost first. Nothing runs until you accept it.',
+  'schedule.dueInput':
+    'This workflow now needs an input, and the schedule has none. Edit the schedule, or run the workflow on its own.',
+  'schedule.dueClosed': 'This time can no longer be run or skipped.',
+  'schedule.outcomeStarted': 'Run',
+  'schedule.outcomeSkipped': 'Skipped',
+  'schedule.outcomeMissed': 'Missed',
+  'schedule.superseded':
+    'The next time of this schedule has come, so the earlier one is listed as missed. Your choice changed nothing.',
+  'schedule.alreadyDecided':
+    'This time was already decided or missed, perhaps in another tab. Your choice changed nothing.',
+  'schedule.changedNotice':
+    'The schedule or its workflow has changed. Your choice changed nothing. Check where it stands now.',
+  'schedule.goneNotice': 'The schedule or its workflow was deleted. Your choice changed nothing.',
+  'schedule.workflowGone':
+    'The workflow of this schedule was deleted. Choose another one, then save again.',
+  'schedule.history': 'Past times',
+  'schedule.historyNote':
+    'AI Hub keeps at most {count, number} times. If several times are missed at once, only the last {missed, number} of each schedule are listed.',
+  'schedule.historyEmpty': 'No time has come yet.',
+  'schedule.openRun': 'Open its run: {title}, {time}',
+  'schedule.runGone': 'Its workflow run no longer exists.',
+  'schedule.withWorkflow':
+    '{count, plural, one {{count, number} schedule of this workflow and the list of its past times will also be deleted: {names}.} other {{count, number} schedules of this workflow and the lists of their past times will also be deleted: {names}.}}',
 } as const satisfies MessageCatalog;

@@ -2,16 +2,20 @@ import {
   WORKFLOW_LIMITS,
   type LocalState,
   type ModelDescriptor,
+  type Schedule,
   type Workflow,
 } from '@ai-hub/contracts';
 import { AiHubError } from '@ai-hub/contracts';
 import { ERROR_MESSAGE_KEYS, type Translate } from '@ai-hub/i18n';
 import type { DryRun, DryStep } from '@ai-hub/workflow';
-import { CircleAlert, Info, ListChecks, Pencil, Play } from 'lucide-react';
+import { CalendarPlus, CircleAlert, Info, ListChecks, Pencil, Play } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { usePreferences } from './preferences.tsx';
 import { navigate, routeHref } from './route.ts';
+import { needsInput as asksForInput } from './schedule-draft.ts';
+import { momentText } from './schedule-text.ts';
 import { simulatedAmount } from './task-request.ts';
+import type { Schedules } from './use-schedules.ts';
 import { highestStepCost, type Workflows } from './use-workflows.ts';
 import { kindOf, kindText, modelNames, stepName } from './workflow-text.ts';
 
@@ -78,27 +82,39 @@ export const WorkflowStart = ({
   state,
   models,
   workflows,
+  planned,
 }: {
   readonly workflow: Workflow;
   readonly state: LocalState;
   readonly models: readonly ModelDescriptor[];
   readonly workflows: Workflows;
+  /** The time of a schedule, which brings its own input. Only the acceptance below decides it. */
+  readonly planned?: {
+    readonly schedule: Schedule;
+    readonly dueAt: string;
+    readonly schedules: Schedules;
+  };
 }) => {
-  const { t } = usePreferences();
+  const { t, locale } = usePreferences();
   const id = useId();
   const [checked, setChecked] = useState<Checked | null>(null);
   const [checking, setChecking] = useState<string | null>(null);
   const [isMissing, setIsMissing] = useState(false);
   const [isStarting, setIsStarting] = useState(false);
+  const [isSkipping, setIsSkipping] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const planTitle = useRef<HTMLHeadingElement>(null);
 
-  const input = workflows.inputs[workflow.id] ?? '';
-  const needsInput = workflow.steps.some(
-    (step) => step.kind === 'task' && step.prompt.some(({ type }) => type === 'input'),
-  );
+  const needsInput = asksForInput(workflow);
+  const input = planned
+    ? planned.schedule.input
+    : needsInput
+      ? (workflows.inputs[workflow.id] ?? '')
+      : '';
+  // The workflow was changed after its schedule was saved.
+  const lacksInput = planned !== undefined && needsInput && input.trim() === '';
   // A plan is shown only for exactly this version and this input.
-  const key = JSON.stringify([state.epoch, workflow, needsInput ? input : '']);
+  const key = JSON.stringify([state.epoch, workflow, input]);
   const wanted = useRef(key);
   useEffect(() => {
     wanted.current = key;
@@ -113,7 +129,7 @@ export const WorkflowStart = ({
   }, [checked]);
 
   const check = (): void => {
-    if (isChecking) return;
+    if (isChecking || lacksInput) return;
     if (needsInput && input.trim() === '') {
       setIsMissing(true);
       field.current?.focus();
@@ -122,7 +138,7 @@ export const WorkflowStart = ({
     setIsMissing(false);
     setChecking(key);
     workflows
-      .check(workflow, needsInput ? input : '')
+      .check(workflow, input)
       .then(
         (found): Checked => ({ key, plan: found, errorCode: null }),
         (error: unknown): Checked => ({
@@ -150,9 +166,10 @@ export const WorkflowStart = ({
     void workflows
       .start({
         workflow,
-        input: needsInput ? input : '',
+        input,
         plan,
         balance,
+        ...(planned && { planned: { scheduleId: planned.schedule.id, dueAt: planned.dueAt } }),
       })
       .then((run) => {
         setIsStarting(false);
@@ -161,10 +178,26 @@ export const WorkflowStart = ({
       });
   };
 
+  const skip = (): void => {
+    if (!planned || isSkipping || isStarting) return;
+    setIsSkipping(true);
+    const { schedule, dueAt, schedules } = planned;
+    void schedules.skip({ scheduleId: schedule.id, dueAt }).then((isSkipped) => {
+      setIsSkipping(false);
+      if (isSkipped) navigate({ view: 'schedules', page: 'list', id: null, dueAt: null });
+    });
+  };
+
   return (
     <>
       <h1 tabIndex={-1}>{t('workflow.startTitle', { title: workflow.title })}</h1>
-      <p className="intro">{t('workflow.startIntro')}</p>
+      <p className="intro">
+        {planned
+          ? t('schedule.dueIntro', {
+              time: momentText(locale, planned.dueAt, planned.schedule.timeZone),
+            })
+          : t('workflow.startIntro')}
+      </p>
       <form
         className="panel"
         noValidate
@@ -173,7 +206,19 @@ export const WorkflowStart = ({
           check();
         }}
       >
-        {needsInput && (
+        {planned && needsInput && !lacksInput && (
+          <details>
+            <summary>{t('workflow.shownInput')}</summary>
+            <p className="message-text workflow-prompt">{input}</p>
+          </details>
+        )}
+        {lacksInput && (
+          <p id={`${id}-lacks`} className="warning">
+            <CircleAlert size={20} aria-hidden="true" />
+            {t('schedule.dueInput')}
+          </p>
+        )}
+        {needsInput && !planned && (
           <div className="field field-wide">
             <label htmlFor={`${id}-input`}>{t('workflow.input')}</label>
             <textarea
@@ -204,18 +249,58 @@ export const WorkflowStart = ({
           <button
             type="submit"
             className={plan ? 'button button-secondary' : 'button'}
-            aria-disabled={isChecking}
+            aria-disabled={isChecking || lacksInput}
+            aria-describedby={lacksInput ? `${id}-lacks` : undefined}
           >
             <ListChecks size={16} aria-hidden="true" />
             {t(isChecking ? 'workflow.checking' : 'workflow.check')}
           </button>
-          <a
-            className="button button-secondary"
-            href={routeHref({ view: 'workflows', page: 'edit', id: workflow.id })}
-          >
-            <Pencil size={16} aria-hidden="true" />
-            {t('workflow.editTitle')}
-          </a>
+          {planned ? (
+            <>
+              <button
+                type="button"
+                className="button button-secondary"
+                aria-disabled={isSkipping || isStarting}
+                onClick={skip}
+              >
+                {t('schedule.skip')}
+              </button>
+              <a
+                className="button button-secondary"
+                href={routeHref({
+                  view: 'schedules',
+                  page: 'edit',
+                  id: planned.schedule.id,
+                  dueAt: null,
+                })}
+              >
+                <Pencil size={16} aria-hidden="true" />
+                {t('schedule.edit')}
+              </a>
+            </>
+          ) : (
+            <>
+              <a
+                className="button button-secondary"
+                href={routeHref({ view: 'workflows', page: 'edit', id: workflow.id })}
+              >
+                <Pencil size={16} aria-hidden="true" />
+                {t('workflow.editTitle')}
+              </a>
+              <a
+                className="button button-secondary"
+                href={routeHref({
+                  view: 'schedules',
+                  page: 'new',
+                  id: workflow.id,
+                  dueAt: null,
+                })}
+              >
+                <CalendarPlus size={16} aria-hidden="true" />
+                {t('schedule.new')}
+              </a>
+            </>
+          )}
         </div>
         {shown && !plan && (
           <p role="alert" className="warning">

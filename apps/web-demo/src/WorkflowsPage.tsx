@@ -1,8 +1,9 @@
 import { WORKFLOW_LIMITS, type LocalState, type ModelDescriptor } from '@ai-hub/contracts';
-import { formatTimestamp } from '@ai-hub/i18n';
+import { FORMAT_LOCALE, formatTimestamp } from '@ai-hub/i18n';
 import { ArrowLeft, FileText, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { ConfirmDialog } from './Modal.tsx';
+import { ruleText } from './schedule-text.ts';
 import { usePreferences } from './preferences.tsx';
 import { routeHref, type Route } from './route.ts';
 import type { Workflows } from './use-workflows.ts';
@@ -20,6 +21,7 @@ const List = ({
 }) => {
   const { t, locale } = usePreferences();
   const [deleting, setDeleting] = useState<string | null>(null);
+  const lostSchedules = state.schedules.filter(({ workflowId }) => workflowId === deleting);
   const runs = state.workflowRuns.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
   return (
     <>
@@ -121,7 +123,21 @@ const List = ({
       {deleting !== null && state.workflows.some(({ id }) => id === deleting) && (
         <ConfirmDialog
           title={t('workflow.deleteTitle')}
-          body={t('workflow.deleteBody')}
+          body={
+            <>
+              <p>{t('workflow.deleteBody')}</p>
+              {lostSchedules.length > 0 && (
+                <p>
+                  {t('schedule.withWorkflow', {
+                    count: lostSchedules.length,
+                    names: new Intl.ListFormat(FORMAT_LOCALE[locale]).format(
+                      lostSchedules.map((schedule) => ruleText(t, locale, schedule)),
+                    ),
+                  })}
+                </p>
+              )}
+            </>
+          }
           cancel={t('reset.cancel')}
           confirm={t('workflow.deleteConfirm')}
           onCancel={() => setDeleting(null)}

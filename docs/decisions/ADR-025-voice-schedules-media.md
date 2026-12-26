@@ -1,7 +1,7 @@
 # ADR-025 — Voice, schedules and media in detail
 
 Date: 2026-12-26
-Status: the parts about voice and schedules were accepted by Rayyan on 2026-12-26, with the merge of step A of P5-02 (PR 53), including two limits: only the last 10 missed times of a schedule are listed, and one case of a reused run ID stays unknown. The part about media is proposed with step B
+Status: the parts about voice and schedules were accepted by Rayyan on 2026-12-26, with the merge of step A of P5-02 (PR 53), including two limits: only the last 10 missed times of a schedule are listed, and one case of a reused run ID stays unknown. The part about media was accepted by Rayyan on the same day, with the merge of step B (PR 56). The part “A question over a reload” is proposed with step A of P5-03
 Owner: MEDIA (P5-02), reviewed by COORD and QA
 
 ## Problem
@@ -47,7 +47,15 @@ If a country changes its rules, the browser learns them with an update. Times th
 - A time can be answered if AI Hub was open when it came and no later time of the same schedule has come. Everything else is missed.
 - Of several open tabs, one records what was missed. A tab that opens late does not take the question away from the tab that asks it.
 - **Of the times that are missed in one write, for example since the last visit, the last 10 of each schedule are listed.** Older ones are not in the list, and they do not open again either. Otherwise one schedule could push all others out of the history.
-- After a reload, a question that was on the screen counts as missed, unless the page keeps since when it is open and passes it on (`openSince`). P5-03 decides that.
+- After a reload, a question that was on the screen counts as missed, unless the page keeps since when it is open and passes it on (`openSince`). The next part says how it does.
+
+### A question over a reload
+
+- When the page is left, it writes one entry into the `sessionStorage` of its tab: since when AI Hub is open, when the page was left, and the random number of the stored data. It holds nothing that the person wrote.
+- The next page of this tab reads and deletes the entry. It uses it only for the same data, and only if the page was away for at most 30 seconds. Then the question comes back.
+- Otherwise AI Hub counts as opened now, and the times before are missed. So a tab that the browser opens again later does not bring an old question back, and neither does a clock that was set back.
+- A reset, a sign-out and another account make the entry useless, and the page deletes it. Without the entry, for example because the browser blocks this storage, a reload counts as opening AI Hub again.
+- The page of one time follows the rule of the store and not `openSince`, so its link also works in a new tab. If two tabs show the same question, the store accepts one answer.
 
 ## Decision: voice
 

@@ -76,7 +76,7 @@ export const id = {
   'view.voiceIntro':
     'Contoh interaksi suara. Mikrofon tidak digunakan dan suara Anda tidak direkam.',
   'view.automationIntro':
-    'Contoh tugas terjadwal. Tidak ada jadwal yang dibuat dan tidak ada tugas yang berjalan sendiri.',
+    'Contoh tugas terjadwal. Contoh ini tidak membuat jadwal, dan tidak ada tugas yang berjalan sendiri. Jadwal untuk alur kerja Anda ada di bagian Jadwal.',
   'view.conversationsIntro': 'Semua percakapan yang tersimpan di perangkat ini.',
   'view.projectsIntro': 'Kelompokkan percakapan dan catatan yang saling berkaitan.',
   'view.unavailable':
@@ -265,12 +265,12 @@ export const id = {
   'about.logoAlt': 'Logo AI Hub',
   'about.licenses': 'Lisensi pihak ketiga',
   'about.storage':
-    'Tugas, draf, proyek, alur kerja, instruksi khusus, dan preferensi hanya disimpan di perangkat ini. Data tidak dienkripsi dan tidak dikirim ke mana pun.',
+    'Tugas, draf, proyek, alur kerja, jadwal, instruksi khusus, dan preferensi hanya disimpan di perangkat ini. Data tidak dienkripsi dan tidak dikirim ke mana pun.',
 
   'reset.action': 'Hapus data demo',
   'reset.title': 'Hapus data demo?',
   'reset.body':
-    'Percakapan, draf, proyek, catatan, instruksi khusus, alur kerja dan riwayatnya, persetujuan yang tersimpan, dan saldo kredit demo di perangkat ini akan dihapus. Bahasa kembali ke Bahasa Indonesia, tema kembali ke gelap, dan pengenalan ditampilkan lagi. Tindakan ini tidak dapat dibatalkan.',
+    'Percakapan, draf, proyek, catatan, instruksi khusus, alur kerja dan riwayatnya, jadwal, persetujuan yang tersimpan, dan saldo kredit demo di perangkat ini akan dihapus. Bahasa kembali ke Bahasa Indonesia, tema kembali ke gelap, dan pengenalan ditampilkan lagi. Tindakan ini tidak dapat dibatalkan.',
   'reset.confirm': 'Hapus data',
   'reset.cancel': 'Batal',
   'reset.done': 'Data demo telah dihapus.',
@@ -285,7 +285,7 @@ export const id = {
     'Anda dapat mengganti bahasa kapan saja. Tugas Anda tidak akan hilang.',
   'onboarding.dataTitle': 'Data demo tersimpan di perangkat ini',
   'onboarding.dataBody':
-    'Tugas, draf, proyek, alur kerja, instruksi khusus, dan preferensi hanya disimpan di perangkat ini dan tidak dikirim ke mana pun. Data tidak dienkripsi, sehingga orang lain yang memakai perangkat ini mungkin dapat membukanya.',
+    'Tugas, draf, proyek, alur kerja, jadwal, instruksi khusus, dan preferensi hanya disimpan di perangkat ini dan tidak dikirim ke mana pun. Data tidak dienkripsi, sehingga orang lain yang memakai perangkat ini mungkin dapat membukanya.',
   'onboarding.dataWarning':
     'Gunakan data contoh. Jangan masukkan kata sandi, data pribadi, atau dokumen rahasia.',
   'onboarding.dataDelete': 'Anda dapat menghapus semua data demo melalui Pengaturan.',
@@ -385,7 +385,7 @@ export const id = {
   'workflow.delete': 'Hapus alur kerja: {title}',
   'workflow.deleteTitle': 'Hapus alur kerja ini?',
   'workflow.deleteBody':
-    'Hanya alur kerja tersimpan ini yang akan dihapus, bukan riwayat dan percakapannya. Jika teks langkahnya ada di sana, teks itu tetap ada sampai Anda menghapusnya. Tindakan ini tidak dapat dibatalkan.',
+    'Alur kerja tersimpan ini akan dihapus. Riwayat dan percakapannya tetap ada. Jika teks langkahnya ada di sana, teks itu tetap ada sampai Anda menghapusnya. Tindakan ini tidak dapat dibatalkan.',
   'workflow.deleteConfirm': 'Hapus alur kerja',
   'workflow.deletedNotice': 'Alur kerja telah dihapus.',
   'workflow.savedNotice': 'Alur kerja telah disimpan.',
@@ -672,7 +672,7 @@ export const id = {
   'server.gateTitle': 'Masuk ke AI Hub',
   'server.gateIntro': 'Halaman ini berasal dari server lokal AI Hub di komputer ini.',
   'server.gateStorage':
-    'Percakapan dan alur kerja tetap tersimpan di peramban ini setelah Anda keluar, dan tidak dienkripsi. Orang lain yang memakai peramban ini mungkin dapat membacanya, walaupun halaman ini tidak menampilkannya. Proyek, catatan, berkas, dan instruksi khusus disimpan di server lokal.',
+    'Percakapan, alur kerja, dan jadwal tetap tersimpan di peramban ini setelah Anda keluar, dan tidak dienkripsi. Orang lain yang memakai peramban ini mungkin dapat membacanya, walaupun halaman ini tidak menampilkannya. Proyek, catatan, berkas, dan instruksi khusus disimpan di server lokal.',
   'server.signInTitle': 'Sudah punya akun',
   'server.inviteTitle': 'Punya undangan',
   'server.invite': 'Kode undangan',
@@ -715,7 +715,7 @@ export const id = {
     'Coba masuk dengan akun itu. Jika berhasil, akun belum dihapus dan Anda dapat menghapusnya lagi. Jika tidak, Anda dapat menghapus datanya hanya dari peramban ini.',
   'server.localAsk': 'Hapus data akun itu dari peramban ini?',
   'server.localWhat':
-    'Percakapan, draf, dan alur kerja akun itu hanya tersimpan di peramban ini dan akan hilang. Akun di server beserta proyek, catatan, berkas, dan instruksi khususnya tidak ikut dihapus. Tindakan ini tidak dapat dibatalkan.',
+    'Percakapan, draf, alur kerja, dan jadwal akun itu hanya tersimpan di peramban ini dan akan hilang. Akun di server beserta proyek, catatan, berkas, dan instruksi khususnya tidak ikut dihapus. Tindakan ini tidak dapat dibatalkan.',
   'server.localFailed':
     'Data belum dapat dihapus. Tutup tab AI Hub yang lain, pastikan server berjalan, lalu coba lagi.',
   'server.localOnlyDeleted':
@@ -777,7 +777,7 @@ export const id = {
   'server.signOutBody': 'Tugas yang sedang berjalan tetap diselesaikan di server.',
   'server.exportTitle': 'Ekspor data Anda',
   'server.exportBody':
-    'Satu berkas JSON berisi data akun di server, termasuk proyek, catatan, instruksi khusus, dan isi semua berkas yang disimpan, serta percakapan dan alur kerja di peramban ini. Berkas itu tidak dienkripsi.',
+    'Satu berkas JSON berisi data akun di server, termasuk proyek, catatan, instruksi khusus, dan isi semua berkas yang disimpan, serta percakapan, alur kerja, dan jadwal di peramban ini. Berkas itu tidak dienkripsi.',
   'server.exportAction': 'Unduh data saya',
   'server.exportDone': 'Data Anda telah diunduh.',
   'server.deleteTitle': 'Hapus akun',
@@ -786,7 +786,7 @@ export const id = {
   'server.deleteAction': 'Hapus akun saya',
   'server.deleteAsk': 'Hapus akun ini?',
   'server.deleteWhat':
-    'Nama, alamat email, kata sandi, sesi, jawaban, proyek, catatan, berkas, dan instruksi khusus di server, serta percakapan dan alur kerja di peramban ini akan dihapus. Anda tidak dapat masuk lagi. Tindakan ini tidak dapat dibatalkan.',
+    'Nama, alamat email, kata sandi, sesi, jawaban, proyek, catatan, berkas, dan instruksi khusus di server, serta percakapan, alur kerja, dan jadwal di peramban ini akan dihapus. Anda tidak dapat masuk lagi. Tindakan ini tidak dapat dibatalkan.',
   'server.deleteKept':
     'Server tetap menyimpan catatan kredit, versi, bahasa, dan waktu persetujuan, serta catatan bahwa akun dihapus. Semuanya hanya memakai nomor acak akun. Tanda bahwa undangan sudah dipakai dan penghitung percobaan masuk juga tetap ada.',
   'server.deleteRunning':
@@ -796,13 +796,13 @@ export const id = {
   'server.deleteNotNoted':
     'Belum ada yang dihapus. Peramban ini tidak dapat menyimpan data sekarang, jadi penghapusan yang terputus tidak dapat dilanjutkan nanti. Izinkan halaman ini menyimpan data atau kosongkan ruang penyimpanan, lalu coba lagi.',
   'server.aboutStorage':
-    'Percakapan, draf, alur kerja, dan preferensi akun ini disimpan di peramban ini tanpa enkripsi, juga setelah Anda keluar. Server lokal di komputer ini menyimpan akun, proyek, catatan, berkas, instruksi khusus, jawaban, dan kredit. Tidak ada yang dikirim ke internet.',
+    'Percakapan, draf, alur kerja, jadwal, dan preferensi akun ini disimpan di peramban ini tanpa enkripsi, juga setelah Anda keluar. Server lokal di komputer ini menyimpan akun, proyek, catatan, berkas, instruksi khusus, jawaban, dan kredit. Tidak ada yang dikirim ke internet.',
   'server.dataTitle': 'Data tersimpan di komputer ini',
   'server.dataDelete': 'Di halaman Akun, Anda dapat mengekspor semua data dan menghapus akun.',
   'server.resetAction': 'Hapus data di peramban ini',
   'server.resetTitle': 'Hapus data di peramban ini?',
   'server.resetBody':
-    'Percakapan, draf, dan alur kerja akun ini di peramban ini akan dihapus. Akun, proyek, catatan, berkas, instruksi khusus, jawaban di server, dan kredit tetap ada. Bahasa kembali ke Bahasa Indonesia, tema kembali ke gelap, dan pengenalan ditampilkan lagi. Tindakan ini tidak dapat dibatalkan.',
+    'Percakapan, draf, alur kerja, dan jadwal akun ini di peramban ini akan dihapus. Akun, proyek, catatan, berkas, instruksi khusus, jawaban di server, dan kredit tetap ada. Bahasa kembali ke Bahasa Indonesia, tema kembali ke gelap, dan pengenalan ditampilkan lagi. Tindakan ini tidak dapat dibatalkan.',
   'server.resetDone': 'Data di peramban ini telah dihapus.',
   'server.resetElsewhere': 'Data di peramban ini telah dihapus di tab lain.',
   'server.resetElsewhereStopped':
@@ -1057,4 +1057,111 @@ export const id = {
   'feedback.offline':
     'Anda sedang offline. Hubungkan perangkat ke internet untuk membuka kuesioner.',
   'feedback.notReady': 'Kuesioner masukan belum tersedia.',
+
+  'nav.schedules': 'Jadwal',
+  'schedule.intro':
+    'Pilih waktu untuk alur kerja Anda. Saat waktunya tiba, AI Hub bertanya apakah Anda ingin menjalankannya.',
+  'schedule.never':
+    'Tidak ada yang berjalan sendiri. AI Hub hanya bertanya selama terbuka, dan alur kerja baru dimulai setelah Anda menyetujui biayanya. Waktu yang tiba saat AI Hub tertutup dicatat sebagai terlewat dan tidak disusulkan.',
+  'schedule.needsWorkflow': 'Jadwal memerlukan alur kerja yang tersimpan. Buat alur kerja dulu.',
+  'schedule.toWorkflows': 'Buka alur kerja',
+  'schedule.new': 'Buat jadwal',
+  'schedule.saved': 'Jadwal tersimpan',
+  'schedule.empty': 'Belum ada jadwal.',
+  'schedule.back': 'Semua jadwal',
+  'schedule.missing': 'Jadwal ini sudah tidak ada.',
+  'schedule.limit':
+    'Anda sudah menyimpan {count, number} jadwal, dan itu batasnya. Hapus satu untuk menyimpan yang baru.',
+  'schedule.once': 'Satu kali, {date}, pukul {time}',
+  'schedule.daily': 'Setiap hari pukul {time}',
+  'schedule.weekly': 'Setiap {days} pukul {time}',
+  'schedule.named': '{title} ({rule})',
+  'schedule.zone': 'Zona waktu: {zone}',
+  'schedule.next': 'Berikutnya: {time}',
+  'schedule.noNext': 'Tidak ada waktu berikutnya.',
+  'schedule.on': 'Aktif',
+  'schedule.off': 'Nonaktif',
+  'schedule.turnOn': 'Aktifkan',
+  'schedule.turnOnNamed': 'Aktifkan jadwal: {name}',
+  'schedule.turnOff': 'Nonaktifkan',
+  'schedule.turnOffNamed': 'Nonaktifkan jadwal: {name}',
+  'schedule.edit': 'Ubah jadwal',
+  'schedule.editNamed': 'Ubah jadwal: {name}',
+  'schedule.delete': 'Hapus jadwal',
+  'schedule.deleteNamed': 'Hapus jadwal: {name}',
+  'schedule.deleteTitle': 'Hapus jadwal ini?',
+  'schedule.deleteBody':
+    'Jadwal ini dan catatan waktunya akan dihapus dari perangkat ini. Alur kerja, riwayat, dan percakapannya tetap ada. Tindakan ini tidak dapat dibatalkan.',
+  'schedule.savedNotice': 'Jadwal telah disimpan.',
+  'schedule.deletedNotice': 'Jadwal telah dihapus.',
+  'schedule.turnedOn': 'Jadwal telah diaktifkan.',
+  'schedule.turnedOff': 'Jadwal telah dinonaktifkan.',
+  'schedule.workflow': 'Alur kerja',
+  'schedule.inputHint':
+    'Masukan ini dipakai setiap kali jadwal dijalankan. Paling banyak {limit, number} karakter. Gunakan data contoh.',
+  'schedule.repeat': 'Pengulangan',
+  'schedule.repeatOnce': 'Satu kali',
+  'schedule.repeatDaily': 'Setiap hari',
+  'schedule.repeatWeekly': 'Hari tertentu',
+  'schedule.date': 'Tanggal',
+  'schedule.weekdays': 'Hari',
+  'schedule.time': 'Jam',
+  'schedule.timeZone': 'Zona waktu',
+  'schedule.zoneOwn': 'Komputer ini',
+  'schedule.zoneIndonesia': 'Indonesia',
+  'schedule.zoneOther': 'Zona waktu lain',
+  'schedule.previewTitle': 'Waktu berikutnya',
+  'schedule.previewZone': 'Menurut zona waktu {zone}.',
+  'schedule.previewLocal': 'Di komputer ini: {time}',
+  'schedule.previewWait': 'Isi semua kolom untuk melihat waktu berikutnya.',
+  'schedule.save': 'Simpan jadwal',
+  'schedule.faultsTitle': 'Jadwal belum dapat disimpan',
+  'schedule.faultWorkflow': 'Pilih alur kerja.',
+  'schedule.faultInput': 'Alur kerja ini memerlukan masukan. Isi masukannya.',
+  'schedule.faultDate': 'Pilih tanggal.',
+  'schedule.faultDays': 'Pilih paling sedikit satu hari.',
+  'schedule.faultTime': 'Isi jam.',
+  'schedule.faultPast': 'Waktu ini sudah lewat. Pilih tanggal atau jam yang akan datang.',
+  'schedule.faultOther': 'Ada isian yang tidak dapat disimpan. Periksa semuanya, lalu coba lagi.',
+  'schedule.changedElsewhere':
+    'Jadwal ini telah diubah atau dihapus di tab lain. Jika Anda menyimpan, versi di layar ini menggantikannya.',
+  'schedule.openWarning':
+    'Ada waktu yang menunggu keputusan Anda. Jika Anda mengubah atau menonaktifkan jadwal ini, waktu itu dicatat sebagai terlewat.',
+  'schedule.unsavedNotice':
+    'Jadwal yang Anda ubah belum disimpan. Simpan atau buang perubahannya sebelum menutup AI Hub.',
+  'schedule.question': 'Jadwal alur kerja “{title}” telah tiba: {time}. Ingin menjalankannya?',
+  'schedule.questions': '{count, plural, other {{count, number} jadwal menunggu keputusan Anda.}}',
+  'schedule.questionsOpen': 'Lihat jadwal',
+  'schedule.waiting': 'Menunggu keputusan Anda',
+  'schedule.run': 'Lihat biaya dulu',
+  'schedule.runNamed': 'Lihat biaya dulu: {title}, {time}',
+  'schedule.skip': 'Lewati',
+  'schedule.skipNamed': 'Lewati: {title}, {time}',
+  'schedule.skippedNotice': 'Waktu ini dilewati. Tidak ada yang dijalankan.',
+  'schedule.dueIntro':
+    'Jadwal ini tiba pada {time}. Periksa dulu urutan dan biayanya. Belum ada yang dijalankan sampai Anda menyetujuinya.',
+  'schedule.dueInput':
+    'Alur kerja ini sekarang memerlukan masukan, tetapi jadwalnya belum memilikinya. Ubah jadwal, atau jalankan alur kerjanya sendiri.',
+  'schedule.dueClosed': 'Waktu ini tidak dapat dijalankan atau dilewati lagi.',
+  'schedule.outcomeStarted': 'Dijalankan',
+  'schedule.outcomeSkipped': 'Dilewati',
+  'schedule.outcomeMissed': 'Terlewat',
+  'schedule.superseded':
+    'Waktu berikutnya dari jadwal ini sudah tiba, jadi waktu sebelumnya dicatat sebagai terlewat. Pilihan Anda tidak mengubah apa pun.',
+  'schedule.alreadyDecided':
+    'Waktu ini sudah diputuskan atau terlewat, mungkin di tab lain. Pilihan Anda tidak mengubah apa pun.',
+  'schedule.changedNotice':
+    'Jadwal atau alur kerjanya sudah berubah. Pilihan Anda tidak mengubah apa pun. Periksa keadaannya sekarang.',
+  'schedule.goneNotice':
+    'Jadwal atau alur kerjanya sudah dihapus. Pilihan Anda tidak mengubah apa pun.',
+  'schedule.workflowGone':
+    'Alur kerja untuk jadwal ini sudah dihapus. Pilih alur kerja lain, lalu simpan lagi.',
+  'schedule.history': 'Waktu yang sudah tiba',
+  'schedule.historyNote':
+    'AI Hub menyimpan paling banyak {count, number} waktu. Dari beberapa waktu yang terlewat sekaligus, hanya {missed, number} terakhir dari setiap jadwal yang dicatat.',
+  'schedule.historyEmpty': 'Belum ada waktu yang tiba.',
+  'schedule.openRun': 'Buka hasilnya: {title}, {time}',
+  'schedule.runGone': 'Riwayat alur kerjanya sudah tidak ada.',
+  'schedule.withWorkflow':
+    '{count, plural, other {{count, number} jadwal alur kerja ini beserta catatan waktunya juga akan dihapus: {names}.}}',
 } as const;

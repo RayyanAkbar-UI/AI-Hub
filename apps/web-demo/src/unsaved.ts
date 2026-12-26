@@ -9,7 +9,7 @@ let pending = 0;
 /** The last draft could not be stored. It is only on the screen until a later one is. */
 let draftFailed = false;
 /** Editors with changes that the person has not saved. */
-export type Editor = 'workflow' | 'instruction';
+export type Editor = 'workflow' | 'instruction' | 'schedule';
 const editing = new Set<Editor>();
 
 const update = (): void => {

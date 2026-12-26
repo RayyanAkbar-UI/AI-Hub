@@ -443,7 +443,7 @@ main:focus {
 }
 
 textarea,
-input[type='text'],
+input:is([type='text'], [type='date'], [type='time']),
 select {
   border: 1px solid var(--ah-control-border);
   border-radius: var(--ah-radius-medium);
@@ -467,7 +467,8 @@ textarea::placeholder {
   opacity: 1;
 }
 
-select {
+select,
+input:is([type='date'], [type='time']) {
   min-height: var(--ah-layout-input-min-height);
   max-width: 100%;
   padding: 0 var(--ah-space-3);
@@ -1079,6 +1080,56 @@ select {
 .cards a .badge {
   flex: none;
   margin-inline-start: auto;
+}
+
+/* Schedules */
+.schedule-questions:empty {
+  display: contents;
+}
+
+.schedule-questions .mode-notice > div,
+.schedule-form,
+.schedule-list,
+.schedule-item,
+.schedule-preview,
+.schedule-preview ul {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ah-space-3);
+}
+
+.schedule-list,
+.schedule-preview ul {
+  list-style: none;
+}
+
+.schedule-item,
+.schedule-preview {
+  padding: var(--ah-space-4);
+  border-radius: var(--ah-radius-medium);
+  background: var(--ah-surface-raised);
+}
+
+.schedule-preview li > .helper {
+  display: block;
+}
+
+.schedule-when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: var(--ah-space-4);
+}
+
+.file-choice > .schedule-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ah-space-1) var(--ah-space-5);
+  max-height: none;
+}
+
+.notes .schedule-past {
+  flex-wrap: wrap;
 }
 
 /* The artwork includes its own dark ground and stays on Void in both themes. */

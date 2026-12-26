@@ -1,5 +1,6 @@
 import type { Conversation, LocalState, Uuid } from '@ai-hub/contracts';
 import {
+  AlarmClock,
   Bot,
   CalendarClock,
   Code,
@@ -176,6 +177,7 @@ export const Rail = ({
   open,
   extraPages,
   hasWorkflows,
+  hasSchedules,
   onDelete,
 }: {
   readonly route: Route;
@@ -184,6 +186,7 @@ export const Rail = ({
   readonly open: boolean;
   readonly extraPages: readonly ExtraPage[];
   readonly hasWorkflows: boolean;
+  readonly hasSchedules: boolean;
   readonly onDelete: (id: Uuid) => void;
 }) => {
   const { t } = usePreferences();
@@ -214,6 +217,14 @@ export const Rail = ({
           icon={Workflow}
           label={t('nav.workflows')}
           current={route.view === 'workflows'}
+        />
+      )}
+      {hasSchedules && (
+        <RailLink
+          href="#schedules"
+          icon={AlarmClock}
+          label={t('nav.schedules')}
+          current={route.view === 'schedules'}
         />
       )}
       <p className="rail-heading">{t('nav.tools')}</p>

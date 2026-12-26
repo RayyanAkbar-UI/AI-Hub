@@ -95,6 +95,8 @@ export const VIEWS = [
   '#workflows',
   '#workflows/new',
   '#workflows/example',
+  '#schedules',
+  '#schedules/new',
   '#instructions',
   '#temporary',
   '#settings',

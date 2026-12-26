@@ -11,9 +11,11 @@ import {
   createWorkflowRunner,
   type CarryResult,
   type DryRun,
+  type OpenTime,
   type WorkflowRunner,
 } from '@ai-hub/workflow';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { refusalOf } from './use-schedules.ts';
 import { usePreferences } from './preferences.tsx';
 import { simulatedAmount } from './task-request.ts';
 import { setEditing } from './unsaved.ts';
@@ -51,6 +53,8 @@ export interface Workflows {
     readonly plan: DryRun;
     /** The balance on the screen when the person accepted. */
     readonly balance: number;
+    /** The time of a schedule that this start decides. */
+    readonly planned?: OpenTime | undefined;
   }) => Promise<Uuid | null>;
   readonly decide: (run: WorkflowRun, stepId: Uuid, decision: 'continue' | 'end') => Promise<void>;
   readonly stop: (runId: Uuid) => void;
@@ -198,7 +202,7 @@ export const useWorkflows = (
       [epoch, readBalance],
     ),
     start: useCallback(
-      async ({ workflow, input, plan, balance }) => {
+      async ({ workflow, input, plan, balance, planned }) => {
         const outcome: {
           runId: Uuid | null;
           refusal: 'workflow_balance' | 'workflow_balance_unknown' | null;
@@ -221,11 +225,17 @@ export const useWorkflows = (
               outcome.refusal = 'workflow_balance';
               return;
             }
-            const run = await runner.current?.create({ workflow, input, maxCharge, epoch: now });
+            const run = await runner.current?.create({
+              workflow,
+              input,
+              maxCharge,
+              ...(planned && { planned }),
+              epoch: now,
+            });
             outcome.runId = run?.id ?? null;
           },
           null,
-          { INVALID_INPUT: 'workflow_run_limit' },
+          { INVALID_INPUT: planned ? refusalOf : 'workflow_run_limit' },
         );
         if (isDone && outcome.refusal) await change(async () => undefined, outcome.refusal);
         return outcome.runId;
