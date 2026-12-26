@@ -1180,3 +1180,16 @@ dialog h2 {
     width: 100%;
   }
 }
+
+.used-context {
+  display: grid;
+  gap: var(--ah-space-1);
+  padding-left: var(--ah-space-6);
+  overflow-wrap: anywhere;
+}
+
+.instruction-choice {
+  display: grid;
+  gap: var(--ah-space-2);
+  justify-items: start;
+}

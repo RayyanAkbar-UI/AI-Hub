@@ -85,13 +85,6 @@ input[aria-invalid='true'] {
   gap: var(--ah-space-2);
 }
 
-.used-context {
-  display: grid;
-  gap: var(--ah-space-1);
-  padding-left: var(--ah-space-6);
-  overflow-wrap: anywhere;
-}
-
 .created-files {
   display: grid;
   gap: var(--ah-space-3);
