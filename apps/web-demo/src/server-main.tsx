@@ -123,13 +123,7 @@ const Workspace = ({
   const service = useMemo(
     (): RunService => ({
       statement: client.statement,
-      readBalance: async () => {
-        // A refresh that fails keeps the last answer, and a new answer is always a new object.
-        const before = client.statement.get();
-        await client.refreshCredits();
-        const answer = client.statement.get();
-        return answer === before ? null : (answer?.balance.available ?? null);
-      },
+      readBalance: client.readBalance,
       space: client.space,
       gone: client.gone,
       creditsOf: client.creditsOf,
