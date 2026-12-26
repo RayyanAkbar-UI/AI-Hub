@@ -98,6 +98,7 @@ The text goes at the first of three moments. None depends on the other two:
 - A task of the demo that is found again after a reload names the instructions it was given, also if they are deleted now. If only its question was stored and the instructions are gone, it does not begin.
 - On the server, a temporary task that is sent again after a reload is the same run. It costs nothing more and has no text.
 - The server keeps for every run whether it was temporary, also after its text and the hash of its request are deleted. So a normal question never gets the run of a temporary one, or the other way round, on any page and at any time. What it can no longer tell after the deletion is whether a temporary request with the same ID has another question. It then returns the finished run, and nothing runs or costs anything.
+- The page of the local server stores a normal question before it sends it ([ADR-014](ADR-014-server-page.md)). A refusal by the start would come too late: the text of a temporary question would have been in the storage for a moment, or for longer if the page closes. So the page asks `GET /requests/:id` first, while it holds the lock of this ID in the browser. It writes nothing until the server has allowed the ID. If the server cannot be reached, nothing is stored and nothing is sent.
 
 ## Rejected
 
@@ -116,6 +117,7 @@ The text goes at the first of three moments. None depends on the other two:
 - All answers stay prepared samples. The simulated reviewer reads nothing and says so in its text.
 - With the four models of the list, a suggestion is always the same three models. Only the tests switch models off.
 - No simulated model follows an instruction. The answer says so.
+- Two browsers of the same person could use the same request ID at the same moment, once for each kind. The server then refuses one of them, but the normal question may have been stored for a moment. The page makes a new random ID for every question, so this needs a page that is changed on purpose.
 - Backups and the log files of PostgreSQL itself are outside this record. Today there is no hosted database.
 - The page does not offer preferences, reviews, instructions and temporary chats before P4-04. The text of the consent must name instructions before the page does, with a new version. It does show the two new models in its lists.
 

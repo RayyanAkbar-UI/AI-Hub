@@ -988,6 +988,11 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
       // Nobody else can add an open run with this ID as long as this tab has the lock.
       await enqueue(() => local.requireEpoch(epoch));
       noted().forEach(requireSame);
+      // The text of a normal question is stored before it is sent. If its ID belongs to a temporary
+      // task, the server refuses it, and then nothing of it may ever have been in the browser.
+      if (home.chatId === undefined) {
+        await repeat(() => http.send('GET', `/requests/${clientRequestId}`), START_ATTEMPTS);
+      }
     } catch (error) {
       release(clientRequestId);
       throw error;

@@ -175,33 +175,80 @@ describe.skipIf(!canRunPostgres)('a temporary chat on the server page', { timeou
     expect(JSON.stringify(await profile.network.json('GET', '/me/data'))).not.toContain(PLANTED);
   });
 
-  it.each(['before', 'after'] as const)(
-    'keeps its request ID from a normal question of a later page, %s its text is deleted',
+  /** The same question with the same ID, only not temporary. */
+  const asNormal = ({ prompt, clientRequestId }: TaskRequest): TaskRequest =>
+    task(prompt, { clientRequestId });
+
+  it.each([
+    'with its text',
+    'after its text is deleted',
+    'after a start without an answer',
+  ] as const)(
+    'keeps its request ID from the same question in a normal chat of a later page, %s',
     async (moment) => {
       const { profile, tab, client } = await enter();
       // Otherwise the page has the text deleted at once.
-      if (moment === 'before') profile.fail(/\/content$/, 'lost', Infinity);
+      if (moment === 'with its text') profile.fail(/\/content$/, 'lost', Infinity);
       const request = temporary();
-      const { id } = await begin(client, request);
-      await collect(client, id);
-      if (moment === 'after') {
+      if (moment === 'after a start without an answer') {
+        profile.fail(/^POST \/runs$/, 'unanswered', Infinity);
+        await expect(begin(client, request)).rejects.toMatchObject(refused('SERVER_FAILED'));
+      } else await collect(client, (await begin(client, request)).id);
+      const [id = ''] = await runIds(profile);
+      if (moment === 'after its text is deleted') {
         await expect.poll(() => statusOf(profile, id), { timeout: 10_000 }).toBe(409);
       }
       await profile.closeTab(tab);
+      profile.repair();
+
       const later = (await profile.openTab()).client();
-      const { clientRequestId } = request;
-      await expect(begin(later, task('Biasa', { clientRequestId }))).rejects.toMatchObject(CHANGED);
-      expect(await statusOf(profile, id)).toBe(moment === 'before' ? 200 : 409);
-      const { messages, conversations } = await later.loadState();
-      expect([messages, conversations]).toEqual([[], []]);
+      const before = await later.loadState();
+      const writes = profile.written.length;
+      await expect(begin(later, asNormal(request))).rejects.toMatchObject(CHANGED);
+      // Also not for a moment.
+      expect(profile.written).toHaveLength(writes);
+      expect(profile.written.join('\n')).not.toContain(PLANTED);
+      expect(await later.loadState()).toMatchObject({ messages: [], conversations: [] });
+      expect((await later.loadState()).epoch).toBe(before.epoch);
       // Nothing is left to go on with either.
       const next = (await profile.openTab()).client();
       expect(await next.restore()).toEqual({ run: null, hasLostStart: false });
       expect(await runIds(profile)).toEqual([id]);
-      expect(await credits(profile)).toMatchObject({ settled: 5, reserved: 0 });
-      expect(profile.written.join('\n')).not.toContain(PLANTED);
+      await expect.poll(() => credits(profile)).toMatchObject({ settled: 5, reserved: 0 });
+      expect(JSON.stringify(await profile.network.json('GET', '/me/data'))).not.toContain(PLANTED);
     },
   );
+
+  it('lets a page write a normal question only after the server has allowed its ID', async () => {
+    const { profile, tab, client } = await enter();
+    const request = temporary();
+    await collect(client, (await begin(client, request)).id);
+    await profile.closeTab(tab);
+
+    // Closed before the answer.
+    const closed = await profile.openTab();
+    const asked = Promise.withResolvers<undefined>();
+    profile.onRequest(/^GET \/requests\//, () => asked.resolve(undefined));
+    const letGo = profile.hold(/^GET \/requests\//);
+    const start = expect(begin(closed.client(), asNormal(request))).rejects.toThrow();
+    await asked.promise;
+    await profile.closeTab(closed);
+    letGo();
+    await start;
+    expect(profile.written.join('\n')).not.toContain(PLANTED);
+
+    // The server cannot be reached, so nothing is sent, and there is nothing to find later.
+    const later = (await profile.openTab()).client();
+    profile.fail(/^GET \/requests\//, 'lost', Infinity);
+    const own = task('Pertanyaan biasa');
+    await expect(begin(later, own)).rejects.toMatchObject(refused('SERVER_FAILED'));
+    expect(profile.written.join('\n')).not.toContain('Pertanyaan biasa');
+    profile.repair();
+    const { id } = await begin(later, own);
+    expect((await collect(later, id)).at(-1)?.kind).toBe('run.completed');
+    expect((await later.loadState()).messages).toHaveLength(2);
+    expect(await credits(profile)).toMatchObject({ settled: 10, reserved: 0 });
+  });
 
   it('gets the whole answer over lost connections before the text is deleted', async () => {
     const { profile, client, chat } = await enter();

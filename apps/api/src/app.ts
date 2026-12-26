@@ -39,6 +39,7 @@ import {
   deleteAccountData,
   deleteItem,
   deleteRunContent,
+  isTemporaryRequest,
   findAccount,
   findRun,
   hashInvite,
@@ -600,6 +601,14 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
       ],
     };
     return c.json(estimate, 201);
+  });
+
+  // Asked before a page stores a normal question, so that a refused one is never written there. The
+  // start decides it again. An ID of somebody else is as good as an unused one.
+  routes.get('/requests/:id', async (c) => {
+    const { id } = await requireAccount(c);
+    if (await isTemporaryRequest(pool, id, readId(c))) throw new StorageError('request_changed');
+    return c.body(null, 204);
   });
 
   routes.post('/runs', async (c) => {

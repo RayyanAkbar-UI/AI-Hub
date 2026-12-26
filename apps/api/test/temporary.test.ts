@@ -154,6 +154,8 @@ describe.skipIf(!canRunPostgres)('a temporary run', { timeout: 30_000 }, () => {
     const { isTemporary: _kind, ...request } = body.request;
     const { epoch } = body;
     const refuse = async () => {
+      const asked = await person.send('GET', `/requests/${request.clientRequestId}`);
+      expect(await refusalOf(asked)).toEqual(CHANGED);
       const own = await person.json<Estimate>('POST', '/estimates', { request, epoch });
       for (const estimateId of [body.estimateId, own.estimateId]) {
         const response = await person.send('POST', '/runs', { request, estimateId, epoch });
@@ -187,6 +189,14 @@ describe.skipIf(!canRunPostgres)('a temporary run', { timeout: 30_000 }, () => {
       await person.json('POST', `/runs/${job.id}/cancel`);
     }
     expect(await server.count('runs', person)).toBe(2);
+    // An unused ID, one of a normal question and one of somebody else look the same.
+    const stranger = await server.addPerson(100);
+    const { body } = await begin(stranger, temporary('answer orang lain'));
+    const { body: normal } = await begin(person, taskRequest('answer lagi'));
+    for (const { clientRequestId } of [taskRequest('x'), normal.request, body.request]) {
+      const answer = await person.send('GET', `/requests/${clientRequestId}`);
+      expect([answer.status, await answer.text()]).toEqual([204, '']);
+    }
   });
 
   it('leaves no estimate for the same question behind', async () => {

@@ -29,6 +29,7 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
   let kept: Record<'project' | 'note' | 'file' | 'artifact' | 'instruction', Uuid>;
   /** A finished run of a temporary chat that still has its text. */
   let temporary: Job;
+  const temporaryRequestId = randomUUID();
 
   beforeAll(async () => {
     server = await createTestServer();
@@ -40,7 +41,10 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
     waiting = await start(first, taskRequest('wait rahasia-orang-pertama-5150'));
     temporary = await start(
       first,
-      taskRequest('answer rahasia-orang-pertama-5150', { isTemporary: true }),
+      taskRequest('answer rahasia-orang-pertama-5150', {
+        isTemporary: true,
+        clientRequestId: temporaryRequestId,
+      }),
     );
     await first.events(temporary.id);
     const { epoch } = first.account;
@@ -134,6 +138,7 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
       ['POST', '/estimates', { request, epoch }],
       ['POST', '/runs', { request, estimateId, epoch }],
       ['POST', '/runs', { request, estimateId, epoch: second.account.epoch }],
+      ['GET', `/requests/${temporaryRequestId}`],
       ['GET', `/runs/${run.id}`],
       ['GET', `/runs/${run.id}/events`],
       ['GET', `/runs/${waiting.id}`],
@@ -199,6 +204,8 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
         '/models/suggestion',
         '/credits',
         '/library',
+        // As for an ID that nobody uses.
+        `/requests/${temporaryRequestId}`,
       ].includes(path);
       expect(response.ok, `${method} ${path}: ${response.status}`).toBe(isOwnData);
     }

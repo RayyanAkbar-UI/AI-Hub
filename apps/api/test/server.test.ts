@@ -505,6 +505,8 @@ describe.skipIf(!canRunPostgres)('local server', () => {
       ['GET', '/credits', 'own'],
       ['POST', '/estimates', 'own'],
       ['POST', '/runs', 'own'],
+      // `temporary.test.ts` has the test between two people.
+      ['GET', '/requests/:id', 'own'],
       ['GET', '/runs/:id', 'run'],
       ['GET', '/runs/:id/events', 'run'],
       ['POST', '/runs/:id/cancel', 'run'],

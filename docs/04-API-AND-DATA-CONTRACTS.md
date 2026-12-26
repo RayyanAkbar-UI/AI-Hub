@@ -38,6 +38,7 @@ All adapters implement declared supported subset; unsupported returns typed erro
 | PUT /consents/project-memory | grant or withdraw; withdrawing deletes notes, instructions and uploads |
 | GET/POST /conversations; GET/DELETE /conversations/:id | pagination, owner checks |
 | POST /estimates | capability + budget evaluation; version/expiry |
+| GET /requests/:id | whether a normal question may use this request ID: 204, or 409 `request_changed` if it belongs to a temporary run of the same person (ADR-020) |
 | POST /runs | validates estimate and idempotency key, atomically reserves before queued |
 | GET /runs/:id | metadata, owner scope |
 | GET /runs/:id/events | SSE authenticated, event sequence and reconnect last ID, redacted in logs |

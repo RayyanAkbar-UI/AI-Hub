@@ -188,6 +188,22 @@ export interface NewRun {
 }
 
 /**
+ * Whether this request ID belongs to a temporary run of this person, also after its text is deleted.
+ */
+export const isTemporaryRequest = (
+  app: Pool,
+  ownerId: Uuid,
+  clientRequestId: Uuid,
+): Promise<boolean> =>
+  asAccount(app, ownerId, async (client) => {
+    const { rowCount } = await client.query(
+      'SELECT FROM runs WHERE owner_id = $1 AND client_request_id = $2 AND is_temporary',
+      [ownerId, clientRequestId],
+    );
+    return rowCount === 1;
+  });
+
+/**
  * Creates a run and reserves its worst case, or returns the run that the same request created
  * before. The caller may start work only after this has been stored.
  *
