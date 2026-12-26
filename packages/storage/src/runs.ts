@@ -208,14 +208,16 @@ export const reserveRun = (
     await requireEpoch(client, ownerId, run.epoch);
 
     const { rows: earlier } = await client.query<{ id: Uuid; is_other: boolean }>(
-      // Without its text, a run no longer knows its question. The ID alone still finds it.
-      `SELECT id, content_deleted_at IS NULL AND payload_hash <> $3 AS is_other
+      // Without its text, a run no longer knows its question, but still that it was temporary. A
+      // normal request that got it would put its question where the person did not want one.
+      `SELECT id, is_temporary <> $4
+         OR (content_deleted_at IS NULL AND payload_hash <> $3) AS is_other
        FROM runs WHERE owner_id = $1 AND client_request_id = $2`,
-      [ownerId, run.clientRequestId, run.payloadHash],
+      [ownerId, run.clientRequestId, run.payloadHash, run.isTemporary ?? false],
     );
     if (earlier[0]) {
       if (earlier[0].is_other) {
-        throw new StorageError('same_key_other_content');
+        throw new StorageError('request_changed');
       }
       return {
         run: await readRun(client, ownerId, earlier[0].id),

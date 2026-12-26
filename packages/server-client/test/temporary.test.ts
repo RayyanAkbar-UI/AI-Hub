@@ -20,6 +20,7 @@ const PLANTED = 'tanda-obrolan-sementara';
 const temporary = (prompt = `Halo ${PLANTED}`, changes: Partial<TaskRequest> = {}): TaskRequest =>
   task(prompt, { isTemporary: true, ...changes });
 const refused = (code: string) => ({ data: { code } });
+const CHANGED = { data: { code: 'INVALID_INPUT', details: { reason: 'request_changed' } } };
 
 describe.skipIf(!canRunPostgres)('a temporary chat on the server page', { timeout: 30_000 }, () => {
   let server: TestServer;
@@ -149,19 +150,58 @@ describe.skipIf(!canRunPostgres)('a temporary chat on the server page', { timeou
     await expectNoTrace(profile);
   });
 
-  it('refuses the request ID of a stored question', async () => {
-    const { profile, client, chat } = await enter();
+  it('refuses the request ID of a stored question, also on a page that was opened later', async () => {
+    const { profile, tab, client, chat } = await enter();
     const normal = task('Biasa');
     await collect(client, (await begin(client, normal)).id);
     const { clientRequestId } = normal;
-    await expect(begin(client, temporary(undefined, { clientRequestId }))).rejects.toMatchObject({
-      data: { code: 'INVALID_INPUT', details: { reason: 'request_changed' } },
-    });
+    const mismatched = temporary(undefined, { clientRequestId });
+    await expect(begin(client, mismatched)).rejects.toMatchObject(CHANGED);
     expect(chat()).toBeNull();
-    expect((await client.loadState()).messages).toHaveLength(2);
+    const { messages } = await client.loadState();
+    expect(messages).toHaveLength(2);
+    await profile.closeTab(tab);
+    // Only the server can tell this page.
+    const later = (await profile.openTab()).client();
+    const view = watch(later);
+    const writes = profile.written.length;
+    await expect(begin(later, mismatched)).rejects.toMatchObject(CHANGED);
+    expect(view.chat()).toBeNull();
+    expect(profile.written).toHaveLength(writes);
+    expect((await later.loadState()).messages).toEqual(messages);
+    expect(await runIds(profile)).toHaveLength(1);
     expect(await credits(profile)).toMatchObject({ settled: 5, reserved: 0 });
     expect(profile.written.join('\n')).not.toContain(PLANTED);
+    expect(JSON.stringify(await profile.network.json('GET', '/me/data'))).not.toContain(PLANTED);
   });
+
+  it.each(['before', 'after'] as const)(
+    'keeps its request ID from a normal question of a later page, %s its text is deleted',
+    async (moment) => {
+      const { profile, tab, client } = await enter();
+      // Otherwise the page has the text deleted at once.
+      if (moment === 'before') profile.fail(/\/content$/, 'lost', Infinity);
+      const request = temporary();
+      const { id } = await begin(client, request);
+      await collect(client, id);
+      if (moment === 'after') {
+        await expect.poll(() => statusOf(profile, id), { timeout: 10_000 }).toBe(409);
+      }
+      await profile.closeTab(tab);
+      const later = (await profile.openTab()).client();
+      const { clientRequestId } = request;
+      await expect(begin(later, task('Biasa', { clientRequestId }))).rejects.toMatchObject(CHANGED);
+      expect(await statusOf(profile, id)).toBe(moment === 'before' ? 200 : 409);
+      const { messages, conversations } = await later.loadState();
+      expect([messages, conversations]).toEqual([[], []]);
+      // Nothing is left to go on with either.
+      const next = (await profile.openTab()).client();
+      expect(await next.restore()).toEqual({ run: null, hasLostStart: false });
+      expect(await runIds(profile)).toEqual([id]);
+      expect(await credits(profile)).toMatchObject({ settled: 5, reserved: 0 });
+      expect(profile.written.join('\n')).not.toContain(PLANTED);
+    },
+  );
 
   it('gets the whole answer over lost connections before the text is deleted', async () => {
     const { profile, client, chat } = await enter();

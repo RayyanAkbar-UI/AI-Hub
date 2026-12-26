@@ -10,6 +10,8 @@ export type StorageRefusal =
   | 'not_found'
   | 'epoch_replaced'
   | 'same_key_other_content'
+  /** The request ID belongs to a run of another request, or of the other kind of chat. */
+  | 'request_changed'
   | 'estimate_mismatch'
   | 'estimate_expired'
   | 'paused'

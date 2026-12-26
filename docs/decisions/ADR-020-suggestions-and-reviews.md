@@ -97,6 +97,7 @@ The text goes at the first of three moments. None depends on the other two:
 - A request ID names one task for ever, also between a stored question and a temporary one. Using it for the other kind is refused with `details.reason = "request_changed"`. A page of the demo that is opened later cannot know the IDs of an earlier temporary chat, because nothing of them is stored.
 - A task of the demo that is found again after a reload names the instructions it was given, also if they are deleted now. If only its question was stored and the instructions are gone, it does not begin.
 - On the server, a temporary task that is sent again after a reload is the same run. It costs nothing more and has no text.
+- The server keeps for every run whether it was temporary, also after its text and the hash of its request are deleted. So a normal question never gets the run of a temporary one, or the other way round, on any page and at any time. What it can no longer tell after the deletion is whether a temporary request with the same ID has another question. It then returns the finished run, and nothing runs or costs anything.
 
 ## Rejected
 

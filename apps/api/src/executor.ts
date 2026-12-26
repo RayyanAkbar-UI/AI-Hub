@@ -25,8 +25,9 @@ export type ExecutionUsage =
   | { readonly kind: 'none' }
   | { readonly kind: 'unknown' };
 
-/** Tells two causes of the same code apart. The page may rely on these values (ADR-018, ADR-019). */
-export type FailureReason = 'store_full' | 'suggestion_changed' | 'content_deleted';
+/** Tells two causes of the same code apart. The page may rely on these values (ADR-018, ADR-019, ADR-022). */
+export type FailureReason =
+  'store_full' | 'suggestion_changed' | 'content_deleted' | 'request_changed';
 
 export type ExecutionResult =
   | {

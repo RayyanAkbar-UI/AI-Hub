@@ -26,6 +26,7 @@ const refusalOf = async (response: Response) => {
   return [response.status, code, details.reason];
 };
 const DELETED = [409, 'INVALID_INPUT', 'content_deleted'];
+const CHANGED = [409, 'INVALID_INPUT', 'request_changed'];
 const KEPT = [409, 'INVALID_INPUT', undefined];
 
 const begin = async (person: Person, request: TaskRequest) => {
@@ -130,7 +131,7 @@ describe.skipIf(!canRunPostgres)('a temporary run', { timeout: 30_000 }, () => {
     const { body, job } = await begin(person, temporary());
     await person.events(job.id);
     const other = { ...body, request: { ...body.request, prompt: 'answer lain' } };
-    expect((await person.send('POST', '/runs', other)).status).toBe(409);
+    expect(await refusalOf(await person.send('POST', '/runs', other))).toEqual(CHANGED);
     await remove(person, job.id);
     const started = server.executor.started.length;
     for (const again of [body, body, other]) {
@@ -142,6 +143,50 @@ describe.skipIf(!canRunPostgres)('a temporary run', { timeout: 30_000 }, () => {
     expect(await server.count('runs', person)).toBe(1);
     expect(await balanceOf(person)).toMatchObject({ reserved: 0, settled: 4 });
     await expectNoTrace(body.request);
+  });
+
+  it('keeps its request ID from a normal question, before and after the deletion', async () => {
+    const person = await server.addPerson(100);
+    const { body, job } = await begin(person, temporary());
+    await person.events(job.id);
+    const started = server.executor.started.length;
+    // Everything but the kind of chat is the same.
+    const { isTemporary: _kind, ...request } = body.request;
+    const { epoch } = body;
+    const refuse = async () => {
+      const own = await person.json<Estimate>('POST', '/estimates', { request, epoch });
+      for (const estimateId of [body.estimateId, own.estimateId]) {
+        const response = await person.send('POST', '/runs', { request, estimateId, epoch });
+        expect(await refusalOf(response)).toEqual(CHANGED);
+      }
+    };
+    await refuse();
+    await remove(person, job.id);
+    await refuse();
+    expect(server.executor.started).toHaveLength(started);
+    expect(await server.count('runs', person)).toBe(1);
+    expect(await balanceOf(person)).toMatchObject({ reserved: 0, settled: 4 });
+    // The same kind still finds its run, without its text.
+    expect(await person.json<Job>('POST', '/runs', body)).toMatchObject({ id: job.id });
+    expect(await refusalOf(await person.send('GET', `/runs/${job.id}/events`))).toEqual(DELETED);
+  });
+
+  it('gets no request ID of a normal question, also of one that still runs', async () => {
+    const person = await server.addPerson(100);
+    for (const prompt of ['answer biasa', 'wait biasa']) {
+      const started = server.executor.started.length + 1;
+      const { body, job } = await begin(person, taskRequest(prompt));
+      if (prompt.startsWith('answer')) await person.events(job.id);
+      await expect.poll(() => server.executor.started.length).toBe(started);
+      const before = await balanceOf(person);
+      const request = temporary(prompt, { clientRequestId: body.request.clientRequestId });
+      const response = await person.send('POST', '/runs', { ...body, request });
+      expect(await refusalOf(response)).toEqual(CHANGED);
+      expect(server.executor.started).toHaveLength(started);
+      expect(await balanceOf(person)).toEqual(before);
+      await person.json('POST', `/runs/${job.id}/cancel`);
+    }
+    expect(await server.count('runs', person)).toBe(2);
   });
 
   it('leaves no estimate for the same question behind', async () => {
