@@ -430,6 +430,21 @@ const stopped = (runId: Uuid): Omit<RunResult, 'usage'> => ({
   ],
 });
 
+interface StopRecord {
+  readonly context_revoked: boolean;
+  readonly cancel_requested: boolean;
+  readonly pause_expired: boolean;
+}
+
+/**
+ * A stop by the person and the end of a pause can come at the same time, and the caller can hear of
+ * them in the wrong order. The one that was stored first is the reason.
+ */
+const withStoredReason = (event: RunEvent, stop: StopRecord): RunEvent =>
+  event.kind === 'run.cancelled' && stop.cancel_requested
+    ? { ...event, payload: { ...event.payload, reason: stop.pause_expired ? 'timeout' : 'user' } }
+    : event;
+
 export interface RunResult {
   readonly status: 'completed' | 'failed' | 'cancelled';
   readonly usage: UsageOutcome;
@@ -462,11 +477,13 @@ export const finishRun = (
 }> =>
   asAccount(app, ownerId, async (client) => {
     const reservation = await lockReservation(client, ownerId, runId);
-    const { rows } = await client.query<{ finished_at: Date | null; context_revoked: boolean }>(
-      'SELECT finished_at, context_revoked FROM runs WHERE owner_id = $1 AND id = $2 FOR UPDATE',
+    const { rows } = await client.query<StopRecord & { finished_at: Date | null }>(
+      `SELECT finished_at, context_revoked, cancel_requested, pause_expired
+       FROM runs WHERE owner_id = $1 AND id = $2 FOR UPDATE`,
       [ownerId, runId],
     );
-    const { finished_at: finishedAt, context_revoked: isRevoked } = single(rows);
+    const record = single(rows);
+    const { finished_at: finishedAt, context_revoked: isRevoked } = record;
     if (finishedAt) {
       const { rowCount: overruns } = await client.query(
         `SELECT FROM audit_events
@@ -499,7 +516,7 @@ export const finishRun = (
     let { last: seq } = single(earlier);
     for (const event of events) {
       seq += 1;
-      await insertEvent(client, ownerId, { ...event, seq });
+      await insertEvent(client, ownerId, { ...withStoredReason(event, record), seq });
     }
     return {
       run: await readRun(client, ownerId, runId),

@@ -472,6 +472,43 @@ describe.skipIf(!canRunPostgres)('a pause that nobody ends', () => {
     expect(events.at(-1)).toMatchObject({ kind: 'run.cancelled', payload: { reason: 'user' } });
   });
 
+  it.each(['held', 'after'] as const)(
+    'ends as out of time if the person stops it before the server hears of that (%s)',
+    async (moment) => {
+      const person = await server.addPerson(100);
+      const { id } = await start(person, agent());
+      expect((await pause(person, id)).status).toBe(200);
+      const { promise: stop, resolve } = Promise.withResolvers<Response>();
+      server.breakNextCommit('pause_expired = true', moment, async () => {
+        const response = await person.send('POST', `/runs/${id}/cancel`);
+        resolve(response);
+      });
+      expect((await stop).status).toBe(200);
+      const events = await person.events(id);
+      expect(events.at(-1)).toMatchObject({
+        kind: 'run.cancelled',
+        payload: { reason: 'timeout' },
+      });
+      expect(kindsOf(events).filter((kind) => kind === 'run.cancelled')).toHaveLength(1);
+      expect(await balanceOf(person)).toMatchObject({ reserved: 0, settled: 0 });
+    },
+  );
+
+  it('ends as stopped if its time is over before the server hears of the stop', async () => {
+    const person = await server.addPerson(100);
+    const { id } = await start(person, agent());
+    expect((await pause(person, id)).status).toBe(200);
+    server.breakNextCommit(
+      'finished_at IS NULL AND NOT cancel_requested',
+      'held',
+      () => new Promise((resolve) => setTimeout(resolve, 1_500)),
+    );
+    expect((await person.send('POST', `/runs/${id}/cancel`)).status).toBe(200);
+    const events = await person.events(id);
+    expect(events.at(-1)).toMatchObject({ kind: 'run.cancelled', payload: { reason: 'user' } });
+    expect(kindsOf(events).filter((kind) => kind === 'run.cancelled')).toHaveLength(1);
+  });
+
   it('has a time of its own, which the pause before it does not end', async () => {
     const person = await server.addPerson(100);
     const { id } = await start(person, agent());

@@ -49,7 +49,7 @@ ADR-023 fixes the actions, the limits and the approval of a browser task. It lea
 - The status `paused` and the events `run.paused` and `run.resumed` are stored in one transaction each. The database decides whether the person or the end of the 10 minutes came first. In the server, beginning a pause, going on and the end of the time take turns for each task. So going on is never lost while the pause is still being stored, and the end of an earlier pause does not touch a later one.
 - The time of the whole task stands still during a pause. After 10 minutes the task is `cancelled` with the reason `timeout`, and costs only what was delivered.
 - If the server is shut down during a pause, the task fails and costs nothing. After a crash its credits stay held, as for every open task (ADR-013).
-- Migration `0005_paused_runs.sql` allows the status `paused`, for research and browser tasks only. It also adds the column `pause_expired`, which keeps why a task was stopped, also if the connection to the database was lost at that moment. Stored tasks get the value `false`.
+- Migration `0005_paused_runs.sql` allows the status `paused`, for research and browser tasks only. It also adds the column `pause_expired`, which keeps why a task was stopped, also if the connection to the database was lost at that moment. If the person stops the task at the same time, the reason that is shown is the one that was stored first. Stored tasks get the value `false`.
 
 ## Rejected
 
