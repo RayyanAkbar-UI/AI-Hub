@@ -39,11 +39,14 @@ import {
   isOpenStep,
   isStateReset,
   requireContext,
+  usedIn,
   withAnswers,
   withQuestion,
+  withUsedContext,
   type StateStore,
   type TabSignal,
 } from '@ai-hub/mock-client/local-state';
+import { createTemporaryMemory, requireTemporaryContext } from '@ai-hub/mock-client/temporary-chat';
 import {
   defaultWait,
   delayBefore,
@@ -68,8 +71,6 @@ import {
   withOpenRun,
   withoutDeletion,
   withoutOpenRun,
-  withUsedContext,
-  usedIn,
   type OpenRun,
   type ServerState,
 } from './state.ts';
@@ -166,13 +167,22 @@ export interface ServerClientOptions {
   readonly newId?: (() => Uuid) | undefined;
 }
 
-interface Run {
-  readonly open: OpenRun & { readonly runId: Uuid };
+/** Where the conversation of a run is. */
+interface Home {
   /** The one of the browser, in which the run began. */
   readonly epoch: Uuid;
+  /** Only for a temporary chat, which is in the memory of this page and nowhere else. */
+  readonly chatId: Uuid | undefined;
+}
+
+interface Run {
+  readonly open: OpenRun & { readonly runId: Uuid };
+  readonly home: Home;
   readonly events: RunEvent[];
   readonly abort: AbortController;
   isFinished: boolean;
+  /** The server has deleted the text of a temporary run. */
+  isForgotten: boolean;
   /** The answers could not be stored in the browser. */
   storageError: Error | undefined;
   readonly ended: PromiseWithResolvers<undefined>;
@@ -199,8 +209,11 @@ const toBase64 = (bytes: Uint8Array): string => {
   return btoa(text);
 };
 
-const usesLibrary = ({ memoryScope, attachmentIds, projectId }: TaskRequest): boolean =>
-  projectId !== undefined || memoryScope !== 'none' || attachmentIds.length > 0;
+const usesLibrary = (request: TaskRequest): boolean =>
+  request.projectId !== undefined ||
+  request.memoryScope !== 'none' ||
+  request.attachmentIds.length > 0 ||
+  request.instructionId !== undefined;
 
 /** The same task, whatever its request ID and the limit that the person has accepted. */
 const taskOf = (request: TaskRequest): string =>
@@ -226,7 +239,12 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
 
   const statement = createObservable<CreditStatement | null>(null);
   const runs = new Map<Uuid, Run>();
-  const starts = new Map<string, { readonly payload: string; readonly job: Promise<Job> }>();
+  const starts = new Map<
+    string,
+    { readonly payload: string; readonly job: Promise<Job>; readonly chatId: Uuid | undefined }
+  >();
+  /** Keys of tasks whose temporary chat has ended. They hold no text. */
+  const endedStarts = new Set<string>();
   let latest: ServerState | undefined;
 
   /** After the end of the session, nothing may bring the data of this account back. */
@@ -241,27 +259,29 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     },
   };
 
+  const createEmpty = (): ServerState => ({ ...createEmptyState(newId), runs: [], deletions: [] });
   const local = createLocalState<ServerState>({
     store,
     signal: options.tabs,
     now,
     newId,
     parse: parseServerState,
-    createEmpty: () => ({ ...createEmptyState(newId), runs: [], deletions: [] }),
+    createEmpty,
     onPublish: (state) => {
+      if (latest && latest.epoch !== state.epoch) void endTemporaryChat('reset');
       latest = state;
       guard.note(state);
       for (const run of runs.values()) {
-        if (run.isFinished) continue;
+        if (run.isFinished || run.home.chatId !== undefined) continue;
         const reason =
-          run.epoch !== state.epoch
+          run.home.epoch !== state.epoch
             ? 'reset'
             : isAsked(placeOf(run), state)
               ? undefined
               : 'deleted';
         if (!reason) continue;
         finish(run, { kind: 'run.cancelled', payload: { reason } });
-        void stopUnwanted(run.open, run.epoch);
+        void stopUnwanted(run.open, run.home);
       }
       for (const { projectId } of state.deletions) void finishDeletion(projectId, state.epoch);
       showDeletions();
@@ -270,6 +290,33 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
   });
   const { fail, enqueue, commit, timestamp } = local;
   const guard = createStepGuard(fail);
+  /** Never given to anything that stores, exports or sends to another tab. */
+  const temporary = createTemporaryMemory<ServerState>(createEmpty, fail);
+
+  const homeOf = (request: TaskRequest, epoch: Uuid): Home => ({
+    epoch,
+    chatId: request.isTemporary && temporary.state().epoch,
+  });
+  /** One change of the conversation of a run and of the note about it, wherever they are. */
+  const change = async (
+    { epoch, chatId }: Home,
+    apply: (state: ServerState) => ServerState,
+  ): Promise<void> => {
+    if (chatId === undefined) await enqueue(() => commit(epoch, apply));
+    else temporary.change(chatId, apply);
+  };
+  /** Undefined if a reset or the end of the chat came between. */
+  const stateOf = ({ epoch, chatId }: Home): ServerState | undefined => {
+    const state = chatId === undefined ? latest : temporary.state();
+    return state?.epoch === (chatId ?? epoch) ? state : undefined;
+  };
+  const requireStored = (request: TaskRequest, state: ServerState): void => {
+    if (request.isTemporary) requireTemporaryContext(request, state, fail);
+    else requireContext(request, joined(state), fail);
+  };
+  /** The steps of workflows are in the browser, also for a request of a temporary chat. */
+  const requireStep = (request: TaskRequest, state: ServerState): void =>
+    guard.require(request, request.isTemporary && latest ? latest : state);
 
   const placeOf = ({ open: { runId, questionId, conversationId } }: Run) => ({
     runId,
@@ -524,15 +571,73 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
    * A run whose question is gone. Nobody can see its answer, so it should not go on. It is
    * forgotten only after the stop, so that a page that was closed too early stops it later.
    */
-  const stopUnwanted = async (open: OpenRun, epoch: Uuid, attempts?: number): Promise<void> => {
+  const stopUnwanted = async (open: OpenRun, home: Home, attempts?: number): Promise<void> => {
     const { runId } = open;
     if (runId === null) return;
     try {
       await repeat(() => send.cancel(runId), attempts);
-      await forget(open, epoch);
+      await forget(open, home);
+      if (open.request.isTemporary) await deleteContent(runId);
     } catch {
-      // Tried again after the next start of the page.
+      // Tried again after the next start of the page. For a temporary run, the server has a limit.
     }
+    await creditsChanged();
+  };
+
+  /**
+   * Has the server delete the text of a temporary run that has ended. Never fails: if this does not
+   * arrive, the server does it later by itself.
+   */
+  const deleteContent = async (runId: Uuid): Promise<boolean> => {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await ask(() => http.send('DELETE', `/runs/${runId}/content`));
+        return true;
+      } catch {
+        // Also a refusal is tried again, because the run may need a moment to end.
+        if (attempt >= START_ATTEMPTS || isClosed()) return false;
+        await wait(delayBefore(attempt), closing.signal);
+      }
+    }
+  };
+  const forgetContent = async (run: Run): Promise<void> => {
+    if (!run.isForgotten) run.isForgotten = await deleteContent(run.open.runId);
+  };
+
+  /**
+   * Forgets the temporary chat at once, then stops its tasks and has their text deleted. Never
+   * fails.
+   */
+  const endTemporaryChat = async (reason: 'deleted' | 'reset'): Promise<void> => {
+    const { epoch: chatId, runs: open } = temporary.state();
+    temporary.clear();
+    for (const [key, start] of starts) {
+      if (start.chatId !== chatId) continue;
+      starts.delete(key);
+      endedStarts.add(key);
+    }
+    const work: Promise<void>[] = [];
+    for (const [id, run] of runs) {
+      if (run.home.chatId !== chatId) continue;
+      runs.delete(id);
+      if (run.isFinished) work.push(forgetContent(run));
+      else {
+        finish(run, { kind: 'run.cancelled', payload: { reason } });
+        work.push(stopUnwanted(run.open, run.home, START_ATTEMPTS));
+      }
+    }
+    // Starts without an answer. The server may have them. One that is still being sent finds out
+    // by itself that the chat has ended.
+    for (const { request, runId } of open) {
+      if (runId === null && !holds.has(request.clientRequestId)) work.push(stopLost(request));
+    }
+    await Promise.all(work);
+  };
+  const stopLost = async (request: TaskRequest): Promise<void> => {
+    const job = await findRun(request, START_ATTEMPTS).catch(() => null);
+    if (!job) return;
+    await repeat(() => send.cancel(job.id), START_ATTEMPTS).catch(() => undefined);
+    await deleteContent(job.id);
     await creditsChanged();
   };
 
@@ -616,16 +721,14 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
       newId,
     );
     const write = (): Promise<void> =>
-      enqueue(() =>
-        commit(run.epoch, (state) =>
-          withoutOpenRun(
-            withUsedContext(
-              withAnswers(state, placeOf(run), record, timestamp()),
-              run.open.runId,
-              run.events,
-            ),
-            run.open,
+      change(run.home, (state) =>
+        withoutOpenRun(
+          withUsedContext(
+            withAnswers(state, placeOf(run), record, timestamp()),
+            run.open.runId,
+            run.events,
           ),
+          run.open,
         ),
       );
     try {
@@ -638,11 +741,12 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     } catch (error) {
       // After a reset, the new state has already ended this run. Otherwise the run stays open in
       // the store, and the next start of the page tries again.
-      if (!isStateReset(error)) {
+      if (!isStateReset(error) && !hasEnded(run)) {
         run.storageError = error instanceof Error ? error : new Error('The answer is not stored');
       }
     }
     if (!hasEnded(run)) push(run, last);
+    if (run.home.chatId !== undefined) void forgetContent(run);
     void creditsChanged();
   };
 
@@ -673,11 +777,21 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
           // The server does not know this run, or somebody else is signed in now.
           await options.checkAccount();
           if (isClosed()) return;
+          if (error instanceof AiHubError && error.data.details.reason === 'content_deleted') {
+            // Nobody read this temporary run in time. What has arrived stays on the screen.
+            const { data } = fail('SERVER_FAILED', 'The server has deleted the rest of the answer');
+            await complete(run, {
+              kind: 'run.failed',
+              payload: { error: data },
+              runId,
+              seq: run.events.length + 1,
+              timestamp: timestamp(),
+            });
+            return;
+          }
           const failure = fail('SERVER_FAILED', 'The server does not know this run');
           finish(run, { kind: 'run.failed', payload: { error: failure.data } });
-          await enqueue(() => commit(run.epoch, (state) => withoutOpenRun(state, run.open))).catch(
-            () => undefined,
-          );
+          await forget(run.open, run.home);
           return;
         }
       }
@@ -685,13 +799,14 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     }
   };
 
-  const track = (open: OpenRun & { readonly runId: Uuid }, epoch: Uuid): Run => {
+  const track = (open: OpenRun & { readonly runId: Uuid }, home: Home): Run => {
     const run: Run = {
       open,
-      epoch,
+      home,
       events: [],
       abort: new AbortController(),
       isFinished: false,
+      isForgotten: false,
       storageError: undefined,
       ended: Promise.withResolvers(),
       changed: Promise.withResolvers(),
@@ -702,37 +817,37 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
   };
 
   /** The server has the run. Stores its question, and only then follows it. */
-  const adopt = async (intent: OpenRun, { id: runId }: Job, epoch: Uuid): Promise<Run> => {
+  const adopt = async (intent: OpenRun, { id: runId }: Job, home: Home): Promise<Run> => {
     let open = { ...intent, runId };
     const write = (): Promise<void> =>
-      enqueue(() =>
-        commit(epoch, (state) => {
-          const { request, questionId } = intent;
-          guard.require(request, state);
-          // A page that was opened later has never seen a run that is deleted.
-          if (intent.isStep && !isOpenStep(state, request.clientRequestId)) {
-            throw fail('JOB_CANCELLED', 'The workflow of this run was deleted');
-          }
-          // An earlier try was stored, but reported a failure.
-          const stored = state.messages.find(({ id }) => id === questionId);
-          if (stored) {
-            open = { ...open, conversationId: stored.conversationId };
-            return withOpenRun(state, open);
-          }
-          // Answers to an earlier question that has been deleted in the meantime.
-          if (request.questionId) throw fail('JOB_CANCELLED', 'The question was deleted');
-          // A conversation that is gone gets no successor with its ID, as in the demo.
-          const known = state.conversations.some(({ id }) => id === request.conversationId);
-          const conversationId = known && request.conversationId ? request.conversationId : newId();
-          open = { ...open, conversationId };
-          const at = timestamp();
-          const { draftEditId } = intent;
-          return withOpenRun(
-            withQuestion(state, { questionId, conversationId, request, draftEditId, at }),
-            open,
-          );
-        }),
-      );
+      change(home, (state) => {
+        const { request, questionId } = intent;
+        requireStep(request, state);
+        // A page that was opened later has never seen a run that is deleted.
+        if (intent.isStep && !isOpenStep(state, request.clientRequestId)) {
+          throw fail('JOB_CANCELLED', 'The workflow of this run was deleted');
+        }
+        // An earlier try was stored, but reported a failure.
+        const stored = state.messages.find(({ id }) => id === questionId);
+        if (stored) {
+          open = { ...open, conversationId: stored.conversationId };
+          return withOpenRun(state, open);
+        }
+        // Answers to an earlier question that has been deleted in the meantime.
+        if (request.questionId) throw fail('JOB_CANCELLED', 'The question was deleted');
+        // A conversation that is gone gets no successor with its ID, as in the demo.
+        // Another task may have begun the temporary chat in the meantime.
+        if (request.isTemporary) requireTemporaryContext(request, state, fail);
+        const known = state.conversations.some(({ id }) => id === request.conversationId);
+        const conversationId = known && request.conversationId ? request.conversationId : newId();
+        open = { ...open, conversationId };
+        const at = timestamp();
+        const { draftEditId } = intent;
+        return withOpenRun(
+          withQuestion(state, { questionId, conversationId, request, draftEditId, at }),
+          open,
+        );
+      });
     try {
       await write().catch((error: unknown) => {
         if (error instanceof AiHubError) throw error;
@@ -740,15 +855,32 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
       });
     } catch (error) {
       release(intent.request.clientRequestId);
-      await stopUnwanted(open, epoch, START_ATTEMPTS);
+      await stopUnwanted(open, home, START_ATTEMPTS);
       if (error instanceof AiHubError) throw error;
       throw new QuestionNotStoredError(runId);
     }
-    return track(open, epoch);
+    return track(open, home);
   };
 
-  const forget = (intent: OpenRun, epoch: Uuid): Promise<void> =>
-    enqueue(() => commit(epoch, (state) => withoutOpenRun(state, intent))).catch(() => undefined);
+  const forget = (intent: OpenRun, home: Home): Promise<void> =>
+    change(home, (state) => withoutOpenRun(state, intent)).catch(() => undefined);
+
+  /**
+   * Null if the server never got this task. It first looks for a run with this request ID. Only
+   * without one does it look at the estimate, and there is none with a new ID. So this finds a run
+   * but never starts one.
+   */
+  const findRun = (request: TaskRequest, attempts?: number): Promise<Job | null> =>
+    repeat(
+      () =>
+        send.start(request, newId()).catch((error: unknown) => {
+          // FORBIDDEN: the consent to notes and files has changed since this start.
+          if (hasCode(error, 'INVALID_INPUT') || hasCode(error, 'FORBIDDEN')) return null;
+          // This says nothing about the run.
+          throw hasCode(error, 'RATE_LIMITED') ? new NoAnswerError('Too many requests') : error;
+        }),
+      attempts,
+    );
 
   /**
    * Finds out what became of an open run that no tab follows. Undefined: another tab has it, or
@@ -756,47 +888,37 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
    */
   const recover = async (
     { request: { clientRequestId } }: OpenRun,
-    epoch: Uuid,
+    home: Home,
     attempts?: number,
   ): Promise<Run | null | undefined> => {
     if (!(await hold(clientRequestId))) return undefined;
     try {
       // The tab that had it may have finished it just now.
       await local.methods.loadState();
-      const open = latest?.runs.find((run) => run.request.clientRequestId === clientRequestId);
-      if (!open || latest?.epoch !== epoch) {
+      const state = stateOf(home);
+      const open = state?.runs.find((run) => run.request.clientRequestId === clientRequestId);
+      if (!state || !open) {
         release(clientRequestId);
         return undefined;
       }
       const { runId } = open;
       if (runId !== null) {
-        if (latest.messages.some(({ id }) => id === open.questionId)) {
-          return track({ ...open, runId }, epoch);
+        if (state.messages.some(({ id }) => id === open.questionId)) {
+          return track({ ...open, runId }, home);
         }
         release(clientRequestId);
-        void stopUnwanted(open, epoch);
+        void stopUnwanted(open, home);
         return undefined;
       }
-      // The server first looks for a run with this request ID. Only without one does it look at
-      // the estimate, and there is none with a new ID. So this finds a run but never starts one.
-      const job = await repeat(
-        () =>
-          send.start(open.request, newId()).catch((error: unknown) => {
-            // FORBIDDEN: the consent to notes and files has changed since this start.
-            if (hasCode(error, 'INVALID_INPUT') || hasCode(error, 'FORBIDDEN')) return null;
-            // This says nothing about the run.
-            throw hasCode(error, 'RATE_LIMITED') ? new NoAnswerError('Too many requests') : error;
-          }),
-        attempts,
-      );
+      const job = await findRun(open.request, attempts);
       if (job) {
-        return await adopt(open, job, epoch).catch((error: unknown) => {
+        return await adopt(open, job, home).catch((error: unknown) => {
           // Its workflow or its question is gone. The run is being stopped.
           if (hasCode(error, 'JOB_CANCELLED')) return undefined;
           throw error;
         });
       }
-      await forget(open, epoch);
+      await forget(open, home);
       release(clientRequestId);
       return null;
     } catch (error) {
@@ -812,13 +934,13 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     return parsed.data;
   };
 
-  const toJob = (job: Job, { epoch, open: { conversationId } }: Run): Job => ({
+  const toJob = (job: Job, { home: { epoch }, open: { conversationId } }: Run): Job => ({
     ...job,
     epoch,
     conversationId,
   });
 
-  const begin = async (input: StartRunInput, request: TaskRequest): Promise<Job> => {
+  const begin = async (input: StartRunInput, request: TaskRequest, home: Home): Promise<Job> => {
     const { epoch, estimateId, draftEditId } = input;
     await library.ready;
     await enqueue(() => local.requireEpoch(epoch));
@@ -830,22 +952,23 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
         throw changedRequest(fail);
       }
     };
+    const noted = (): readonly OpenRun[] => [...(latest?.runs ?? []), ...temporary.state().runs];
     // This page has the run already, from an earlier start that could not tell its end.
     const known = [...runs.values()].find(
-      (run) => run.epoch === epoch && run.open.request.clientRequestId === clientRequestId,
+      (run) => run.home.epoch === epoch && run.open.request.clientRequestId === clientRequestId,
     );
     if (known) {
       requireSame(known.open);
       return toJob(await repeat(() => getJob(known.open.runId), START_ATTEMPTS), known);
     }
-    latest?.runs.forEach(requireSame);
+    noted().forEach(requireSame);
     // A start whose fate is unknown comes first. If the server has it and it was this same task,
     // the person has only pressed the button again. The same request also finds a run that began
     // before this page was loaded. What a workflow has sent is left to the tab that carries it on.
     const isEarlier = ({ request: { clientRequestId: id }, runId }: OpenRun): boolean =>
       id === clientRequestId || (runId === null && !(latest && isOpenStep(latest, id)));
-    for (const open of latest?.runs.filter(isEarlier) ?? []) {
-      const run = await recover(open, epoch, START_ATTEMPTS);
+    for (const open of stateOf(home)?.runs.filter(isEarlier) ?? []) {
+      const run = await recover(open, home, START_ATTEMPTS);
       if (run && taskOf(open.request) === taskOf(request)) {
         return toJob(await repeat(() => getJob(run.open.runId), START_ATTEMPTS), run);
       }
@@ -864,7 +987,12 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     try {
       // Nobody else can add an open run with this ID as long as this tab has the lock.
       await enqueue(() => local.requireEpoch(epoch));
-      latest?.runs.forEach(requireSame);
+      noted().forEach(requireSame);
+      // The text of a normal question is stored before it is sent. If its ID belongs to a temporary
+      // task, the server refuses it, and then nothing of it may ever have been in the browser.
+      if (home.chatId === undefined) {
+        await repeat(() => http.send('GET', `/requests/${clientRequestId}`), START_ATTEMPTS);
+      }
     } catch (error) {
       release(clientRequestId);
       throw error;
@@ -872,14 +1000,12 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     const faults: unknown[] = [];
     let job: Job;
     try {
-      await enqueue(() =>
-        commit(epoch, (state) => {
-          guard.require(request, state);
-          requireContext(request, joined(state), fail);
-          const isStep = isOpenStep(state, clientRequestId);
-          return withOpenRun(state, isStep ? { ...intent, isStep } : intent);
-        }),
-      );
+      await change(home, (state) => {
+        requireStep(request, state);
+        requireStored(request, state);
+        const isStep = isOpenStep(state, clientRequestId);
+        return withOpenRun(state, isStep ? { ...intent, isStep } : intent);
+      });
       job = await repeat(
         () =>
           send.start(request, estimateId).catch((error: unknown) => {
@@ -894,13 +1020,13 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
       const isOpen =
         isFault(error) ||
         (faults.length > 0 && (hasCode(error, 'RATE_LIMITED') || hasCode(error, 'NOT_SIGNED_IN')));
-      if (!isOpen) await forget(intent, epoch);
+      if (!isOpen) await forget(intent, home);
       // Too few credits, a pause or another consent: the page was too old.
       void refreshCredits();
       if (usesLibrary(request)) void library.refresh();
       throw error;
     }
-    const run = await adopt(intent, job, epoch);
+    const run = await adopt(intent, job, home);
     void creditsChanged();
     return toJob(job, run);
   };
@@ -942,7 +1068,7 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     for (const open of found) {
       // The workflow sends it again itself.
       if (latest && isOpenStep(latest, open.request.clientRequestId)) continue;
-      const recovered = await recover(open, epoch);
+      const recovered = await recover(open, { epoch, chatId: undefined });
       if (recovered === null) hasLostStart = true;
       if (!recovered || run) continue;
       const job = await repeat(() => getJob(recovered.open.runId));
@@ -1071,7 +1197,8 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
       const request = parseRequest(input);
       await library.ready;
       await enqueue(async () => {
-        requireContext(request, joined(await local.requireEpoch(epoch)), fail);
+        const state = await local.requireEpoch(epoch);
+        requireStored(request, request.isTemporary ? temporary.state() : state);
       });
       const estimate = await told(
         repeat(
@@ -1093,13 +1220,17 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
       const request = parseRequest(input.request);
       const payload = idempotencyPayload(request);
       const key = `${input.epoch} ${request.clientRequestId}`;
+      if (endedStarts.has(key)) {
+        throw fail('JOB_CANCELLED', 'The temporary chat of this request has ended');
+      }
       const known = starts.get(key);
       if (known) {
         if (known.payload === payload) return known.job;
         throw changedRequest(fail);
       }
-      const job = told(begin(input, request));
-      starts.set(key, { payload, job });
+      const home = homeOf(request, input.epoch);
+      const job = told(begin(input, request, home));
+      starts.set(key, { payload, job, chatId: home.chatId });
       // A failed start can be tried again.
       job.catch(() => starts.delete(key));
       return job;
@@ -1229,6 +1360,27 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
 
     workflows: createWorkflowStore(local),
 
+    instructions: {
+      save: async ({ id, title, text, isDefault, memoryRevision, epoch }) => {
+        await changeLibrary(epoch, 'PUT', `/instructions/${id}`, {
+          title,
+          text,
+          isDefault,
+          memoryRevision: requireRevision(memoryRevision),
+        });
+      },
+      delete: async ({ id, epoch }) => {
+        // They are gone already, as the person wanted.
+        if (!library.get()?.instructions.some((one) => one.id === id)) return;
+        await changeLibrary(epoch, 'DELETE', `/instructions/${id}`);
+      },
+    },
+
+    temporaryChat: {
+      subscribe: temporary.subscribe,
+      end: () => endTemporaryChat('deleted'),
+    },
+
     ...createSampleFiles(fail),
 
     creditsOf: async (runId) => {
@@ -1249,6 +1401,7 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     close: async () => {
       closing.abort();
       local.close();
+      temporary.clear();
       for (const id of [...holds.keys()]) release(id);
       // What has begun may still be stored. Everything after it is refused.
       await enqueue(async () => undefined);

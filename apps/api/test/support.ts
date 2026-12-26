@@ -440,6 +440,8 @@ export const createTestServer = async (
   options: {
     readonly periodCredits?: number;
     readonly estimateSeconds?: number;
+    readonly temporarySeconds?: number;
+    readonly cleanUpMs?: number;
     /** Used in place of the stand-in. */
     readonly engine?: RunExecutor;
     readonly pageDirectory?: string;
@@ -473,6 +475,8 @@ export const createTestServer = async (
       // machine, 200 ms was too short, and the credits of a stopped run stayed held.
       graceMs: 1_500,
       ...(options.estimateSeconds !== undefined && { estimateSeconds: options.estimateSeconds }),
+      ...(options.temporarySeconds !== undefined && { temporarySeconds: options.temporarySeconds }),
+      ...(options.cleanUpMs !== undefined && { cleanUpMs: options.cleanUpMs }),
     });
   try {
     const adminInvite = await setUp({

@@ -474,22 +474,27 @@ describe.skipIf(!canRunPostgres)('created files, projects and memory', { timeout
       if (action === 'project') await remove(person, `/projects/${projectId}`);
       // Whoever still wants consent off gets it, whatever the task does at this moment.
       if (action === 'withdraw') await consent(person, false, revision);
-      const { rows: stored } = await owner.query<{ last: number | null; named: number }>(
-        `SELECT max(seq) AS last, count(*) FILTER (WHERE event->>'kind' = 'context.used')::int AS named
-         FROM run_events WHERE run_id = $1`,
+      const { rows: stored } = await owner.query<{ last: number | null }>(
+        'SELECT max(seq) AS last FROM run_events WHERE run_id = $1',
         [id],
       );
-      const [before = { last: 0, named: 0 }] = stored;
+      const last = stored[0]?.last ?? 0;
       if (action !== 'withdraw') await consent(person, false, revision);
       revisions.set(person, revision + 1);
 
       const events = await person.events(id);
-      const late = events.filter(({ seq }) => seq > (before.last ?? 0));
-      const gone = { stop: [], note: [note], file: [fileId], project: [note, fileId] }[
-        action === 'withdraw' ? 'project' : action
-      ];
+      const late = events.filter(({ seq }) => seq > last);
+      const gone: readonly Uuid[] = {
+        stop: [],
+        note: [note],
+        file: [fileId],
+        project: [note, fileId],
+      }[action === 'withdraw' ? 'project' : action];
       const { status, error } = await person.json<Job>('GET', `/runs/${id}`);
-      if (before.named > 0 || action === 'stop') {
+      const given = events.flatMap((event) =>
+        event.kind === 'context.used' ? event.payload.items.map(({ sourceId }) => sourceId) : [],
+      );
+      if (gone.some((item) => given.includes(item)) || action === 'stop') {
         // The task was given what is gone now, or was stopped, so nothing but its end can follow.
         const isEnd = /^(run\.(cancelled|completed|failed)|usage\.reported)$/;
         expect(
@@ -498,11 +503,8 @@ describe.skipIf(!canRunPostgres)('created files, projects and memory', { timeout
         ).toEqual([]);
         expect(error, action).toBeUndefined();
       } else {
-        // It was too early to get it. A note is left out, and without the rest it cannot start.
-        for (const event of late) {
-          if (event.kind !== 'context.used') continue;
-          for (const { sourceId } of event.payload.items) expect(gone).not.toContain(sourceId);
-        }
+        // It was too early to get it. A note is left out, and the task goes on with the file alone.
+        // Without the rest it cannot start.
         if (action !== 'note') expect(status, action).not.toBe('completed');
       }
       const key = `${status}${events.some(({ kind }) => kind === 'artifact.ready') ? ' with file' : ''}`;

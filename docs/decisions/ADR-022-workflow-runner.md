@@ -1,7 +1,7 @@
 # ADR-022 — How a workflow runs, goes on after a crash, and ends
 
 Date: 2026-12-25
-Status: proposed. Rayyan decides with the merge of P4-03.
+Status: accepted by Rayyan on 2026-12-26, with the merge of P4-03 (PR 45).
 Owner: AGENT (P4-03), reviewed by QA
 
 ## Problem

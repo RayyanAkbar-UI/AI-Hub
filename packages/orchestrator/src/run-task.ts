@@ -57,6 +57,8 @@ export interface RunTaskOptions {
   readonly document?: DocumentWork | undefined;
   /** What the person's project gives to the task, apart from the question. */
   readonly given?: readonly GivenText[] | undefined;
+  /** The text of the instructions that the person has chosen for this task. */
+  readonly instruction?: string | undefined;
   readonly signal: AbortSignal;
   readonly now: () => Date;
   readonly newId: () => Uuid;
@@ -122,6 +124,7 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
   const hints = {
     locale: options.locale,
     ...(options.given && { given: options.given }),
+    ...(options.instruction !== undefined && { instruction: options.instruction }),
     ...(document && { makesFile: true }),
   };
 
@@ -211,6 +214,7 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
       additionalModelIds: _others,
       reviewModelId: _reviewer,
       routePreference: _preference,
+      instructionId: _instruction,
       ...shared
     } = request;
     const stopCall = new AbortController();

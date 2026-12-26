@@ -67,7 +67,7 @@ const watch = (planted: Readonly<Record<string, string>> = {}, failing?: string)
   return { provider, calls };
 };
 
-const play = async (request: TaskRequest, provider: ModelProvider = mock) => {
+const play = async (request: TaskRequest, provider: ModelProvider = mock, instruction?: string) => {
   const plan = planTask(request);
   const answerIds = ANSWERS.slice(0, plan.answers.length);
   const record = createTaskRecord(plan, answerIds, () => '');
@@ -80,6 +80,7 @@ const play = async (request: TaskRequest, provider: ModelProvider = mock) => {
       answerIds,
       locale: 'id',
       provider,
+      instruction,
       file: null,
       signal: new AbortController().signal,
       now: () => new Date(),
@@ -157,6 +158,31 @@ describe('an answer that another model works on', () => {
     await play(council, provider);
     expect(calls[2]?.call).toMatchObject({ critiqueFailed: true });
     expect(calls[2]?.call?.earlier?.map(({ stage }) => stage)).toEqual(['draft']);
+  });
+});
+
+describe('the instructions of the person', () => {
+  it('reach every call as a whole and apart from the question, and no ID goes with them', async () => {
+    const instructionId = '00000000-0000-4000-8000-000000000008';
+    for (const request of [makeRequest(), reviewed, council]) {
+      const { provider, calls } = watch();
+      const { events } = await play(
+        { ...request, instructionId, memoryRevision: 1 },
+        provider,
+        PLANTED,
+      );
+      expect(calls).toHaveLength(planTask(request).answers.length);
+      for (const { request: sent, call } of calls) {
+        expect(call?.instruction).toBe(PLANTED);
+        expect(sent.prompt).toBe('Halo');
+        expect(JSON.stringify(sent)).not.toContain(instructionId);
+        expect(JSON.stringify(sent)).not.toContain(PLANTED);
+      }
+      expect(JSON.stringify(events)).not.toContain(PLANTED);
+    }
+    const { provider, calls } = watch();
+    await play(makeRequest(), provider);
+    expect(calls[0]?.call).not.toHaveProperty('instruction');
   });
 });
 

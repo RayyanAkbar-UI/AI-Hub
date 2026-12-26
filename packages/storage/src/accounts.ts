@@ -207,7 +207,7 @@ export const listConsents = (app: Pool, accountId: Uuid): Promise<StoredConsent[
 
 /**
  * Deletes the name, address, password, sessions, estimates, runs with their events, projects,
- * notes, files and everything about the memory consent. The ledger, reservations, consents to the
+ * notes, files, instructions and everything about the memory consent. The ledger, reservations, consents to the
  * test and audit records stay under an ID that leads to nobody.
  * Repeating it changes nothing.
  */
@@ -227,7 +227,8 @@ export const deleteAccountData = (app: Pool, accountId: Uuid): Promise<void> =>
     );
     if (unfinished) throw new StorageError('unfinished_runs');
     // Notes and uploads go with their projects.
-    for (const table of ['artifacts', 'projects', 'deleted_items', 'memory_consents']) {
+    const tables = ['artifacts', 'projects', 'instructions', 'deleted_items', 'memory_consents'];
+    for (const table of tables) {
       await client.query(`DELETE FROM ${table} WHERE owner_id = $1`, [accountId]);
     }
     await client.query('DELETE FROM runs WHERE owner_id = $1', [accountId]);
