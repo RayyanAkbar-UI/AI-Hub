@@ -19,9 +19,7 @@ export { createBrowserTabSignal, type TabSignal } from './tab-signal.ts';
 export const MOCK_RUN_COST = MOCK_ANSWER_CREDITS;
 
 const answerPieces = (locale: 'id' | 'en'): readonly string[] =>
-  findScript({ taskType: 'ask', locale, modelId: 'mock-model-a', stage: null }).flatMap((part) =>
-    typeof part === 'string' ? chunkText(part) : [],
-  );
+  chunkText(findScript({ taskType: 'ask', locale, modelId: 'mock-model-a', stage: null }));
 /** The pieces of the answer to a question that is not a prepared task. */
 export const mockAnswer: Localized<readonly string[]> = {
   id: answerPieces('id'),

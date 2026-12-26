@@ -29,6 +29,8 @@ describe('the total time of a task', () => {
     ['agent', undefined, 243],
     // One answer, 16 pauses, the description of the file and 30 seconds to make it.
     ['create', undefined, 183],
+    // One answer, 12 pauses, 30 seconds to plan and 60 seconds to read.
+    ['research', undefined, 213],
   ] as const)('covers every part of "%s"', (taskType, others, seconds) => {
     const request = makeRequest({
       taskType,
@@ -37,7 +39,7 @@ describe('the total time of a task', () => {
     expect(totalSeconds(planTask(request), 'mock', PAUSE_MS)).toBe(seconds);
   });
 
-  it.each(['ask', 'council', 'agent'] as const)(
+  it.each(['ask', 'council', 'agent', 'research'] as const)(
     'does not cut off "%s" with slow answers and a late approval',
     async (taskType) => {
       const request = makeRequest({ taskType });

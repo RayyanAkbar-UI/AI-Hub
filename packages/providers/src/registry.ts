@@ -76,7 +76,7 @@ export interface RegistrySnapshot {
 
 /** The chosen models of one task, ready for the engine. */
 export interface ModelSelection {
-  readonly provider: Pick<ModelProvider, 'stream' | 'describeDocument'>;
+  readonly provider: Pick<ModelProvider, 'stream' | 'describeDocument' | 'planResearch'>;
   readonly priceOf: (modelId: string) => AnswerPrice;
 }
 
@@ -205,6 +205,13 @@ export const createModelRegistry = (options: ModelRegistryOptions): ModelRegistr
               throw fail('CAPABILITY_UNAVAILABLE', 'The model cannot describe a file');
             }
             return provider.describeDocument(request, ...rest);
+          },
+          planResearch: async (request, ...rest) => {
+            const { provider } = requireChosen(request.modelId);
+            if (!provider.planResearch) {
+              throw fail('CAPABILITY_UNAVAILABLE', 'The model cannot plan research');
+            }
+            return provider.planResearch(request, ...rest);
           },
         },
         priceOf: (modelId) => requireChosen(modelId).price,

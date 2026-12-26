@@ -91,6 +91,8 @@ export const createTaskRecord = (
       else if (kind === 'citation.added') {
         citations.push(payload.citation);
         add({ type: 'citation_ref', citationId: payload.citation.id });
+      } else if (kind === 'source.checked') {
+        add({ type: 'source_check', source: payload.source });
       } else if (kind === 'artifact.ready') {
         artifacts.push(payload.artifact);
         add({ type: 'artifact_ref', artifactId: payload.artifact.id });

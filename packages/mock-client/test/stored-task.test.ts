@@ -367,7 +367,8 @@ describe('a task that did not go well, found again after a reload', () => {
 
   it.each([
     ['a file', { taskType: 'create', outputFormat: 'docx' }, 'artifact.ready'],
-    ['sources', { taskType: 'research', demoSample: 'coffee_habits' }, 'citation.added'],
+    ['citations', { taskType: 'research', demoSample: 'coffee_habits' }, 'citation.added'],
+    ['checked sources', { taskType: 'research', demoSample: 'coffee_habits' }, 'source.checked'],
   ] as const)('still names %s', async (_name, changes, kind) => {
     const store = createMemoryStateStore();
     const allowedCapabilities = CapabilitySchema.options;

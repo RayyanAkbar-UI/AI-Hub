@@ -1,5 +1,6 @@
 export { chunkText, DEFAULT_SEED } from './chunks.ts';
 export {
+  aboutGiven,
   createMockProvider,
   MOCK_SCENARIOS,
   type MockProvider,
@@ -21,6 +22,7 @@ export {
   type GivenText,
   type ModelCall,
   type ModelProvider,
+  type ReadSource,
 } from './provider.ts';
 export {
   createModelRegistry,

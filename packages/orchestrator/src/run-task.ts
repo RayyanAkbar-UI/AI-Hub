@@ -9,12 +9,20 @@ import {
   type Locale,
   type RunEvent,
   type RunMode,
+  type SourceCheck,
   type TaskRequest,
   type Usage,
   type Uuid,
 } from '@ai-hub/contracts';
-import type { ApprovalOutcome } from '@ai-hub/fixtures';
-import type { EarlierAnswer, GivenText, ModelCall, ModelSelection } from '@ai-hub/providers';
+import { practiceLibrary, type ApprovalOutcome, type PageLibrary } from '@ai-hub/fixtures';
+import {
+  aboutGiven,
+  chunkText,
+  type EarlierAnswer,
+  type GivenText,
+  type ModelCall,
+  type ModelSelection,
+} from '@ai-hub/providers';
 import { isSameCharge } from './charge.ts';
 import {
   planTask,
@@ -24,6 +32,8 @@ import {
   type TaskPlan,
   type ToolFlow,
 } from './plan.ts';
+import { createResearch, type ResearchWork } from './research/index.ts';
+import { MAX_PROPOSAL_CHARS } from './research/proposal.ts';
 
 /** An event before its run gives it a number and a time. */
 export type EventBody = {
@@ -55,6 +65,8 @@ export interface RunTaskOptions {
   readonly file: Artifact | null;
   /** Creates a file instead of delivering a sample. */
   readonly document?: DocumentWork | undefined;
+  /** What research reads. Without it, the practice pages. */
+  readonly library?: PageLibrary | undefined;
   /** What the person's project gives to the task, apart from the question. */
   readonly given?: readonly GivenText[] | undefined;
   /** The text of the instructions that the person has chosen for this task. */
@@ -96,6 +108,14 @@ interface Answer extends PlannedAnswer {
 
 type Settled = { readonly charge: Charge; readonly text: string } | { readonly error: AiHubError };
 
+/** What a step of a tool really does. Returns what there is to tell about it. */
+type StepWork = () => Promise<readonly EventBody[] | undefined>;
+
+const checked = (source: SourceCheck): EventBody => ({
+  kind: 'source.checked',
+  payload: { source },
+});
+
 const asData = ({ stage }: Answer, text: string): EarlierAnswer => ({ role: 'data', stage, text });
 
 /**
@@ -128,26 +148,33 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
     ...(document && { makesFile: true }),
   };
 
-  /** The description of the file by the model. Nothing about it is checked here. */
-  const describe = async (format: DocumentPlan['format']): Promise<string> => {
-    if (!options.provider.describeDocument) {
-      throw fail('CAPABILITY_UNAVAILABLE', 'The model cannot describe a file');
-    }
+  const research =
+    request.taskType === 'research'
+      ? createResearch({
+          library: options.library ?? practiceLibrary,
+          locale: options.locale,
+          signal,
+          now: options.now,
+          wait: options.wait,
+        })
+      : undefined;
+
+  /** What a model proposes before the answer. Nothing about it is checked here. */
+  const propose = async (
+    ask: (ends: AbortSignal, call: ModelCall) => Promise<string>,
+  ): Promise<string> => {
     const stopCall = new AbortController();
     const ends = AbortSignal.any([signal, stopCall.signal]);
     try {
-      const described = options.provider.describeDocument(request, format, ends, {
-        ...hints,
-        stage: null,
-      });
+      const proposed = ask(ends, { ...hints, stage: null });
       const silence = options
         .wait(SILENCE_LIMIT_SECONDS[request.mode] * 1_000, ends)
         .then(() => undefined);
-      const description = await Promise.race([described, silence]);
-      if (description === undefined) {
+      const proposal = await Promise.race([proposed, silence]);
+      if (proposal === undefined) {
         throw fail('PROVIDER_TIMEOUT', 'The model stopped answering', true);
       }
-      return description;
+      return proposal;
     } catch (error) {
       throw error instanceof AiHubError
         ? error
@@ -158,14 +185,49 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
   };
 
   /** What really happens in the steps of a task that creates a file. */
-  const stepsOf = (work: DocumentWork): Partial<Record<DemoStage, () => Promise<void>>> => {
+  const documentSteps = (work: DocumentWork): Partial<Record<DemoStage, StepWork>> => {
+    const { provider } = options;
     let description = '';
     return {
       writing: async () => {
-        description = await describe(work.format);
+        if (!provider.describeDocument) {
+          throw fail('CAPABILITY_UNAVAILABLE', 'The model cannot describe a file');
+        }
+        description = await propose(
+          async (ends, call) => provider.describeDocument?.(request, work.format, ends, call) ?? '',
+        );
+        return undefined;
       },
-      building_file: () => work.build(description),
-      checking_file: work.check,
+      building_file: async () => {
+        await work.build(description);
+        return undefined;
+      },
+      checking_file: async () => {
+        await work.check();
+        return undefined;
+      },
+    };
+  };
+
+  /** A proposal that nobody can read. The call itself was complete, so its usage is known. */
+  const unreadable = (): AiHubError =>
+    fail('PROVIDER_FAILED', 'The model sent a proposal that cannot be read', true);
+
+  /** The last step, writing, is the call of the model. */
+  const researchSteps = (work: ResearchWork): Partial<Record<DemoStage, StepWork>> => {
+    const { provider } = options;
+    return {
+      collecting_sources: async () => {
+        if (!provider.planResearch) {
+          throw fail('CAPABILITY_UNAVAILABLE', 'The model cannot plan research');
+        }
+        const proposal = await propose(
+          async (ends, call) => provider.planResearch?.(request, ends, call) ?? '',
+        );
+        if (!work.plan(proposal)) throw unreadable();
+        return undefined;
+      },
+      reading_sources: async () => (await work.read()).map(checked),
     };
   };
 
@@ -207,7 +269,7 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
   /** One model call. Returns nothing if the run was aborted. */
   async function* callModel(
     answer: Answer,
-    context: Pick<ModelCall, 'outcome' | 'critiqueFailed' | 'earlier'>,
+    context: Pick<ModelCall, 'outcome' | 'critiqueFailed' | 'earlier' | 'sources'>,
   ): AsyncGenerator<EventBody, Settled | undefined> {
     // The other models are not its business, and neither is why the person chose this one.
     const {
@@ -249,12 +311,10 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
           messageId ??= payload.messageId;
           if (payload.messageId !== messageId) throw invalid('text for another answer');
           text += payload.text;
-          yield { kind, payload: { ...payload, messageId: answer.id } };
-        } else if (kind === 'citation.added') {
-          if (request.taskType !== 'research' || payload.citation.sourceMode !== request.mode) {
-            throw invalid('a source that does not belong to this task');
-          }
-          yield { kind, payload };
+          // The text of a research task is a proposal, and only a checked part of it is shown.
+          if (research) {
+            if (text.length > MAX_PROPOSAL_CHARS) throw invalid('a proposal without an end');
+          } else yield { kind, payload: { ...payload, messageId: answer.id } };
         } else if (kind === 'usage.reported') {
           if (!isPlannedUsage(payload.usage, answer, request.mode))
             throw invalid('a usage that was not agreed');
@@ -355,10 +415,11 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
     const { stages, capability, approval } = flow;
     const toolCallId = newId();
     const totalSteps = stages.length;
-    const work = document ? stepsOf(document) : {};
+    const work = document ? documentSteps(document) : research ? researchSteps(research) : {};
     let outcome: ApprovalOutcome | undefined;
     yield { kind: 'tool.requested', payload: { toolCallId, capability } };
     for (const [completedSteps, stage] of stages.entries()) {
+      if (isStopped()) return undefined;
       if (approval?.before === stage) {
         const { action, actionCode, destination } = approval;
         const expiresAt = new Date(options.now().getTime() + APPROVAL_LIMIT_MS).toISOString();
@@ -379,12 +440,17 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
         if (outcome !== 'approved') return outcome;
       }
       yield { kind: 'tool.progress', payload: { toolCallId, stage, completedSteps, totalSteps } };
+      let events: readonly EventBody[] | undefined;
       try {
-        await work[stage]?.();
+        events = await work[stage]?.();
       } catch (error) {
         // A stop ends the work with an error of its own.
         if (signal.aborted) return undefined;
         throw error;
+      }
+      for (const event of events ?? []) {
+        if (isStopped()) return undefined;
+        yield event;
       }
       for (let count = 0; count < PAUSES_PER_STAGE; count += 1) {
         await pause(signal);
@@ -397,6 +463,35 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
       yield { kind: 'tool.progress', payload: done };
     }
     return outcome;
+  }
+
+  /** The report. Every word of it is fixed or belongs to a claim that was checked. */
+  async function* writeReport(work: ResearchWork, answer: Answer): AsyncGenerator<EventBody> {
+    const settled = yield* callModel(answer, { sources: work.sources() });
+    if (!settled) return;
+    const report = 'error' in settled ? undefined : await work.report(settled.text, answer.id);
+    for (const source of report?.sources ?? work.unused()) {
+      if (isStopped()) return;
+      yield checked(source);
+    }
+    if (isStopped()) return;
+    if ('error' in settled) throw settled.error;
+    if (!report) throw unreadable();
+    async function* write(text: string): AsyncGenerator<EventBody> {
+      for (const part of chunkText(text)) {
+        await pause(signal);
+        if (isStopped()) return;
+        yield { kind: 'text.delta', payload: { messageId: answer.id, text: part } };
+      }
+    }
+    yield* write(report.before);
+    for (const citation of report.citations) {
+      yield* write(`\n\n• ${citation.linkedClaim}`);
+      if (isStopped()) return;
+      yield { kind: 'citation.added', payload: { citation } };
+    }
+    const about = aboutGiven({ ...hints, given: options.given, instruction: options.instruction });
+    yield* write([report.after, ...about].join(''));
   }
 
   if (request.taskType === 'compare') {
@@ -413,6 +508,11 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
   }
   const outcome = plan.flow ? yield* useTool(plan.flow) : undefined;
   if (signal.aborted) return;
+  const [only] = answers;
+  if (research && only) {
+    yield* writeReport(research, only);
+    return;
+  }
   if (options.file) yield { kind: 'artifact.ready', payload: { artifact: options.file } };
   for (const answer of answers) {
     const settled = yield* callModel(answer, { outcome });
