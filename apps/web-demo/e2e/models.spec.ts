@@ -226,7 +226,7 @@ for (const locale of ['id', 'en'] as const) {
           await chooseTheme(page, locale === 'id' ? 'Terang' : 'Light');
         }
         const check = async (where: string): Promise<void> => {
-          for (const width of [1440, 1024, 768, 720, 390]) {
+          for (const width of [1440, 1024, 768, 390, 320]) {
             await page.setViewportSize({ width, height: 900 });
             expect(await findClipped(page), `${where}, ${width}`).toEqual([]);
           }

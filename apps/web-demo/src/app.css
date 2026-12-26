@@ -400,6 +400,8 @@ main:focus {
 }
 
 .composer {
+  /* Long names in a list never widen the page. */
+  grid-template-columns: minmax(0, 1fr);
   border-radius: var(--ah-radius-extra-large);
 }
 
@@ -471,8 +473,10 @@ select {
 
 .field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--ah-space-1);
   min-width: 0;
+  max-width: 100%;
 }
 
 .field select {
