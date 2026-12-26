@@ -47,7 +47,8 @@ export interface Workflows {
   readonly start: (input: {
     readonly workflow: Workflow;
     readonly input: string;
-    readonly maxCharge: Charge;
+    /** What the person has seen and accepted. */
+    readonly plan: DryRun;
     /** The balance on the screen when the person accepted. */
     readonly balance: number;
   }) => Promise<Uuid | null>;
@@ -72,6 +73,8 @@ export const useWorkflows = (
   /** Must not change while it is used. */
   costOf: CostOf,
   change: ChangeState,
+  /** Only for a service that keeps the credits itself. Never fails. */
+  refreshCredits?: () => Promise<void>,
 ): Workflows => {
   const { locale } = usePreferences();
   const runner = useRef<WorkflowRunner | null>(null);
@@ -189,18 +192,25 @@ export const useWorkflows = (
     check: useCallback(
       async (workflow, input) => {
         if (!runner.current || epoch === undefined) throw new Error('The page is not ready');
+        void refreshCredits?.();
         return runner.current.dryRun({ workflow, input, epoch });
       },
-      [epoch],
+      [epoch, refreshCredits],
     ),
     start: useCallback(
-      async ({ workflow, input, maxCharge, balance }) => {
+      async ({ workflow, input, plan, balance }) => {
         const outcome: { runId: Uuid | null; isTooLow: boolean } = { runId: null, isTooLow: false };
         const isDone = await change(
           async (now) => {
+            const maxCharge = plan.knownCharge;
             const cost = simulatedAmount(maxCharge);
+            await refreshCredits?.();
             const { simulatedCreditBalance } = await client.loadState();
-            outcome.isTooLow = balance >= cost && simulatedCreditBalance < cost;
+            // Too little for one step is never accepted. Too little for all of them together is, if
+            // the page has said so.
+            outcome.isTooLow =
+              simulatedCreditBalance < highestStepCost(plan) ||
+              (balance >= cost && simulatedCreditBalance < cost);
             if (outcome.isTooLow) return;
             const run = await runner.current?.create({ workflow, input, maxCharge, epoch: now });
             outcome.runId = run?.id ?? null;
@@ -211,7 +221,7 @@ export const useWorkflows = (
         if (isDone && outcome.isTooLow) await change(async () => undefined, 'workflow_balance');
         return outcome.runId;
       },
-      [client, change],
+      [client, change, refreshCredits],
     ),
     decide: useCallback(
       async ({ id, revision }, stepId, decision) => {
@@ -243,6 +253,10 @@ export const useWorkflows = (
     resume: useCallback((runId) => setInterrupted((current) => without(current, runId)), []),
   };
 };
+
+/** What the most expensive step costs at most. With less than that, the workflow cannot end. */
+export const highestStepCost = ({ steps }: DryRun): number =>
+  Math.max(0, ...steps.map(({ charge }) => (charge ? simulatedAmount(charge) : 0)));
 
 /** For a service that keeps the credits itself. An amount that is still held is not certain. */
 export const costFrom =

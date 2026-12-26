@@ -93,6 +93,7 @@ export const messageParams = {
   'workflow.models': { names: 'string' },
   'workflow.total': { credits: 'number' },
   'workflow.aboveBalance': { credits: 'number' },
+  'workflow.stepAboveBalance': { needed: 'number', credits: 'number' },
   'workflow.accept': { credits: 'number' },
   'workflow.checkFailed': { reason: 'string' },
   'workflow.runsNote': { count: 'number' },

@@ -277,6 +277,65 @@ export const closeHiddenWindow = async (): Promise<void> => {
 };
 
 /**
+ * Closes the window with this title, and then the hidden window at one of two bad moments:
+ * - 'closed': the visible window has just gone, and the program has not ended yet.
+ * - 'waiting': the program has not yet handled its decision to close. Its window thread is paused
+ *   for 4 seconds, as if the computer were busy, so that both messages wait in the same queue.
+ *
+ * Returns whether the hidden window was still there at that moment.
+ */
+export const closeHiddenWindowWhile = (state: 'closed' | 'waiting', title: string): boolean =>
+  powershell(`
+    $ErrorActionPreference = 'Stop'
+    $name = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(title).toString('base64')}'))
+    Add-Type -Namespace AiHub -Name Closing -MemberDefinition '
+      [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern System.IntPtr FindWindow(string type, string title);
+      [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern System.IntPtr FindWindowEx(System.IntPtr parent, System.IntPtr after, string type, string title);
+      [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(System.IntPtr window, out uint process);
+      [DllImport("user32.dll")] static extern bool IsWindowVisible(System.IntPtr window);
+      [DllImport("user32.dll")] static extern bool PostMessage(System.IntPtr window, uint message, System.IntPtr a, System.IntPtr b);
+      [DllImport("kernel32.dll")] static extern System.IntPtr OpenThread(uint access, bool inherit, uint thread);
+      [DllImport("kernel32.dll")] static extern uint SuspendThread(System.IntPtr thread);
+      [DllImport("kernel32.dll")] static extern uint ResumeThread(System.IntPtr thread);
+      [DllImport("kernel32.dll")] static extern bool CloseHandle(System.IntPtr handle);
+      static bool Close(System.IntPtr window) {
+        return PostMessage(window, 0x10, System.IntPtr.Zero, System.IntPtr.Zero);
+      }
+      public static bool Run(string title, bool pause) {
+        System.IntPtr main = FindWindow(null, title);
+        uint process;
+        uint thread = GetWindowThreadProcessId(main, out process);
+        System.IntPtr hidden = System.IntPtr.Zero;
+        uint owner = 0;
+        do {
+          hidden = FindWindowEx(System.IntPtr.Zero, hidden, "Tao Thread Event Target", null);
+          if (hidden != System.IntPtr.Zero) GetWindowThreadProcessId(hidden, out owner);
+        } while (hidden != System.IntPtr.Zero && owner != process);
+        if (main == System.IntPtr.Zero || hidden == System.IntPtr.Zero) throw new System.Exception("No window");
+        Close(main);
+        if (!pause) {
+          System.Diagnostics.Stopwatch time = System.Diagnostics.Stopwatch.StartNew();
+          while (IsWindowVisible(main)) {
+            if (time.ElapsedMilliseconds > 10000) throw new System.Exception("The window stays");
+          }
+          return Close(hidden);
+        }
+        // The program takes the message at once, and asks the page 100 ms later.
+        System.Threading.Thread.Sleep(50);
+        System.IntPtr handle = OpenThread(2, false, thread);
+        if (handle == System.IntPtr.Zero || SuspendThread(handle) == 0xFFFFFFFF) throw new System.Exception("No thread");
+        try {
+          bool isThere = Close(hidden);
+          System.Threading.Thread.Sleep(4000);
+          return isThere;
+        } finally {
+          ResumeThread(handle);
+          CloseHandle(handle);
+        }
+      }'
+    [AiHub.Closing]::Run($name, ${state === 'waiting' ? '$true' : '$false'})`) === 'True';
+
+/**
  * Lets a script ask which process is in front and which kind of window has the keyboard focus.
  * The output of the tests is public, so it names no window titles.
  */

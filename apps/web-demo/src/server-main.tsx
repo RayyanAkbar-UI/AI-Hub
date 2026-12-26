@@ -123,6 +123,7 @@ const Workspace = ({
   const service = useMemo(
     (): RunService => ({
       statement: client.statement,
+      refreshCredits: client.refreshCredits,
       space: client.space,
       gone: client.gone,
       creditsOf: client.creditsOf,

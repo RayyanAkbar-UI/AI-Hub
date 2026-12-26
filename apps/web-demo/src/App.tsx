@@ -37,7 +37,13 @@ export const App = ({
 }) => {
   const { t, intro, adoptEpoch } = usePreferences();
   const workspace = useWorkspace(client, adoptEpoch, extension?.service);
-  const workflows = useWorkflows(client, workspace.state, costOf, workspace.change);
+  const workflows = useWorkflows(
+    client,
+    workspace.state,
+    costOf,
+    workspace.change,
+    extension?.service.refreshCredits,
+  );
   const { temporary } = workspace;
   const [instructionEdits, setInstructionEdits] = useInstructionEdits(workspace.state?.epoch);
   const extraPages = extension?.pages ?? NO_PAGES;

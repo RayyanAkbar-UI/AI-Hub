@@ -6,6 +6,7 @@ import {
   chooseTheme,
   expect,
   openView,
+  runTask,
   skipIntroduction,
   test,
   type Locale,
@@ -359,6 +360,55 @@ for (const locale of ['id', 'en'] as const) {
       await expect(page.getByText(t('workflow.spent', { used: 5, accepted: 30 }))).toBeVisible();
       await expect(page.locator('.credits')).toContainText('11');
     });
+
+    for (const isSeen of [true, false]) {
+      test(`starts nothing if one step no longer fits the balance, ${isSeen ? 'seen' : 'not seen yet'}`, async ({
+        page,
+        context,
+      }) => {
+        const { t, status, saveExample, input, check, accept } = actions(page, locale);
+        const blocked = (credits: number) =>
+          t('workflow.stepAboveBalance', { needed: 15, credits });
+        await saveExample();
+        await leaveCredits(page, 16);
+        await page.reload();
+        await input.fill('Kedai');
+        await check();
+        // Each step fits, only all of them together do not.
+        await expect(page.getByText(t('workflow.aboveBalance', { credits: 16 }))).toBeVisible();
+        await expect(accept(30)).toHaveAttribute('aria-disabled', 'false');
+
+        const left = isSeen ? 11 : 14;
+        if (isSeen) {
+          const other = await context.newPage();
+          await openView(other, '#chat/new');
+          await runTask(other, locale, 'Lain');
+        } else {
+          // The page hears nothing of this, and still shows the balance of before.
+          await leaveCredits(page, left);
+          await expect(page.locator('.credits')).toContainText('16');
+          await accept(30).click();
+          await expect(status).toHaveText(t('workflow.balanceChanged'));
+        }
+        await expect(page.locator('.credits')).toContainText(String(left));
+        await expect(page.getByRole('alert')).toHaveText(blocked(left));
+        await expect(page.getByText(t('workflow.aboveBalance', { credits: left }))).toHaveCount(0);
+        await expect(accept(30)).toHaveAttribute('aria-disabled', 'true');
+        await expect(accept(30)).toHaveAccessibleDescription(blocked(left));
+        await expectAccessible(page, 'a start that is blocked');
+        await accept(30).focus();
+        await page.keyboard.press('Enter');
+        await expect(page).toHaveURL(/#workflows\/start\//);
+
+        // A new check names the step.
+        await check();
+        await expect(page.getByText(t('workflow.totalUnknown'))).toBeVisible();
+        await expect(page.locator('.credits')).toContainText(String(left));
+        await page.goto('/#workflows');
+        await expect(page.locator('a[href*="workflows/start/"]')).toHaveCount(1);
+        await expect(page.locator('.cards')).toHaveCount(0);
+      });
+    }
 
     test('works by keyboard, with names for everything', async ({ page }) => {
       const { t, step, button } = actions(page, locale);
