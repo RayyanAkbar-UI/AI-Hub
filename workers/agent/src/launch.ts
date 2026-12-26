@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { chromium, type BrowserContext, type Page } from 'playwright-core';
 
 const LAUNCH_LIMIT_MS = 20_000;
-export const PROFILE_PREFIX = 'ai-hub-browser-';
+const PROFILE_PREFIX = 'ai-hub-browser-';
 
 /** The settings of the server, such as its database addresses, must not reach the browser. */
 const environmentFor = (folder: string): Record<string, string> => {

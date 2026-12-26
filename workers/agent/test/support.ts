@@ -1,8 +1,7 @@
 import type { FormValue, PracticeSite, SiteReply } from '@ai-hub/fixtures';
 import { readdirSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { findBrowser } from '../src/find-browser.ts';
-import { launchBrowser, PROFILE_PREFIX, type LaunchedBrowser } from '../src/launch.ts';
+import { launchBrowser, type LaunchedBrowser } from '../src/launch.ts';
 import { createSession } from '../src/session.ts';
 
 export const ORIGIN = 'https://uji.example';
@@ -48,9 +47,6 @@ export const createSite = (
   };
   return { site, opened, submitted };
 };
-
-export const profileFolders = (): string[] =>
-  readdirSync(tmpdir()).filter((name) => name.startsWith(PROFILE_PREFIX));
 
 /** Processes of this computer whose command names this text. Only on Linux. */
 export const processesWith = (text: string): string[] =>

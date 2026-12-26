@@ -11,9 +11,10 @@ import {
 } from '@ai-hub/contracts';
 import { createBrowserWorker } from '@ai-hub/agent';
 import { canRunPostgres } from '@ai-hub/storage/test-cluster';
-import { readdirSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { join } from 'node:path';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createEngine } from '../src/engine.ts';
 import {
   createFakeBrowser,
@@ -576,15 +577,16 @@ describe.skipIf(!canRunPostgres)('without a browser on the computer', () => {
 });
 
 describe.skipIf(!canRunPostgres)('with the real browser', () => {
-  const profiles = () => readdirSync(tmpdir()).filter((name) => name.startsWith('ai-hub-browser-'));
-
   it.each(['id', 'en'] as const)(
     'the whole task works in "%s", and leaves nothing behind',
     async (locale) => {
-      const before = profiles();
       const server = await createTestServer({
         engine: createEngine({ pauseMs: 1, browser: createBrowserWorker() }),
       });
+      // Its own, because the tests of the browser run at the same time and have profiles as well.
+      const folder = mkdtempSync(join(tmpdir(), 'ai-hub-profiles-'));
+      vi.stubEnv('TMPDIR', folder);
+      let left: readonly string[];
       try {
         const person = await server.addPerson(100);
         const language = { uiLocale: locale, responseLanguage: locale };
@@ -611,10 +613,16 @@ describe.skipIf(!canRunPostgres)('with the real browser', () => {
         await expect
           .poll(async () => (await jobOf(person, open)).status, { timeout: 30_000 })
           .toBe('waiting_approval');
+        // The one of the open task, and a folder of Playwright.
+        const names = readdirSync(folder).map((name) => name.replace(/-[^-]+$/, ''));
+        expect(names.sort()).toEqual(['ai-hub-browser', 'playwright-artifacts']);
       } finally {
         await server.stop();
+        vi.unstubAllEnvs();
+        left = readdirSync(folder);
+        rmSync(folder, { recursive: true, force: true });
       }
-      expect(profiles()).toEqual(before);
+      expect(left).toEqual([]);
     },
     90_000,
   );
