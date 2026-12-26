@@ -285,11 +285,10 @@ describe.skipIf(!canRunPostgres)('a browser task on the server', () => {
     );
 
     it.each(['before', 'after'] as const)(
-      'can be ended again if the first answer is lost (%s the commit)',
+      'is ended also if the answer from the database is lost (%s the commit)',
       async (moment) => {
         const { person, id } = await paused();
         server.breakNextCommit('run.resumed', moment);
-        expect((await resume(person, id)).status).toBe(500);
         expect((await resume(person, id)).status).toBe(200);
         await decide(person, id, 'approve');
         const kinds = kindsOf(await person.events(id));
@@ -297,6 +296,86 @@ describe.skipIf(!canRunPostgres)('a browser task on the server', () => {
         expect(kinds.at(-1)).toBe('run.completed');
       },
     );
+
+    describe('that is ended while it is still being stored', () => {
+      const wait = (milliseconds: number) =>
+        new Promise((resolve) => setTimeout(resolve, milliseconds));
+      /** The pause is stored, and the server learns that only 300 ms after `meanwhile` began. */
+      const raced = async (meanwhile: (person: Person, id: Uuid) => Promise<Response>[]) => {
+        const { person, id, release } = await held();
+        let answers: Promise<Response>[] = [];
+        server.breakNextCommit('run.paused', 'held', async () => {
+          answers = meanwhile(person, id);
+          await wait(300);
+        });
+        const paused = pause(person, id);
+        await wait(100);
+        release();
+        expect((await paused).status).toBe(200);
+        const statuses = (await Promise.all(answers)).map(({ status }) => status);
+        return { person, id, statuses };
+      };
+      const expectOneOf = (events: readonly RunEvent[]) => {
+        expect(events.map(({ seq }) => seq)).toEqual(events.map((_, index) => index + 1));
+        const pauses = kindsOf(events).filter((kind) => /^run\.(?:paused|resumed)$/.test(kind));
+        expect(pauses).toEqual(['run.paused', 'run.resumed']);
+        expect(kindsOf(events).filter((kind) => kind === 'tool.approval_required')).toHaveLength(1);
+        expect(events.at(-1)?.kind).toBe('run.completed');
+      };
+
+      it('goes on at once', async () => {
+        const { person, id, statuses } = await raced((...run) => [resume(...run)]);
+        expect(statuses).toEqual([200]);
+        // Waits for one second at most, and not for the end of the pause.
+        await decide(person, id, 'approve');
+        expectOneOf(await person.events(id));
+        expect(browser.calls.filter((call) => call === 'send')).toHaveLength(1);
+      });
+
+      it('goes on once, also if two tabs ask for it', async () => {
+        const { person, id, statuses } = await raced((...run) => [resume(...run), resume(...run)]);
+        expect(statuses).toEqual([200, 200]);
+        await decide(person, id, 'approve');
+        expectOneOf(await person.events(id));
+        expect(browser.calls.filter((call) => call === 'send')).toHaveLength(1);
+      });
+
+      it('does not begin at all if the person was faster', async () => {
+        const { person, id, release } = await held();
+        const paused = pause(person, id);
+        await wait(100);
+        expect((await resume(person, id)).status).toBe(200);
+        expect(await refusalOf(await paused)).toEqual(REFUSED);
+        release();
+        await decide(person, id, 'approve');
+        const events = await person.events(id);
+        expect(kindsOf(events)).not.toContain('run.paused');
+        expect(events.at(-1)?.kind).toBe('run.completed');
+      });
+
+      it('leaves the next pause alone if the end of the first one is told twice', async () => {
+        const { person, id } = await paused();
+        const gate = holdAt('fill');
+        let late: Promise<Response> | undefined;
+        server.breakNextCommit('run.resumed', 'held', async () => {
+          late = resume(person, id);
+          await wait(200);
+        });
+        expect((await resume(person, id)).status).toBe(200);
+        await gate.reached;
+        const second = pause(person, id);
+        gate.release();
+        expect((await second).status).toBe(200);
+        expect((await late)?.status).toBe(200);
+        const calls = [...browser.calls];
+        await wait(300);
+        expect((await jobOf(person, id)).status).toBe('paused');
+        expect(browser.calls).toEqual(calls);
+        await resume(person, id);
+        await decide(person, id, 'deny');
+        expect((await person.events(id)).at(-1)?.kind).toBe('run.completed');
+      });
+    });
 
     it('ends the task when the server is shut down', async () => {
       const { person, id } = await paused();
@@ -365,6 +444,28 @@ describe.skipIf(!canRunPostgres)('a pause that nobody ends', () => {
     expect(await refusalOf(await resume(person, id))).toEqual(REFUSED);
     expect(await balanceOf(person)).toMatchObject({ reserved: 0, settled: 0 });
   });
+
+  it('has a time of its own, which the pause before it does not end', async () => {
+    const person = await server.addPerson(100);
+    const { id } = await start(person, agent());
+    expect((await pause(person, id)).status).toBe(200);
+    const first = (await storedEvents(person, id)).find(({ kind }) => kind === 'run.paused');
+    const expiresAt = first?.kind === 'run.paused' ? Date.parse(first.payload.expiresAt) : 0;
+    // Stored just in time, but the server hears of it only after the time is over.
+    await new Promise((resolve) => setTimeout(resolve, expiresAt - 250 - Date.now()));
+    server.breakNextCommit(
+      'run.resumed',
+      'held',
+      () => new Promise((resolve) => setTimeout(resolve, 400)),
+    );
+    expect((await resume(person, id)).status).toBe(200);
+    expect((await pause(person, id)).status).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect((await jobOf(person, id)).status).toBe('paused');
+    expect((await resume(person, id)).status).toBe(200);
+    await decide(person, id, 'deny');
+    expect((await person.events(id)).at(-1)?.kind).toBe('run.completed');
+  }, 20_000);
 
   it('has one end if the person comes at the same time', async () => {
     for (const early of [30, 10, 0, -10]) {

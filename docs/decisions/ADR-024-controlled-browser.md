@@ -46,7 +46,7 @@ ADR-023 fixes the actions, the limits and the approval of a browser task. It lea
 ### Pause
 
 - `POST /runs/:id/pause` answers when the task stands still, before its next action or, in research, before its next stage. It is refused with `INVALID_INPUT` if the task waits for an approval, writes its report, or has ended. `POST /runs/:id/resume` lets it go on. Both can be repeated.
-- The status `paused` and the events `run.paused` and `run.resumed` are stored in one transaction each. The database decides whether the person or the end of the 10 minutes came first.
+- The status `paused` and the events `run.paused` and `run.resumed` are stored in one transaction each. The database decides whether the person or the end of the 10 minutes came first. In the server, beginning a pause, going on and the end of the time take turns for each task. So going on is never lost while the pause is still being stored, and the end of an earlier pause does not touch a later one.
 - The time of the whole task stands still during a pause. After 10 minutes the task is `cancelled` with the reason `timeout`, and costs only what was delivered.
 - If the server is shut down during a pause, the task fails and costs nothing. After a crash its credits stay held, as for every open task (ADR-013).
 - Migration `0005_paused_runs.sql` allows the status `paused`, for research and browser tasks only. It changes no stored row.

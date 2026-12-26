@@ -411,7 +411,7 @@ export interface TestServer {
   readonly breakNextCommit: (
     marker: string,
     moment: CommitFault,
-    /** Runs between the commit and the loss of its answer. Only for `after`. */
+    /** Runs between the commit and the loss of its answer. Only for `after` and `held`. */
     meanwhile?: () => Promise<unknown>,
   ) => void;
   /** Locks the row of a run, so that everything that wants to change it has to wait in turn. */
@@ -431,7 +431,8 @@ const freePort = async (): Promise<number> => {
   return port;
 };
 
-export type CommitFault = 'before' | 'after';
+/** `held`: nothing is lost, but the server hears of the stored transaction only after `meanwhile`. */
+export type CommitFault = 'before' | 'after' | 'held';
 
 interface Fault {
   readonly marker: string;
@@ -442,7 +443,8 @@ interface Fault {
 
 /**
  * Passes everything on to the database until it is told to break a connection: before the COMMIT
- * reaches the database, or after the database has answered it and before the server hears that.
+ * reaches the database, or after the database has answered it and before the server hears that. It
+ * can also only hold back that answer for a while.
  */
 const startFaultyRoute = async (databasePort: number) => {
   let armed: Fault | undefined;
@@ -477,7 +479,12 @@ const startFaultyRoute = async (databasePort: number) => {
       database.write(data);
     });
     database.on('data', (data) => {
-      if (isLastAnswer) void Promise.resolve(found?.meanwhile?.()).then(cut, cut);
+      if (isLastAnswer && found?.moment === 'held') {
+        const pass = (): void => void server.write(data);
+        isLastAnswer = false;
+        void Promise.resolve(found.meanwhile?.()).then(pass, pass);
+        found = undefined;
+      } else if (isLastAnswer) void Promise.resolve(found?.meanwhile?.()).then(cut, cut);
       else server.write(data);
     });
   });

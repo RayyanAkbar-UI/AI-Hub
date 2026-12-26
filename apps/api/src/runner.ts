@@ -63,15 +63,44 @@ type StopCause = 'user' | 'timeout' | 'pause_expired' | 'shutdown';
 /** An action that waits for a person. Undefined: the run was stopped before anybody decided. */
 type Approval = PromiseWithResolvers<DecidedEvent | undefined>;
 
+/** A pause that is stored. */
+interface OpenPause {
+  readonly expiresAt: number;
+  readonly resumed: PromiseWithResolvers<ResumedEvent>;
+}
+
 /** What a person can hold, and only before the next action. */
 interface Hold {
   /** A pause that was asked for and has not begun. Resolves with whether it did. */
   wanted?: PromiseWithResolvers<boolean> | undefined;
-  /** Open while the run is paused. */
-  resumed?: PromiseWithResolvers<ResumedEvent> | undefined;
+  /** Set while the run is paused. */
+  open?: OpenPause | undefined;
   /** The run waits for a decision, or no action follows. */
   isClosed: boolean;
+  /**
+   * Beginning a pause, ending it and its end by time take turns. So `open` always says what the
+   * database says, and nobody ends a pause that the run does not know yet, or a later one.
+   */
+  readonly inTurn: <T>(work: () => Promise<T>) => Promise<T>;
 }
+
+const createHold = (isClosed: boolean): Hold => {
+  let last: Promise<unknown> = Promise.resolve();
+  return {
+    isClosed,
+    inTurn: (work) => {
+      const turn = last.then(work);
+      last = turn.catch(() => undefined);
+      return turn;
+    },
+  };
+};
+
+/** Must be called in turn. */
+const goOn = (hold: Hold, event: ResumedEvent): void => {
+  hold.open?.resumed.resolve(event);
+  hold.open = undefined;
+};
 
 /** The time that a run may take. It stands still during a pause. */
 interface Clock {
@@ -144,6 +173,18 @@ const STORE_ATTEMPTS = 3;
 /** Together less than the 10 minutes that ADR-019 allows, with room for one failed attempt. */
 const TEMPORARY_SECONDS = 9 * 60;
 const CLEAN_UP_MS = 20_000;
+
+/** Only for what has the same effect every time. */
+const repeat = async <T>(work: () => Promise<T>): Promise<T> => {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await work();
+    } catch (error) {
+      if (attempt === STORE_ATTEMPTS) throw error;
+      await sleep(200 * attempt);
+    }
+  }
+};
 
 type NewEvent = {
   [K in RunEvent['kind']]: Pick<Extract<RunEvent, { kind: K }>, 'kind' | 'payload'>;
@@ -460,71 +501,72 @@ export const createRunner = (options: RunnerOptions): Runner => {
       hold.wanted?.resolve(false);
       hold.wanted = undefined;
     };
-    /** Ends the pause at its time, unless the person was faster. */
-    const expirePause = async (expiresAt: number, ends: AbortSignal): Promise<void> => {
+    /** Ends this pause at its time, unless the person was faster. A later one has its own time. */
+    const expirePause = async (pause: OpenPause, ends: AbortSignal): Promise<void> => {
+      const left = Math.max(0, pause.expiresAt - Date.now());
       try {
-        await sleep(Math.max(0, expiresAt - Date.now()), undefined, { signal: ends, ref: false });
+        await sleep(left, undefined, { signal: ends, ref: false });
       } catch {
         return;
       }
-      for (let attempt = 1; ; attempt += 1) {
+      await hold.inTurn(async () => {
+        if (hold.open !== pause) return;
         try {
-          const end = await endPause(app, ownerId, runId, { isTimeOver: true });
+          const end = await repeat(() => endPause(app, ownerId, runId, { isTimeOver: true }));
           // It was stored before, but nobody here heard of it.
-          if (end.kind === 'resumed') hold.resumed?.resolve(end.event);
+          if (end.kind === 'resumed') goOn(hold, end.event);
           else stop(end.kind === 'expired' ? 'pause_expired' : 'user');
-          return;
         } catch (error) {
-          if (attempt === STORE_ATTEMPTS) {
-            log('run.pause_failed', { runId, ...describeError(error) });
-            stop('pause_expired');
-            return;
-          }
-          await sleep(200 * attempt);
+          log('run.pause_failed', { runId, ...describeError(error) });
+          stop('pause_expired');
         }
+      });
+    };
+    /** Stores the pause that is wanted. Undefined if there is none, or if it did not begin. */
+    const beginPause = async (): Promise<OpenPause | undefined> => {
+      // It can have been taken back while this waited for its turn.
+      const { wanted } = hold;
+      if (!wanted || signal.aborted) return undefined;
+      try {
+        const paused = await pauseRun(app, ownerId, runId, pauseSeconds);
+        if (!paused) {
+          refusePause();
+          return undefined;
+        }
+        ({ seq } = paused);
+        const expiresAt = Date.parse(paused.payload.expiresAt);
+        const open: OpenPause = { expiresAt, resumed: Promise.withResolvers() };
+        hold.open = open;
+        hold.wanted = undefined;
+        wanted.resolve(true);
+        return open;
+      } catch (error) {
+        // It may have been stored all the same, so nothing goes on without knowing.
+        log('run.pause_failed', { runId, ...describeError(error) });
+        hold.wanted = undefined;
+        wanted.reject(error);
+        const end = await repeat(() => endPause(app, ownerId, runId, { isTimeOver: false }));
+        if (end.kind === 'resumed') ({ seq } = end.event);
+        return undefined;
       }
     };
     const pausing: Pausing = {
       next: async () => {
-        const { wanted } = hold;
-        if (!wanted || signal.aborted) return;
-        const resumed: NonNullable<Hold['resumed']> = Promise.withResolvers();
-        let expiresAt: number;
-        try {
-          const paused = await pauseRun(app, ownerId, runId, pauseSeconds);
-          if (!paused) {
-            refusePause();
-            return;
-          }
-          ({ seq } = paused);
-          expiresAt = Date.parse(paused.payload.expiresAt);
-          // Before anybody is told, because the person can go on at once.
-          hold.resumed = resumed;
-        } catch (error) {
-          // It may have been stored all the same, so nothing goes on without knowing.
-          log('run.pause_failed', { runId, ...describeError(error) });
-          const end = await endPause(app, ownerId, runId, { isTimeOver: false });
-          if (end.kind === 'resumed') ({ seq } = end.event);
-          hold.wanted = undefined;
-          wanted.reject(error);
-          return;
-        }
+        if (!hold.wanted || signal.aborted) return;
+        const pause = await hold.inTurn(beginPause);
+        if (!pause) return;
         clock.hold();
         const ended = new AbortController();
-        const ends = AbortSignal.any([signal, ended.signal]);
         const stopped = new Promise<undefined>((resolve) => {
           if (signal.aborted) resolve(undefined);
           signal.addEventListener('abort', () => resolve(undefined), { once: true });
         });
-        hold.wanted = undefined;
-        wanted.resolve(true);
         wake(runId);
-        void expirePause(expiresAt, ends);
+        void expirePause(pause, AbortSignal.any([signal, ended.signal]));
         try {
-          const event = await Promise.race([resumed.promise, stopped]);
+          const event = await Promise.race([pause.resumed.promise, stopped]);
           if (event) ({ seq } = event);
         } finally {
-          hold.resumed = undefined;
           ended.abort();
           clock.go();
         }
@@ -698,7 +740,7 @@ export const createRunner = (options: RunnerOptions): Runner => {
       };
       clock.go();
       const approvals: ActiveRun['approvals'] = new Map();
-      const hold: Hold = { isClosed: !PAUSABLE.has(request.taskType) };
+      const hold = createHold(!PAUSABLE.has(request.taskType));
       const parts = { approvals, hold, stop };
       const ended = work(ownerId, runId, request, controller, parts, clock, () => cause)
         .catch((error: unknown) => log('run.not_stored', { runId, ...describeError(error) }))
@@ -759,7 +801,7 @@ export const createRunner = (options: RunnerOptions): Runner => {
       const refuse = (): Refusal => new Refusal('INVALID_INPUT', 409);
       if (!found || found.signal.aborted) throw refuse();
       const { hold } = found;
-      if (!hold.resumed) {
+      if (!hold.open) {
         // The answer to the approval may have been stored a moment ago, so the run itself counts.
         if (hold.isClosed || isTerminalJobStatus(status)) throw refuse();
         hold.wanted ??= Promise.withResolvers();
@@ -775,15 +817,22 @@ export const createRunner = (options: RunnerOptions): Runner => {
       if (!found || found.signal.aborted || !PAUSABLE.has(run.taskType)) {
         throw new Refusal('INVALID_INPUT', 409);
       }
-      // A pause that has not begun yet is no longer wanted.
-      found.hold.wanted?.resolve(false);
-      found.hold.wanted = undefined;
-      const end = await endPause(app, ownerId, runId, { isTimeOver: false });
+      const { hold } = found;
+      const { wanted } = hold;
+      const end = await hold.inTurn(async () => {
+        // A pause that has not begun yet is no longer wanted. One that was asked for later is.
+        if (wanted && hold.wanted === wanted) {
+          hold.wanted = undefined;
+          wanted.resolve(false);
+        }
+        const ended = await repeat(() => endPause(app, ownerId, runId, { isTimeOver: false }));
+        if (ended.kind === 'resumed') goOn(hold, ended.event);
+        return ended;
+      });
       if (end.kind === 'expired') {
         found.stop('pause_expired');
         throw new Refusal('INVALID_INPUT', 409);
       }
-      if (end.kind === 'resumed') found.hold.resumed?.resolve(end.event);
       wake(runId);
       const current = await findRun(app, ownerId, runId);
       // The end of the time or a stop was first, so nothing goes on.
