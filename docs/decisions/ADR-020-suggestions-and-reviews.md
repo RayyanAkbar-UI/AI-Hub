@@ -92,6 +92,12 @@ The text goes at the first of three moments. None depends on the other two:
 - A reload, signing out, and a reset of the browser data, also in another tab, end it too. After a reload nobody can find a running task again. The server finishes it, charges it as usual and deletes its text.
 - The demo stores nothing but the new balance. Because no stored answer can show whether that write worked, it is tried once, and a failure is reported as `UNKNOWN_USAGE`.
 
+### With the request IDs of ADR-022
+
+- A request ID names one task for ever, also between a stored question and a temporary one. Using it for the other kind is refused with `details.reason = "request_changed"`. A page of the demo that is opened later cannot know the IDs of an earlier temporary chat, because nothing of them is stored.
+- A task of the demo that is found again after a reload names the instructions it was given, also if they are deleted now. If only its question was stored and the instructions are gone, it does not begin.
+- On the server, a temporary task that is sent again after a reload is the same run. It costs nothing more and has no text.
+
 ## Rejected
 
 | Alternative | Reason |

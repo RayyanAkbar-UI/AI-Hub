@@ -131,6 +131,38 @@ describe.skipIf(!canRunPostgres)('a temporary chat on the server page', { timeou
     // The time limit of the server deletes the text (`apps/api/test/temporary.test.ts`).
   });
 
+  it('costs nothing more and leaves nothing if its request is sent again after a reload', async () => {
+    const { profile, tab, client, end } = await enter();
+    const request = temporary();
+    const { id } = await begin(client, request);
+    await collect(client, id);
+    await end();
+    await expect(begin(client, request)).rejects.toMatchObject(refused('JOB_CANCELLED'));
+    await expect.poll(() => statusOf(profile, id), { timeout: 10_000 }).toBe(409);
+    await profile.closeTab(tab);
+    const later = (await profile.openTab()).client();
+    // The server knows the task, but its text is gone.
+    expect((await begin(later, request)).id).toBe(id);
+    expect(textIn(await collect(later, id))).toBe('');
+    expect(await runIds(profile)).toEqual([id]);
+    expect(await credits(profile)).toMatchObject({ settled: 5, reserved: 0 });
+    await expectNoTrace(profile);
+  });
+
+  it('refuses the request ID of a stored question', async () => {
+    const { profile, client, chat } = await enter();
+    const normal = task('Biasa');
+    await collect(client, (await begin(client, normal)).id);
+    const { clientRequestId } = normal;
+    await expect(begin(client, temporary(undefined, { clientRequestId }))).rejects.toMatchObject({
+      data: { code: 'INVALID_INPUT', details: { reason: 'request_changed' } },
+    });
+    expect(chat()).toBeNull();
+    expect((await client.loadState()).messages).toHaveLength(2);
+    expect(await credits(profile)).toMatchObject({ settled: 5, reserved: 0 });
+    expect(profile.written.join('\n')).not.toContain(PLANTED);
+  });
+
   it('gets the whole answer over lost connections before the text is deleted', async () => {
     const { profile, client, chat } = await enter();
     profile.cutStreams(1, 1, 2);

@@ -315,4 +315,42 @@ describe('a temporary chat in the demo', () => {
       refused('QUOTA_EXCEEDED'),
     );
   });
+
+  it('refuses a request ID that names a stored question, and the other way round', async () => {
+    const { openTab, stored, written } = setup();
+    const tab = openTab();
+    const normal = makeRequest({ isTemporary: undefined, prompt: 'Biasa' });
+    await collect(tab.client, (await begin(tab.client, normal)).id);
+    const before = await stored();
+    const { clientRequestId } = normal;
+    // Also on a page that has not started this question itself.
+    for (const { client, chat } of [tab, openTab()]) {
+      await expect(begin(client, makeRequest({ clientRequestId }))).rejects.toMatchObject({
+        data: { code: 'INVALID_INPUT', details: { reason: 'request_changed' } },
+      });
+      expect(chat()).toBeNull();
+    }
+    const own = makeRequest();
+    await collect(tab.client, (await begin(tab.client, own)).id);
+    await expect(
+      begin(tab.client, { ...normal, clientRequestId: own.clientRequestId }),
+    ).rejects.toMatchObject({ data: { details: { reason: 'request_changed' } } });
+    expect((await stored()).messages).toEqual(before.messages);
+    expect(written.join('\n')).not.toContain(PLANTED);
+  });
+
+  it('knows the cost of its tasks, also of a stopped one', async () => {
+    const { openTab } = setup();
+    const tab = openTab();
+    const job = await begin(tab.client);
+    await collect(tab.client, job.id);
+    expect(await tab.client.costOf(job.id)).toEqual({ kind: 'simulated', simulatedCredits: 5 });
+    const held = openTab({ isHeld: true });
+    const stopped = await begin(held.client);
+    await held.client.cancel(stopped.id);
+    expect(await held.client.costOf(stopped.id)).toEqual({
+      kind: 'simulated',
+      simulatedCredits: 0,
+    });
+  });
 });

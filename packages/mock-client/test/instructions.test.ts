@@ -278,4 +278,39 @@ describe('a task with instructions in the demo', () => {
     tab.release();
     expect((await collect(tab.client, runId)).at(-1)?.kind).toBe('run.completed');
   });
+
+  /** The same request again on a page that was opened later. */
+  const repeat = async (client: AiHubClient, request: TaskRequest) => {
+    const { epoch } = await client.loadState();
+    return client.startRun({ request, estimateId: uuid(), epoch, draftEditId: uuid() });
+  };
+
+  it('is found again after a reload with what it was given, also if that is deleted now', async () => {
+    const { tab, id, openTab, stored } = await prepare();
+    const request = makeRequest({ instructionId: id });
+    const job = await begin(tab.client, request);
+    const events = await collect(tab.client, job.id);
+    await remove(tab, id);
+    const before = await stored();
+    const later = openTab().client;
+    expect((await repeat(later, request)).id).toBe(job.id);
+    const again = await collect(later, job.id);
+    const usedIn = (all: RunEvent[]) => all.find(({ kind }) => kind === 'context.used')?.payload;
+    expect(usedIn(again)).toEqual(usedIn(events));
+    expect(again.at(-1)).toMatchObject({ kind: 'run.completed' });
+    expect(await stored()).toEqual(before);
+  });
+
+  it('does not begin after a reload if the instructions are gone', async () => {
+    const { tab, id, openTab, stored } = await prepare({ isHeld: true });
+    const request = makeRequest({ instructionId: id });
+    // The page closes before the first answer is stored, so only the question is there.
+    await begin(tab.client, request);
+    const { client, instructions } = openTab();
+    await instructions.delete({ id, epoch: (await client.loadState()).epoch });
+    await expect(repeat(client, request)).rejects.toMatchObject(refused('INVALID_INPUT'));
+    const { messages, simulatedCreditBalance } = await stored();
+    expect(messages.map(({ role }) => role)).toEqual(['user']);
+    expect(simulatedCreditBalance).toBe(INITIAL_SIMULATED_CREDITS);
+  });
 });
