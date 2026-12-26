@@ -9,6 +9,7 @@ import {
   SuggestModelRequestSchema,
   TaskRequestSchema,
   type AiHubClient,
+  type Charge,
   type Estimate,
   type Job,
   type JobStatus,
@@ -47,18 +48,32 @@ import {
 } from '@ai-hub/orchestrator';
 import { createMockProvider, requireModel, type MockProviderOptions } from '@ai-hub/providers';
 import {
+  changedRequest,
   createEmptyState,
   createLocalState,
   createSampleFiles,
+  createStepGuard,
+  createWorkflowStore,
   hasAnswer,
   isAsked,
   isStateReset,
   requireContext,
+  stepOf,
   withAnswers,
+  withEndedStep,
   withQuestion,
   type AnswerPlace,
 } from './local-state.ts';
 import type { StateStore } from './state-store.ts';
+import {
+  endOf,
+  eventsOf,
+  idsOf,
+  isOtherTask,
+  missingEvents,
+  type TaskIds,
+  withoutCompletion,
+} from './stored-task.ts';
 import type { TabSignal } from './tab-signal.ts';
 
 export const INITIAL_SIMULATED_CREDITS = simulatedCredits(1_000);
@@ -90,6 +105,7 @@ const maxCredits = ({ plan, request: { maxCharge } }: Run): number =>
 interface Start {
   readonly epoch: Uuid;
   readonly payload: string;
+  readonly ids: TaskIds;
   readonly runId: Uuid;
   /** The user message, new or already stored. */
   readonly questionId: Uuid;
@@ -111,6 +127,8 @@ interface Approval {
 interface Run {
   job: Job;
   readonly plan: TaskPlan;
+  /** What was really taken from the balance. Null while a write may or may not be stored. */
+  booked: SimulatedCredits | null;
   /** What has been sent so far, in the form in which it is stored. */
   readonly record: TaskRecord;
   approval: Approval | undefined;
@@ -130,6 +148,14 @@ const placeOf = ({ start, conversationId }: Run): AnswerPlace => ({
   questionId: start.questionId,
   conversationId,
 });
+
+export interface MockClient extends AiHubClient {
+  /**
+   * What a task of this tab has really cost, however it ended. Null while it runs, for a task that
+   * this tab does not know, and if nobody can tell whether the charge was stored.
+   */
+  readonly costOf: (runId: Uuid) => Promise<Charge | null>;
+}
 
 const defaultWait = (milliseconds: number, signal: AbortSignal): Promise<void> =>
   new Promise((resolve) => {
@@ -156,7 +182,7 @@ const defaultWait = (milliseconds: number, signal: AbortSignal): Promise<void> =
  * write is one transaction that first compares the stored epoch, and the order of the commits
  * decides every race.
  */
-export const createMockClient = (options: MockClientOptions): AiHubClient => {
+export const createMockClient = (options: MockClientOptions): MockClient => {
   const now = options.now ?? (() => new Date());
   const newId = options.newId ?? (() => crypto.randomUUID());
   const wait = options.wait ?? defaultWait;
@@ -229,6 +255,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
   };
 
   const onPublish = (state: LocalState): void => {
+    guard.note(state);
     forgetOlderWork(state.epoch);
     // The conversation was deleted, here or in another tab.
     for (const run of runs.values()) {
@@ -236,7 +263,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
     }
   };
 
-  const { methods, fail, timestamp, enqueue, requireEpoch, commit } = createLocalState<LocalState>({
+  const local = createLocalState<LocalState>({
     store: options.store,
     signal: options.signal,
     now,
@@ -248,6 +275,8 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
     }),
     onPublish,
   });
+  const { methods, fail, timestamp, enqueue, requireEpoch, commit } = local;
+  const guard = createStepGuard(fail);
 
   const parseRequest = (input: TaskRequest): TaskRequest => {
     const parsed = TaskRequestSchema.safeParse(input);
@@ -316,23 +345,138 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
     }
   };
 
-  /** What the run has written so far, stored below its question. */
-  const withRunAnswers = (state: LocalState, run: Run): LocalState =>
-    withAnswers(state, placeOf(run), run.record, timestamp());
+  /** Another tab has stored a different task with the same `clientRequestId`. */
+  const isTaken = ({ messages }: LocalState, { ids }: Start): boolean =>
+    messages.some(
+      ({ id, runId }) =>
+        isOtherTask(id, ids.question) || (runId !== undefined && isOtherTask(runId, ids.run)),
+    );
 
-  /** The charge and all answers are one write. If a stop was stored first, nothing changes. */
+  /** What the run has written, stored below its question. */
+  const withRunAnswers = (
+    state: LocalState,
+    run: Run,
+    record: Pick<TaskRecord, 'answers' | 'citations'>,
+  ): LocalState =>
+    isTaken(state, run.start) ? state : withAnswers(state, placeOf(run), record, timestamp());
+
+  /** For every end but the completion. Also ends the step of a workflow that has asked for it. */
+  const withRunEnd = (state: LocalState, run: Run, error: AiHubError | null): LocalState =>
+    withEndedStep(
+      withRunAnswers(state, run, {
+        ...run.record,
+        answers: () => withoutCompletion(run.record.answers(), run.plan),
+      }),
+      {
+        clientRequestId: run.request.clientRequestId,
+        runId: run.start.runId,
+        conversationId: run.conversationId,
+      },
+      error && error.data.code,
+      run.booked === null ? null : simulatedCharge(run.booked),
+      timestamp(),
+    );
+
+  const recordFor = (plan: TaskPlan, { answerIds }: Start, locale: Locale): TaskRecord =>
+    createTaskRecord(plan, answerIds, (outcome) => toolSummary(outcome, locale));
+
+  /** Its answers and its charge are stored. */
+  const finishCompleted = (run: Run, record: TaskRecord): void => {
+    const credits = record.credits();
+    run.booked = credits;
+    emit(run, {
+      kind: 'usage.reported',
+      payload: {
+        usage: {
+          providerRequestId: null,
+          reportedAt: timestamp(),
+          inputTokens: null,
+          outputTokens: null,
+          reasoningTokens: null,
+          cachedInputTokens: null,
+          toolCharge: run.plan.flow && simulatedCharge(run.plan.flow.credits),
+          totalCharge: simulatedCharge(credits),
+          priceVersion: MOCK_PRICE_VERSION,
+          status: 'confirmed',
+        },
+      },
+    });
+    const answers = record.answers();
+    setStatus(run, 'completed', {
+      resultRefs: [
+        ...answers.map(({ id: messageId }) => ({ type: 'message' as const, messageId })),
+        ...record
+          .artifacts()
+          .map(({ id: artifactId }) => ({ type: 'artifact' as const, artifactId })),
+      ],
+    });
+    const messageId = mainAnswer(run.plan, answers)?.id ?? null;
+    emit(run, { kind: 'run.completed', payload: { messageId } });
+  };
+
+  /**
+   * Whether this task has its end already, stored by another tab or before this page was opened. The
+   * first end that is stored is the only one, whatever this tab has seen of the task.
+   */
+  const hasStoredEnd = (state: LocalState, run: Run): boolean => {
+    const step = stepOf(state, run.request.clientRequestId);
+    return hasAnswer(state, placeOf(run)) || (step !== undefined && step.status !== 'running');
+  };
+
+  /**
+   * The same for a stop. If another tab has ended the step without knowing its cost, it has left the
+   * task to the tab that works on it, which still stores what there is of the text.
+   */
+  const hasFinalEnd = (state: LocalState, run: Run): boolean =>
+    hasStoredEnd(state, run) &&
+    (hasAnswer(state, placeOf(run)) || stepOf(state, run.request.clientRequestId)?.charge !== null);
+
+  /** Ends the run as it is stored, with the cost that was booked then. Writes nothing. */
+  const adopt = (run: Run, state: LocalState, ownError?: AiHubError): void => {
+    if (isFinished(run)) return;
+    const { plan, start, locale, request } = run;
+    const answers = state.messages.filter(({ runId }) => runId === start.runId);
+    // A task that was stopped before its first word is only known to its workflow. Otherwise the
+    // answers count: a step can also fail because its completed and paid task has no result.
+    const step = answers.length === 0 ? stepOf(state, request.clientRequestId) : undefined;
+    const failure =
+      ownError ??
+      fail(step?.errorCode ?? 'PROVIDER_FAILED', 'The simulated model failed earlier', true);
+    const record = recordFor(plan, start, locale);
+    const stored = eventsOf(answers, plan, state.citations, failure.data);
+    for (const event of stored) record.apply(event);
+    for (const event of missingEvents(run.events, stored)) emit(run, event);
+    const end = step ? (step.status === 'failed' ? 'failed' : 'stopped') : endOf(answers, plan);
+    if (end === 'completed') {
+      record.finish('completed');
+      finishCompleted(run, record);
+      return;
+    }
+    run.booked = simulatedCredits(0);
+    if (end === 'failed') finishFailed(run, failure);
+    else finishCancelled(run, 'user');
+  };
+
+  /** The charge and all answers are one write. If another end was stored first, it counts. */
   const complete = (run: Run): Promise<void> =>
     enqueue(async () => {
       if (isFinished(run)) return;
       run.record.finish('completed');
       const credits: SimulatedCredits = run.record.credits();
       let isTried = false;
+      let winner: LocalState | undefined;
       const write = (): Promise<void> =>
         commit(run.start.epoch, (state) => {
           if (isTried && !isAsked(placeOf(run), state)) {
             throw fail('UNKNOWN_USAGE', 'The question was deleted while its answer was stored');
           }
-          if (hasAnswer(state, placeOf(run)) || !isAsked(placeOf(run), state)) return state;
+          if (isTaken(state, run.start)) throw changedRequest(fail);
+          if (!isAsked(placeOf(run), state)) return state;
+          // Also if the first try was stored although it reported a failure.
+          if (hasStoredEnd(state, run)) {
+            winner = state;
+            return state;
+          }
           if (state.simulatedCreditBalance < credits) {
             throw fail('QUOTA_EXCEEDED', 'Another tab used the remaining credits');
           }
@@ -341,8 +485,9 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
             throw fail('PROVIDER_INVALID_RESPONSE', 'The charge is above the estimate', true);
           }
           isTried = true;
+          run.booked = null;
           return {
-            ...withRunAnswers(state, run),
+            ...withRunAnswers(state, run, run.record),
             simulatedCreditBalance: subtractSimulatedCredits(state.simulatedCreditBalance, credits),
           };
         });
@@ -361,44 +506,25 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
         }
         return;
       }
+      if (winner) {
+        adopt(run, winner);
+        return;
+      }
       // The commit found that the question was deleted, and has already ended the run.
-      if (isFinished(run)) return;
-      emit(run, {
-        kind: 'usage.reported',
-        payload: {
-          usage: {
-            providerRequestId: null,
-            reportedAt: timestamp(),
-            inputTokens: null,
-            outputTokens: null,
-            reasoningTokens: null,
-            cachedInputTokens: null,
-            toolCharge: run.plan.flow && simulatedCharge(run.plan.flow.credits),
-            totalCharge: simulatedCharge(credits),
-            priceVersion: MOCK_PRICE_VERSION,
-            status: 'confirmed',
-          },
-        },
-      });
-      const answers = run.record.answers();
-      setStatus(run, 'completed', {
-        resultRefs: [
-          ...answers.map(({ id: messageId }) => ({ type: 'message' as const, messageId })),
-          ...run.record
-            .artifacts()
-            .map(({ id: artifactId }) => ({ type: 'artifact' as const, artifactId })),
-        ],
-      });
-      const messageId = mainAnswer(run.plan, answers)?.id ?? null;
-      emit(run, { kind: 'run.completed', payload: { messageId } });
+      if (!isFinished(run)) finishCompleted(run, run.record);
     });
 
-  /** Keeps the partial answer without a charge. If the completion was stored first, does nothing. */
+  /** Keeps the partial answer without a charge. If the answers were stored first, they count. */
   const stop = (run: Run): Promise<void> =>
     enqueue(async () => {
       if (isFinished(run)) return;
+      let winner: LocalState | undefined;
       try {
-        await commit(run.start.epoch, (state) => withRunAnswers(state, run));
+        await commit(run.start.epoch, (state) => {
+          if (!hasFinalEnd(state, run)) return withRunEnd(state, run, null);
+          winner = state;
+          return state;
+        });
       } catch (error) {
         if (isStateReset(error)) {
           finishCancelled(run, 'reset');
@@ -408,21 +534,28 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
         finishCancelled(run, 'user');
         throw error;
       }
-      finishCancelled(run, 'user');
+      if (winner) adopt(run, winner);
+      else finishCancelled(run, 'user');
     });
 
-  /** Keeps what there is, marked as failed and without a charge. */
+  /** Keeps what there is, marked as failed and without a charge. An end that is stored counts. */
   const failRun = (run: Run, error: AiHubError): Promise<void> =>
     enqueue(async () => {
       if (isFinished(run)) return;
       run.record.finish('failed');
+      let winner: LocalState | undefined;
       try {
-        await commit(run.start.epoch, (state) => withRunAnswers(state, run));
+        await commit(run.start.epoch, (state) => {
+          if (!hasStoredEnd(state, run)) return withRunEnd(state, run, error);
+          winner = state;
+          return state;
+        });
       } catch (storeError) {
         if (isStateReset(storeError)) finishCancelled(run, 'reset');
         // Otherwise the first problem is the one to report. Nothing was charged.
       }
-      finishFailed(run, error);
+      if (winner) adopt(run, winner, error);
+      else finishFailed(run, error);
     });
 
   /** The first decision counts. Later ones, and the time limit, change nothing. */
@@ -505,11 +638,28 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
   const begin = (start: Start, input: StartRunInput, request: TaskRequest): Promise<Job> =>
     enqueue(async () => {
       let conversationId = newId();
+      /** The state with the answers of this task, if it has ended before. */
+      let ended: LocalState | undefined;
       await commit(start.epoch, (state) => {
+        guard.require(request, state);
+        if (isTaken(state, start)) {
+          // The task that is stored can still be asked for.
+          starts.delete(`${start.epoch} ${request.clientRequestId}`);
+          throw changedRequest(fail);
+        }
+        // Below, only this very request is found, because its IDs follow from all of it. A task
+        // that has ended is the same one, whatever the list of models says by now.
+        const answer = state.messages.find(({ runId }) => runId === start.runId);
+        if (answer) {
+          conversationId = answer.conversationId;
+          ended = state;
+          return state;
+        }
         // An earlier attempt was stored, but its caller was told that it failed.
-        const stored = state.messages.find(({ id }) => id === start.questionId);
-        if (stored && !request.questionId) {
+        const stored = state.messages.find(({ id }) => id === start.ids.question);
+        if (stored) {
           conversationId = stored.conversationId;
+          requireRunnable(request);
           return state;
         }
         if (start.isTried) {
@@ -517,6 +667,7 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
           // Nobody can tell, so a deleted question must not return. A new request ID can start.
           throw fail('JOB_CANCELLED', 'The question of this request is no longer stored');
         }
+        requireRunnable(request);
         requireEstimate(input.estimateId, start);
         requireContext(request, state, fail);
         requireCredits(request, state);
@@ -555,7 +706,8 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
           cancelRequested: false,
         },
         plan,
-        record: createTaskRecord(plan, start.answerIds, (outcome) => toolSummary(outcome, locale)),
+        booked: simulatedCredits(0),
+        record: recordFor(plan, start, locale),
         approval: undefined,
         start,
         conversationId,
@@ -568,7 +720,12 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
       estimates.delete(input.estimateId);
       runs.set(run.job.id, run);
       const queued = run.job;
-      void execute(run);
+      if (ended) {
+        // It does not run again and costs nothing more.
+        setStatus(run, 'running');
+        emit(run, { kind: 'run.started', payload: { modelId: request.modelId, mode: 'mock' } });
+        adopt(run, ended);
+      } else void execute(run);
       return queued;
     });
 
@@ -606,22 +763,19 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
       const request = parseRequest(input.request);
       const payload = idempotencyPayload(request);
       const key = `${input.epoch} ${request.clientRequestId}`;
-      const known = starts.get(key);
-      // A task that has begun is the same one, whatever the list of models says by now.
-      const hasBegun = known && (known.pending !== undefined || runs.has(known.runId));
-      if (!hasBegun) requireRunnable(request);
-      const start: Start = known ?? {
+      const ids = idsOf(input.epoch, request.clientRequestId, payload);
+      const start: Start = starts.get(key) ?? {
         epoch: input.epoch,
         payload,
-        runId: newId(),
-        questionId: request.questionId ?? newId(),
-        answerIds: planTask(request).answers.map(() => newId()),
+        // All of them follow from the request, so that it finds its task again after a reload.
+        ids,
+        runId: ids.run,
+        questionId: request.questionId ?? ids.question,
+        answerIds: planTask(request).answers.map((_answer, index) => ids.answer(index)),
         isTried: false,
         pending: undefined,
       };
-      if (start.payload !== payload) {
-        throw fail('INVALID_INPUT', 'clientRequestId was reused with a different payload');
-      }
+      if (start.payload !== payload) throw changedRequest(fail);
       starts.set(key, start);
       const existing = runs.get(start.runId);
       if (existing) {
@@ -688,6 +842,13 @@ export const createMockClient = (options: MockClientOptions): AiHubClient => {
     getJob: async (runId) => requireRun(runId).job,
 
     ...methods,
+
+    workflows: createWorkflowStore(local),
+
+    costOf: async (runId) => {
+      const run = runs.get(runId);
+      return run && isFinished(run) && run.booked !== null ? simulatedCharge(run.booked) : null;
+    },
 
     ...createSampleFiles(fail),
   };

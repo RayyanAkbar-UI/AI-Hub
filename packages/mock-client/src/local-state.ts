@@ -18,9 +18,11 @@ import { findSample, loadSampleBytes, sampleArtifacts } from '@ai-hub/fixtures';
 import type { TaskRecord } from '@ai-hub/orchestrator';
 import { NewerDatabaseError, type StateStore } from './state-store.ts';
 import type { TabSignal } from './tab-signal.ts';
+import { withoutRunsOf } from './workflow-store.ts';
 
 export * from './state-store.ts';
 export * from './tab-signal.ts';
+export * from './workflow-store.ts';
 
 /** The part of a client that only concerns data in the browser. */
 export type LocalMethods = Pick<
@@ -95,7 +97,7 @@ export const createEmptyState = (newId: () => Uuid): LocalState => ({
 const textOf = ({ contentParts }: Message): string =>
   contentParts.map((part) => (part.type === 'text' ? part.text : '')).join('');
 
-/** Also removes citations that no other message uses. */
+/** Also removes citations that no other message uses, and the workflow runs that asked there. */
 export const withoutConversations = <S extends LocalState>(
   state: S,
   isDeleted: (conversation: LocalState['conversations'][number]) => boolean,
@@ -112,8 +114,16 @@ export const withoutConversations = <S extends LocalState>(
     conversations: state.conversations.filter(({ id }) => !deleted.has(id)),
     messages,
     citations: state.citations.filter(({ id }) => cited.has(id)),
+    workflowRuns: withoutRunsOf(state, deleted),
   };
 };
+
+/** A `clientRequestId` names one task for ever, so another one with the same ID is refused. */
+export const changedRequest = (fail: LocalStateService<LocalState>['fail']): AiHubError =>
+  new AiHubError({
+    ...fail('INVALID_INPUT', 'clientRequestId was reused with a different payload').data,
+    details: { reason: 'request_changed' },
+  });
 
 const hasNoteConsent = ({ consents }: LocalState): boolean =>
   consents.some((c) => c.purpose === 'project_memory' && c.revokedAt === null);

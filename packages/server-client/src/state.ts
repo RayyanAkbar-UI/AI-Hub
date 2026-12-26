@@ -24,6 +24,8 @@ export const OpenRunSchema = z.strictObject({
   /** The one of the question, once it is stored. */
   conversationId: UuidSchema,
   draftEditId: UuidSchema,
+  /** A step of a workflow. If its run is deleted, nothing of it may be stored any more. */
+  isStep: z.literal(true).optional(),
 });
 export type OpenRun = z.infer<typeof OpenRunSchema>;
 
