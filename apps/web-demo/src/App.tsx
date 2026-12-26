@@ -42,7 +42,7 @@ export const App = ({
     workspace.state,
     costOf,
     workspace.change,
-    extension?.service.refreshCredits,
+    extension?.service.readBalance,
   );
   const { temporary } = workspace;
   const [instructionEdits, setInstructionEdits] = useInstructionEdits(workspace.state?.epoch);

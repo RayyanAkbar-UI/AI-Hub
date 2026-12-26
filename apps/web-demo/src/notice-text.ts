@@ -17,6 +17,7 @@ export const isErrorNotice = (notice: Notice | null): boolean =>
   notice?.kind === 'workflow_changed' ||
   notice?.kind === 'workflow_run_limit' ||
   notice?.kind === 'workflow_balance' ||
+  notice?.kind === 'workflow_balance_unknown' ||
   (notice?.kind === 'ended' &&
     (typeof notice.ending === 'object' || notice.ending === 'not_stored'));
 
@@ -141,6 +142,8 @@ export const noticeText = (t: Translate, notice: Notice): string => {
       return t('workflow.runLimit');
     case 'workflow_run_deleted':
       return t('workflow.runDeleted');
+    case 'workflow_balance_unknown':
+      return t('workflow.balanceUnknown');
     case 'workflow_balance':
       return t('workflow.balanceChanged');
     case 'error':
