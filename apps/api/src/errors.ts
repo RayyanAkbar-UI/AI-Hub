@@ -83,8 +83,10 @@ export const toRefusal = (error: unknown): Refusal => {
     return new Refusal(...STORAGE[error.refusal]);
   }
   if (error instanceof AiHubError) {
-    const isChanged = error.data.details.reason === 'suggestion_changed';
-    return new Refusal(error.data.code, undefined, isChanged ? 'suggestion_changed' : undefined);
+    const { code, details } = error.data;
+    const { reason } = details;
+    const isKnown = reason === 'suggestion_changed' || reason === 'browser_not_installed';
+    return new Refusal(code, undefined, isKnown ? reason : undefined);
   }
   return new Refusal('SERVER_FAILED');
 };

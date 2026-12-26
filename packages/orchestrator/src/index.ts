@@ -1,3 +1,12 @@
+export type { BrowserWork, Pausing } from './browser/index.ts';
+export type {
+  ActResult,
+  BrowserSession,
+  BrowserWorker,
+  NotDone,
+  PageText,
+  PreparedForm,
+} from './browser/worker.ts';
 export { simulatedCharge } from './charge.ts';
 export {
   planMedia,

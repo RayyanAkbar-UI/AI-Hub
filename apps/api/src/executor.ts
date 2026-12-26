@@ -12,6 +12,7 @@ import type {
   Usage,
   Uuid,
 } from '@ai-hub/contracts';
+import type { Pausing } from '@ai-hub/orchestrator';
 import type { ContextPiece } from '@ai-hub/storage';
 
 /** What a run did between its start and its end. The server adds both, and the numbers. */
@@ -25,9 +26,13 @@ export type ExecutionUsage =
   | { readonly kind: 'none' }
   | { readonly kind: 'unknown' };
 
-/** Tells two causes of the same code apart. The page may rely on these values (ADR-018, ADR-019, ADR-022). */
+/** Tells two causes of the same code apart. The page may rely on these values (ADR-018 to ADR-023). */
 export type FailureReason =
-  'store_full' | 'suggestion_changed' | 'content_deleted' | 'request_changed';
+  | 'store_full'
+  | 'suggestion_changed'
+  | 'content_deleted'
+  | 'request_changed'
+  | 'browser_not_installed';
 
 export type ExecutionResult =
   | {
@@ -103,6 +108,11 @@ export interface RunExecutor {
      * Settles at the time that event names at the latest, or when the signal is aborted.
      */
     readonly decision: (toolCallId: Uuid) => Promise<ActionOutcome>;
+    /**
+     * Lets the person hold a research or browser task. The executor waits for `next` before every
+     * action, and calls `last` when no other one follows. Both do nothing for other tasks.
+     */
+    readonly pausing: Pausing;
     /**
      * Stores a file together with its `artifact.ready` event. The executor may repeat that event
      * for its own use, and the server does not store it twice. Throws AiHubError if there is no

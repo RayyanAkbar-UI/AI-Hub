@@ -10,6 +10,8 @@ import {
   type Usage,
   type Uuid,
 } from '@ai-hub/contracts';
+import { siteClaimsOf } from '@ai-hub/fixtures';
+import type { ActResult, BrowserWorker } from '@ai-hub/orchestrator';
 import { createPool } from '@ai-hub/storage';
 import { startCluster, type Cluster } from '@ai-hub/storage/test-cluster';
 import { spawn } from 'node:child_process';
@@ -211,6 +213,65 @@ export const createTestExecutor = (): TestExecutor => {
   };
 };
 
+export const SCREENSHOT = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+
+export interface FakeBrowser extends BrowserWorker {
+  /** Every action that a browser was asked for, and `open`, `send` and `close`. */
+  readonly calls: string[];
+}
+
+/**
+ * Stands in for the browser, so that tests of the server need none. It believes the plan and knows
+ * the texts of the practice site. The real one has its own tests in `workers/agent`.
+ */
+export const createFakeBrowser = (
+  onAct?: (type: string, signal: AbortSignal) => Promise<ActResult | undefined> | undefined,
+): FakeBrowser => {
+  const calls: string[] = [];
+  return {
+    calls,
+    isAvailable: () => true,
+    open: async (signal) => {
+      calls.push('open');
+      let url = '';
+      const act = async (type: string, result: () => ActResult): Promise<ActResult> => {
+        calls.push(type);
+        return (await onAct?.(type, signal)) ?? result();
+      };
+      return {
+        act: (action) =>
+          act(action.type, () => {
+            if (action.type === 'open') ({ url } = action);
+            if (action.type === 'follow_link')
+              url += url.endsWith('/en') ? '/workshop' : 'lokakarya';
+            if (action.type === 'screenshot') return { outcome: 'done', image: SCREENSHOT };
+            if (action.type !== 'read') return { outcome: 'done' };
+            const text = siteClaimsOf(url)
+              .map(({ excerpt }) => excerpt)
+              .join('\n');
+            return { outcome: 'done', page: { url, title: 'Halaman', text } };
+          }),
+        prepareForm: async (button) => ({
+          destination: `${url}/${url.includes('/en/') ? 'registration' : 'pendaftaran'}`,
+          button,
+          fields: [
+            { label: 'Nama peserta', name: 'nama', value: 'Peserta Contoh', isHidden: false },
+            { label: '', name: 'kegiatan', value: 'peta-kota', isHidden: true },
+          ],
+        }),
+        sendForm: () =>
+          act('send', () => {
+            url += url.includes('/en/') ? '/registration' : '/pendaftaran';
+            return { outcome: 'done' };
+          }),
+        close: async () => {
+          calls.push('close');
+        },
+      };
+    },
+  };
+};
+
 /**
  * Learns the decision about an action and then does nothing until it is stopped, so that a test
  * can end the server between the decision and everything that follows from it.
@@ -329,7 +390,10 @@ export interface TestServer {
   readonly executor: TestExecutor;
   readonly log: string[];
   /** Counts rows with the rights of the owner, so that nothing stays hidden. */
-  readonly count: (table: 'estimates' | 'reservations' | 'runs', person: Person) => Promise<number>;
+  readonly count: (
+    table: 'artifacts' | 'estimates' | 'reservations' | 'runs',
+    person: Person,
+  ) => Promise<number>;
   /** How many subjects have a counter of attempts, and the sum of all counters. */
   readonly countAttempts: () => Promise<{ readonly subjects: number; readonly total: number }>;
   /** Every row of every table as text, with the rights of the owner. */
@@ -347,12 +411,15 @@ export interface TestServer {
   readonly breakNextCommit: (
     marker: string,
     moment: CommitFault,
-    /** Runs between the commit and the loss of its answer. Only for `after`. */
+    /** Runs between the commit and the loss of its answer. Only for `after` and `held`. */
     meanwhile?: () => Promise<unknown>,
   ) => void;
   /** Locks the row of a run, so that everything that wants to change it has to wait in turn. */
   readonly holdRun: (runId: Uuid) => Promise<HeldRun>;
-  readonly crashDuring: (work: () => Promise<void>, executor?: 'stuck-engine') => Promise<void>;
+  readonly crashDuring: (
+    work: () => Promise<void>,
+    executor?: 'stuck-engine' | 'engine',
+  ) => Promise<void>;
   readonly stop: () => Promise<void>;
 }
 
@@ -364,7 +431,8 @@ const freePort = async (): Promise<number> => {
   return port;
 };
 
-export type CommitFault = 'before' | 'after';
+/** `held`: nothing is lost, but the server hears of the stored transaction only after `meanwhile`. */
+export type CommitFault = 'before' | 'after' | 'held';
 
 interface Fault {
   readonly marker: string;
@@ -375,7 +443,8 @@ interface Fault {
 
 /**
  * Passes everything on to the database until it is told to break a connection: before the COMMIT
- * reaches the database, or after the database has answered it and before the server hears that.
+ * reaches the database, or after the database has answered it and before the server hears that. It
+ * can also only hold back that answer for a while.
  */
 const startFaultyRoute = async (databasePort: number) => {
   let armed: Fault | undefined;
@@ -410,7 +479,12 @@ const startFaultyRoute = async (databasePort: number) => {
       database.write(data);
     });
     database.on('data', (data) => {
-      if (isLastAnswer) void Promise.resolve(found?.meanwhile?.()).then(cut, cut);
+      if (isLastAnswer && found?.moment === 'held') {
+        const pass = (): void => void server.write(data);
+        isLastAnswer = false;
+        void Promise.resolve(found.meanwhile?.()).then(pass, pass);
+        found = undefined;
+      } else if (isLastAnswer) void Promise.resolve(found?.meanwhile?.()).then(cut, cut);
       else server.write(data);
     });
   });
@@ -445,6 +519,7 @@ export const createTestServer = async (
     /** Used in place of the stand-in. */
     readonly engine?: RunExecutor;
     readonly pageDirectory?: string;
+    readonly pauseSeconds?: number;
   } = {},
 ): Promise<TestServer> => {
   const cluster = await startCluster();
@@ -476,6 +551,7 @@ export const createTestServer = async (
       graceMs: 1_500,
       ...(options.estimateSeconds !== undefined && { estimateSeconds: options.estimateSeconds }),
       ...(options.temporarySeconds !== undefined && { temporarySeconds: options.temporarySeconds }),
+      ...(options.pauseSeconds !== undefined && { pauseSeconds: options.pauseSeconds }),
       ...(options.cleanUpMs !== undefined && { cleanUpMs: options.cleanUpMs }),
     });
   try {

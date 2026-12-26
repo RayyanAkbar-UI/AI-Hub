@@ -510,6 +510,8 @@ describe.skipIf(!canRunPostgres)('local server', () => {
       ['GET', '/runs/:id', 'run'],
       ['GET', '/runs/:id/events', 'run'],
       ['POST', '/runs/:id/cancel', 'run'],
+      ['POST', '/runs/:id/pause', 'run'],
+      ['POST', '/runs/:id/resume', 'run'],
       ['POST', '/runs/:id/decision', 'run'],
       ['DELETE', '/runs/:id/content', 'run'],
       // `library.test.ts` has the tests between two people for these.

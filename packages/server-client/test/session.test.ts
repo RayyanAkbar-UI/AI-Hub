@@ -2,7 +2,11 @@ import { canRunPostgres } from '../../storage/test/cluster.ts';
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createEngine } from '../../../apps/api/src/engine.ts';
-import { createTestServer, type TestServer } from '../../../apps/api/test/support.ts';
+import {
+  createFakeBrowser,
+  createTestServer,
+  type TestServer,
+} from '../../../apps/api/test/support.ts';
 import { DeletionNotNotedError } from '../src/session.ts';
 import { begin, collect, createProfile, newPerson, task, type Profile } from './support.ts';
 
@@ -15,7 +19,9 @@ describe.skipIf(!canRunPostgres)('the session of a browser', () => {
     return profile;
   };
   beforeAll(async () => {
-    server = await createTestServer({ engine: createEngine({ pauseMs: 5 }) });
+    server = await createTestServer({
+      engine: createEngine({ pauseMs: 5, browser: createFakeBrowser() }),
+    });
   }, 60_000);
   afterEach(async () => {
     await Promise.all(profiles.splice(0).map((profile) => profile.close()));

@@ -31,6 +31,10 @@ export type LogEvent =
   | 'run.context_failed'
   /** A file could not be made, or storing it was interrupted. */
   | 'run.file_failed'
+  /** The browser of a task could not be started. */
+  | 'run.browser_failed'
+  /** A pause or its end could not be stored. */
+  | 'run.pause_failed'
   | 'run.not_stored'
   /** The text of a temporary run is still there. Tried again soon. */
   | 'run.content_not_deleted'

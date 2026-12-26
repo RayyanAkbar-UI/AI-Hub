@@ -8,6 +8,7 @@ import { join } from 'node:path';
 
 const INVENTORY = 'docs/decisions/DEPENDENCY-INVENTORY.md';
 const NOTICES = 'apps/web-demo/public/third-party-notices.txt';
+const SERVER_NOTICES = 'apps/api/THIRD-PARTY-NOTICES.txt';
 
 /** Reviewed in ADR-001. Adding one needs a new review. */
 const SHIPPED_LICENSES = new Set([
@@ -78,6 +79,25 @@ const licenseText = ({ path, name }: Package): string => {
   return readFileSync(join(path, file), 'utf8').replaceAll('\r\n', '\n').trim();
 };
 
+/**
+ * Controls the separate browser of the local server. It holds the code of others in its own files,
+ * so its notices belong to it. Nothing of it may get into the page, the Windows app or the extension.
+ */
+const BROWSER_CONTROL = 'playwright-core';
+
+/** Every license and notice file of a package, also those next to its bundled files. */
+const allNotices = ({ path }: Package): string =>
+  readdirSync(path, { recursive: true, encoding: 'utf8' })
+    .map((file) => file.replaceAll('\\', '/'))
+    .filter((file) => !file.startsWith('node_modules/'))
+    .filter((file) => /(?:^|\/)(?:licen[cs]e|notice|thirdpartynotices)|\.licen[cs]e$/i.test(file))
+    .sort()
+    .map((file) => {
+      const text = readFileSync(join(path, file), 'utf8').replaceAll('\r\n', '\n').trim();
+      return `${'-'.repeat(72)}\n${file}\n\n${text}\n`;
+    })
+    .join('\n');
+
 const table = (packages: readonly Package[]): string =>
   [
     '| Package | Version | License |',
@@ -106,6 +126,13 @@ if (rejected.length > 0) {
   process.exit(1);
 }
 
+if (shipped.some(({ name }) => name === BROWSER_CONTROL)) {
+  console.error(`${BROWSER_CONTROL} belongs to the local server only (ADR-024).`);
+  process.exit(1);
+}
+const browserControl = server.find(({ name }) => name === BROWSER_CONTROL);
+if (!browserControl) throw new Error(`${BROWSER_CONTROL} is not a package of the server`);
+
 const files = new Map([
   [
     INVENTORY,
@@ -123,12 +150,16 @@ License texts are published with the app in \`third-party-notices.txt\`.
 
 ${table(server)}
 
-Held to the same license list as the shipped packages.
+Held to the same license list as the shipped packages. \`${BROWSER_CONTROL}\` holds code of other projects, so its license and notice texts are in \`${SERVER_NOTICES}\`. AI Hub uses a browser that is installed already and brings none.
 
 ## Development and test only (${development.length})
 
 ${table(development)}
 `,
+  ],
+  [
+    SERVER_NOTICES,
+    `Third-party software that the local server of AI Hub uses to control its separate browser\n\n${browserControl.name} ${browserControl.version} (${browserControl.license})\n\n${allNotices(browserControl)}`,
   ],
   [
     NOTICES,

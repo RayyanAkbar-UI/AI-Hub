@@ -29,10 +29,12 @@ const missedAction = (events: readonly RunEvent[], locale: Locale): ContentPart 
   const { toolCallId } = approved.payload;
   const isDone = events.some(
     ({ kind, payload }) =>
-      kind === 'tool.progress' &&
-      payload.toolCallId === toolCallId &&
-      payload.completedSteps !== null &&
-      payload.completedSteps === payload.totalSteps,
+      // The controlled browser says itself what became of the form.
+      (kind === 'browser.step' && payload.step.action.type === 'submit') ||
+      (kind === 'tool.progress' &&
+        payload.toolCallId === toolCallId &&
+        payload.completedSteps !== null &&
+        payload.completedSteps === payload.totalSteps),
   );
   if (isDone) return undefined;
   const summary = createTranslator(locale)('server.actionMissed');
