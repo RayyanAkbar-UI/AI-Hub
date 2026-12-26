@@ -132,6 +132,26 @@ export const SAMPLE_FILES = [
     locale: 'en',
     outputFormat: 'video',
   },
+  {
+    id: 'a27f0000-0000-4000-8000-000000000025',
+    displayName: 'contoh-audio-nada.wav',
+    mime: 'audio/wav',
+    extension: 'wav',
+    sha256: '32e9ff4c24df69ab1715ae21e8606e319be039239a5e2344204a7641e15b1ccb',
+    sizeBytes: 192168,
+    locale: 'id',
+    outputFormat: 'audio',
+  },
+  {
+    id: 'a27f0000-0000-4000-8000-000000000026',
+    displayName: 'sample-audio-tones.wav',
+    mime: 'audio/wav',
+    extension: 'wav',
+    sha256: '56b1b92c86962e67ef9d78077e0bb61134c2d9440d85ec054ddac62d67fd72ab',
+    sizeBytes: 192168,
+    locale: 'en',
+    outputFormat: 'audio',
+  },
 ] as const;
 
 export const PREVIEW_FILES = [
@@ -271,4 +291,6 @@ export const FILE_MODULES: Readonly<Record<string, () => Promise<{ readonly defa
   'a27f0000-0000-4000-8000-000000000023': () =>
     import('./files/sample-coffee-event-video-preview-webp.ts'),
   'a27f0000-0000-4000-8000-000000000024': () => import('./files/sample-coffee-event-video-webm.ts'),
+  'a27f0000-0000-4000-8000-000000000025': () => import('./files/contoh-audio-nada-wav.ts'),
+  'a27f0000-0000-4000-8000-000000000026': () => import('./files/sample-audio-tones-wav.ts'),
 };

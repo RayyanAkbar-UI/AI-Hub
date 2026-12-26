@@ -33,20 +33,21 @@ const SIGNATURES: Readonly<Record<string, readonly [mime: string, start: string]
   png: ['image/png', '\x89PNG\r\n\x1a\n'],
   webm: ['video/webm', '\x1a\x45\xdf\xa3'],
   webp: ['image/webp', 'RIFF'],
+  wav: ['audio/wav', 'RIFF'],
 };
 
 describe('sample files', () => {
   it('exist for every format in both languages, with a preview', () => {
     for (const format of [...OUTPUT_FORMATS.create, ...OUTPUT_FORMATS.studio]) {
-      // Came with contract 2.9.0 and is refused until P5-02 builds it.
-      if (format === 'audio') continue;
       const [id, en] = [sampleFileFor(format, 'id'), sampleFileFor(format, 'en')];
       if (!id || !en) throw new Error(`No ${format} file`);
       expect(id.displayName).toMatch(/^contoh-/);
       expect(en.displayName).toMatch(/^sample-/);
       for (const artifact of [id, en]) {
         expect(sampleArtifacts).toContainEqual(artifact);
-        expect(previewOf(artifact).mime).toBe('image/webp');
+        // A sound has no picture. It plays itself.
+        if (format === 'audio') expect(artifact.previewArtifactId).toBeUndefined();
+        else expect(previewOf(artifact).mime).toBe('image/webp');
       }
     }
     expect(new Set(all.map(({ id }) => id)).size).toBe(all.length);

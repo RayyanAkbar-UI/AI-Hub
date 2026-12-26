@@ -24,6 +24,7 @@ import {
   type ModelSelection,
 } from '@ai-hub/providers';
 import { isSameCharge } from './charge.ts';
+import type { MediaWork } from './media.ts';
 import {
   planTask,
   SILENCE_LIMIT_SECONDS,
@@ -65,6 +66,8 @@ export interface RunTaskOptions {
   readonly file: Artifact | null;
   /** Creates a file instead of delivering a sample. */
   readonly document?: DocumentWork | undefined;
+  /** Creates images, a sound or a video instead of delivering a sample. */
+  readonly media?: MediaWork | undefined;
   /** What research reads. Without it, the practice pages. */
   readonly library?: PageLibrary | undefined;
   /** What the person's project gives to the task, apart from the question. */
@@ -124,7 +127,7 @@ const asData = ({ stage }: Answer, text: string): EarlierAnswer => ({ role: 'dat
  * Ends without an error if the signal is aborted.
  */
 export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBody> {
-  const { request, signal, newId, pause, document } = options;
+  const { request, signal, newId, pause, document, media } = options;
   const plan: TaskPlan = planTask(request, options.priceOf);
   const answers = plan.answers.map((answer, index): Answer => {
     const id = options.answerIds[index];
@@ -145,7 +148,7 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
     locale: options.locale,
     ...(options.given && { given: options.given }),
     ...(options.instruction !== undefined && { instruction: options.instruction }),
-    ...(document && { makesFile: true }),
+    ...((document ?? media) && { makesFile: true }),
   };
 
   const research =
@@ -204,6 +207,19 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
       },
       checking_file: async () => {
         await work.check();
+        return undefined;
+      },
+    };
+  };
+
+  /** Every step makes one part. */
+  const mediaSteps = (work: MediaWork): Partial<Record<DemoStage, StepWork>> => {
+    let missing = plan.flow?.stages.length ?? 0;
+    return {
+      rendering: async () => {
+        await work.build();
+        missing -= 1;
+        if (missing === 0) await work.check();
         return undefined;
       },
     };
@@ -415,7 +431,11 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
     const { stages, capability, approval } = flow;
     const toolCallId = newId();
     const totalSteps = stages.length;
-    const work = document ? documentSteps(document) : research ? researchSteps(research) : {};
+    const work = {
+      ...(document && documentSteps(document)),
+      ...(media && mediaSteps(media)),
+      ...(research && researchSteps(research)),
+    };
     let outcome: ApprovalOutcome | undefined;
     yield { kind: 'tool.requested', payload: { toolCallId, capability } };
     for (const [completedSteps, stage] of stages.entries()) {
@@ -521,5 +541,10 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
   // Last, so that a stop or a failure of the answer leaves no file behind.
   if (document && !isStopped()) {
     yield { kind: 'artifact.ready', payload: { artifact: await document.store() } };
+  }
+  if (media && !isStopped()) {
+    for (const artifact of await media.store()) {
+      yield { kind: 'artifact.ready', payload: { artifact } };
+    }
   }
 }

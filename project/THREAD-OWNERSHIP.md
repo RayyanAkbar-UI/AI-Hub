@@ -82,3 +82,8 @@ Phase 5, approved by COORD on 2026-12-26. Not founder approvals.
 |---|---|---|
 | P5-02, step A | `packages/mock-client/package.json`, `pnpm-lock.yaml` | One workspace link to `packages/workflow`, for the check that a decided time belongs to its schedule. No new package. |
 | P5-02, step A | `apps/web-demo/src/voice-*.ts` | The module for voice, without screens |
+| P5-02, step B | `workers/media/package.json`, `apps/api/package.json`, `pnpm-lock.yaml` | The new workspace package and the link of the server to it. No package from outside. |
+| P5-02, step B | `packages/storage/src/library.ts` | `storeArtifacts` and `requireRoomForAll` for several files at once. `storeArtifact` and `requireRoomFor` call them and keep their signatures. |
+| P5-02, step B | `packages/providers/src/mock-provider.ts` | One line that passes the media options to the prepared text |
+| P5-02, step B | both catalogs, `packages/i18n/src/params.ts`, `apps/web-demo/src/server-texts.ts` | Six keys `media.*` for the names, metadata and previews of the files, and `created.mediaIntro`, because the Studio view of the server page said that no new media is created |
+| P5-02, step B | `docs/decisions/README.md` | Records of the merge of PR 53, and the row of ADR-025 |

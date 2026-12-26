@@ -1,5 +1,12 @@
 export { simulatedCharge } from './charge.ts';
 export {
+  planMedia,
+  PRICED_SECONDS,
+  type MediaFormat,
+  type MediaPlan,
+  type MediaWork,
+} from './media.ts';
+export {
   capabilitiesOf,
   estimateTask,
   modelIdsOf,

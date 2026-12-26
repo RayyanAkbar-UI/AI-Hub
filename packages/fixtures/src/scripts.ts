@@ -1,4 +1,5 @@
 import type { AnswerStage, Locale } from '@ai-hub/contracts';
+import { isPreparedMedia, mediaDifference, mediaText } from './media.ts';
 import { DEMO_RESULTS, hasResult } from './results.ts';
 import {
   SCRIPT_LABEL,
@@ -23,16 +24,12 @@ const NOT_READ: Localized<string> = {
   en: 'This demo does not read your instructions, so the content does not follow your request. ',
 };
 
-type GeneralTask = Exclude<ScriptedTask, 'ask' | 'compare' | 'council'>;
+type GeneralTask = Exclude<ScriptedTask, 'ask' | 'compare' | 'council' | 'studio'>;
 
 const general: Readonly<Record<GeneralTask, Localized<string>>> = {
   create: {
     id: 'Berkas yang dilampirkan adalah contoh tetap dengan data fiktif. Unduh berkas itu untuk melihat bentuk hasilnya.',
     en: 'The attached file is a fixed sample with invented data. Download it to see what a result looks like.',
-  },
-  studio: {
-    id: 'Media yang dilampirkan adalah contoh tetap. Media itu dibuat dengan kode untuk proyek AI Hub, bukan oleh model AI.',
-    en: 'The attached media is a fixed sample. It was made with code for the AI Hub project, not by an AI model.',
   },
   agent: {
     id: 'Agen hanya disimulasikan. Tidak ada halaman yang dibuka dan tidak ada data yang dikirim.',
@@ -112,6 +109,7 @@ const generalText = (query: ScriptQuery): string => {
   if (stage) {
     return (stage === 'synthesis' && critiqueFailed ? CRITIQUE_FAILED : stages[stage])[locale];
   }
+  if (taskType === 'studio') return mediaText(query);
   if (taskType === 'create' && query.makesFile) return CREATED[locale];
   const prefix = outcome && outcome !== 'approved' ? NOT_APPROVED[locale] : '';
   return prefix + general[taskType as GeneralTask][locale];
@@ -122,9 +120,17 @@ export const findScript = (query: ScriptQuery): string => {
   const label = SCRIPT_LABEL[locale];
   // Prepared tasks have no review of their own, and this text is true for every answer.
   if (query.stage === 'review') return label + stages.review[locale];
-  if (sample && hasResult(sample) && DEMO_RESULTS[sample].taskType === taskType) {
-    return label + DEMO_RESULTS[sample].find(query);
+  const isPrepared = sample && hasResult(sample) && DEMO_RESULTS[sample].taskType === taskType;
+  if (taskType === 'studio') {
+    const difference = mediaDifference(query);
+    // The prepared poster and video are described only where they are delivered.
+    const isDescribed = isPrepared && isPreparedMedia(query) && query.outputFormat !== 'audio';
+    const text = isDescribed
+      ? DEMO_RESULTS[sample].find(query)
+      : NOT_READ[locale] + mediaText(query);
+    return label + text + (difference ? `\n\n${difference}` : '');
   }
+  if (isPrepared) return label + DEMO_RESULTS[sample].find(query);
   if (taskType === 'ask') return askAnswer[locale];
   return label + NOT_READ[locale] + generalText(query);
 };

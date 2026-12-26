@@ -6,6 +6,7 @@ export {
   type ScriptedTask,
   type ScriptQuery,
 } from './script.ts';
+export { SAMPLE_SECONDS } from './media.ts';
 export { samplePlanFor } from './plans.ts';
 export {
   practiceLibrary,

@@ -41,7 +41,9 @@ const variants = (query: Pick<ScriptQuery, 'taskType' | 'sample'>): ScriptQuery[
           }));
         }
         if (query.taskType === 'studio') {
-          return (['image', 'video'] as const).map((outputFormat) => ({ ...base, outputFormat }));
+          return (['image', 'video', 'audio'] as const).flatMap((outputFormat) =>
+            [undefined, true].map((makesFile) => ({ ...base, outputFormat, makesFile })),
+          );
         }
         return query.taskType === 'ask' ? [base, { ...base, stage: 'review' }] : [base];
       }),
@@ -113,6 +115,49 @@ describe('scripted results', () => {
         expect(approved).not.toBe(denied);
       }
     }
+  });
+
+  describe('of media', () => {
+    const base = { taskType: 'studio', modelId: 'mock-model-a', stage: null } as const;
+
+    it('say in both languages that a video has a fixed length, if another one was asked for', () => {
+      for (const sample of [undefined, 'tasting_poster'] as const) {
+        for (const makesFile of [undefined, true]) {
+          const query = { ...base, sample, makesFile, outputFormat: 'video' } as const;
+          const media = { count: 1, seconds: 30 };
+          expect(textOf({ ...query, locale: 'id', media })).toMatch(/meminta 30 detik.*6 detik/);
+          expect(textOf({ ...query, locale: 'en', media })).toMatch(/for 30 seconds.*6 seconds/);
+          expect(textOf({ ...query, locale: 'en', media: { count: 1, seconds: 1 } })).toContain(
+            'for 1 second,',
+          );
+          const same = { count: 1, seconds: 6 };
+          expect(textOf({ ...query, locale: 'id', media: same })).not.toContain('meminta');
+        }
+      }
+    });
+
+    it('describe the prepared poster only where it is delivered', () => {
+      const query = { ...base, locale: 'en', sample: 'tasting_poster' } as const;
+      const isPoster = (more: Partial<ScriptQuery>) =>
+        textOf({ ...query, ...more }).includes('It shows a large coffee cup');
+      expect(isPoster({ outputFormat: 'image' })).toBe(true);
+      expect(isPoster({ outputFormat: 'image', makesFile: true })).toBe(false);
+      expect(isPoster({ outputFormat: 'audio' })).toBe(false);
+    });
+
+    it('name the number of images that were made, and no difference', () => {
+      const query = { ...base, outputFormat: 'image', makesFile: true, locale: 'en' } as const;
+      const text = textOf({ ...query, media: { count: 3, shape: 'landscape' } });
+      expect(text).toContain('The 3 images of this task');
+      expect(text).not.toContain('always');
+      expect(textOf(query)).toContain('The image of this task');
+    });
+
+    it('explain the signal of a sound that was made', () => {
+      const query = { ...base, outputFormat: 'audio', makesFile: true } as const;
+      expect(textOf({ ...query, locale: 'id' })).toContain('Tiga bunyi pendek');
+      expect(textOf({ ...query, locale: 'en' })).toContain('Three short beeps');
+    });
   });
 
   it('say that a review is only simulated and can be wrong, whatever it reviews', () => {
