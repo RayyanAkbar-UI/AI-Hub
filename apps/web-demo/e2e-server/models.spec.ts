@@ -106,6 +106,54 @@ for (const locale of ['id', 'en'] as const) {
       await expect(retry).toHaveCount(0);
     });
 
+    test('stops asking if the answers change between models that are out of date', async ({
+      page,
+    }) => {
+      let asked = 0;
+      let started = 0;
+      const balance = await page.locator('.credits').innerText();
+      page.on('request', (request) => {
+        if (request.method() === 'POST' && request.url().endsWith('/api/v1/runs')) started += 1;
+      });
+      // The server refuses each of them for this choice, and they keep coming back.
+      const refused = ['mock-model-b', 'mock-model-c', 'mock-model-d'];
+      await page.route(SUGGESTION, async (route) => {
+        const modelId = refused[asked % refused.length] ?? null;
+        asked += 1;
+        await route.fulfill(suggestion({ modelId }));
+      });
+      const prompt = page.getByRole('textbox', { name: t('composer.promptLabel') });
+      await prompt.fill('Halo');
+      const retry = page.getByRole('button', { name: t('suggestion.retry') });
+      const expectEnd = async (total: number): Promise<void> => {
+        await expect.poll(() => asked).toBe(total);
+        await expect(retry).toBeVisible();
+        // Long enough for many more rounds, which take a few milliseconds each.
+        await page.waitForTimeout(1_000);
+        expect(asked).toBe(total);
+        await expect(retry).toBeVisible();
+        await expect(start(page)).toBeDisabled();
+        await expect(prompt).toHaveValue('Halo');
+      };
+      // One answer to the person, and one more for each model that is refused.
+      await choose(page, t('tier.balanced'));
+      await expectEnd(4);
+      await prompt.press('Enter');
+      await expectEnd(4);
+      // Every wish of the person has the same limit.
+      await retry.click();
+      await expectEnd(8);
+      expect(started).toBe(0);
+      await expect(page.locator('.credits')).toHaveText(balance);
+
+      await page.unroute(SUGGESTION);
+      await retry.click();
+      await expect(box(page)).toContainText('Mock Model A');
+      await expect(retry).toHaveCount(0);
+      await startTask(page, locale, 'Halo');
+      await expect(notice(page)).toContainText(credits(5, 0));
+    });
+
     test('starts nothing if the suggestion changes at the last moment', async ({ page }) => {
       await choose(page, t('tier.economy'));
       await expect(cost(page)).toHaveText(t('billing.estimate', { credits: 2 }));
