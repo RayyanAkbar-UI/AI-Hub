@@ -144,6 +144,8 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
       ['GET', `/runs/${waiting.id}`],
       ['GET', `/runs/${waiting.id}/events`],
       ['POST', `/runs/${waiting.id}/cancel`],
+      ['POST', `/runs/${waiting.id}/pause`],
+      ['POST', `/runs/${waiting.id}/resume`],
       ['POST', `/runs/${waiting.id}/decision`, { toolCallId: randomUUID(), decision: 'approve' }],
       ['GET', `/runs/${temporary.id}/events`],
       ['DELETE', `/runs/${temporary.id}/content`],

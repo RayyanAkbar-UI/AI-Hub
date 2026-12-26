@@ -69,6 +69,8 @@ export const createTaskRecord = (
   }));
   const citations: Citation[] = [];
   const artifacts: Artifact[] = [];
+  /** A real browser tells what it did step by step, so nothing has to be concluded. */
+  let hasBrowserSteps = false;
   const isSingle = answers.length === 1;
   const charge = (): Charge =>
     answers.reduce((sum, answer) => addCharges(sum, answer.charge), noCharge(plan.charge));
@@ -93,13 +95,16 @@ export const createTaskRecord = (
         add({ type: 'citation_ref', citationId: payload.citation.id });
       } else if (kind === 'source.checked') {
         add({ type: 'source_check', source: payload.source });
+      } else if (kind === 'browser.step') {
+        hasBrowserSteps = true;
+        add({ type: 'browser_step', step: payload.step });
       } else if (kind === 'artifact.ready') {
         artifacts.push(payload.artifact);
         add({ type: 'artifact_ref', artifactId: payload.artifact.id });
       } else if (kind === 'tool.decided' && payload.outcome !== 'approved') {
         const { toolCallId, outcome } = payload;
         add({ type: 'tool_call_result', toolCallId, outcome: 'denied', summary: summary(outcome) });
-      } else if (kind === 'tool.progress' && plan.flow?.approval) {
+      } else if (kind === 'tool.progress' && plan.flow?.approval && !hasBrowserSteps) {
         // An approved action has only happened once its last step is done.
         const { toolCallId, completedSteps, totalSteps } = payload;
         if (completedSteps !== totalSteps) return;

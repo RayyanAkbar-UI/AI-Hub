@@ -33,7 +33,7 @@ export interface EarlierAnswer {
 }
 
 /**
- * A page that a research task has read. Strangers wrote it, so it is data like a note, whatever it
+ * A page that a research or browser task has read. Strangers wrote it, so it is data like a note, whatever it
  * says: an adapter must hand it over marked as data, apart from the question, or refuse. It cannot
  * change the plan, the addresses, the limits or the tools, because the engine never reads it for that.
  */
@@ -64,7 +64,7 @@ export interface ModelCall {
   /** The task creates a real file from `describeDocument`. */
   readonly makesFile?: boolean | undefined;
   /**
-   * Only for research. The answer is then a proposal as JSON and not a text for the person:
+   * Only for research and the controlled browser. The answer is then a proposal as JSON and not a text for the person:
    * `{"claims": [{"claim", "url", "excerpt"}]}`, where `excerpt` is a passage of that page, character
    * by character. The engine checks every claim and writes the report itself.
    */
@@ -92,6 +92,12 @@ export interface ModelProvider extends ProviderAdapter {
    * many of them are made. Its cost is a part of the answer. Absent if the model cannot.
    */
   planResearch?(request: TaskRequest, signal: AbortSignal, call: ModelCall): Promise<string>;
+  /**
+   * Proposes everything that a browser task does as JSON: `{"actions": [BrowserAction, …]}`. The
+   * engine decides what is allowed and what needs an approval. Its cost is a part of the answer.
+   * Absent if the model cannot.
+   */
+  planBrowser?(request: TaskRequest, signal: AbortSignal, call: ModelCall): Promise<string>;
 }
 
 export type Fail = (

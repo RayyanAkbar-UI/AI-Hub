@@ -102,9 +102,10 @@ test('the whole way with the keyboard, first in Indonesian and then in English',
   await expect(notice(page)).toHaveText(en.stopped);
   await expect(page.locator('.credits')).toHaveText(en.balance(100));
 
-  // An action that is approved, and one that is denied.
+  // An action that is approved, and one that is denied. The first one has a report about the page
+  // behind the form.
   for (const [button, outcome] of [
-    [en.approve, 'Simulated action completed'],
+    [en.approve, 'AR-2701'],
     [en.deny, 'Action not carried out'],
   ] as const) {
     await press(page, 'link', 'AI agent');
@@ -118,7 +119,7 @@ test('the whole way with the keyboard, first in Indonesian and then in English',
     await expectAccessible(page, 'approval');
     await press(page, 'button', button);
     await expect(notice(page)).toContainText('Simulation complete.');
-    await expect(page.getByText(outcome)).toBeVisible();
+    await expect(page.getByText(outcome).first()).toBeVisible();
   }
 
   // Credits.

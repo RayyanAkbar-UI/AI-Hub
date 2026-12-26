@@ -948,6 +948,13 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     conversationId,
   });
 
+  /** Both have the same effect every time. The page learns the rest from the events. */
+  const setPaused = async (runId: Uuid, action: 'pause' | 'resume'): Promise<Job> => {
+    const run = requireRun(runId);
+    const send = () => http.send('POST', `/runs/${runId}/${action}`, { schema: JobSchema });
+    return toJob(await told(repeat(send, START_ATTEMPTS)), run);
+  };
+
   const begin = async (input: StartRunInput, request: TaskRequest, home: Home): Promise<Job> => {
     const { epoch, estimateId, draftEditId } = input;
     await library.ready;
@@ -1292,6 +1299,9 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
       );
       return toJob(job, run);
     },
+
+    pause: (runId) => setPaused(runId, 'pause'),
+    resume: (runId) => setPaused(runId, 'resume'),
 
     getJob: async (runId) => {
       const run = requireRun(runId);

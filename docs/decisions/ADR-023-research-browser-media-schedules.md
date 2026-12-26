@@ -1,7 +1,7 @@
 # ADR-023 — Research, a controlled browser, media, voice and schedules
 
 Date: 2026-12-26
-Status: accepted by Rayyan on 2026-12-26, with the merge of P5-00 (PR 52). The part "How research is built" is proposed with P5-01, step A
+Status: accepted by Rayyan on 2026-12-26, with the merge of P5-00 (PR 52). The part "How research is built" was accepted on the same day, with the merge of step A of P5-01 (PR 54).
 Owner: Coordinator (P5-00), reviewed by QA
 
 ## Problem
@@ -49,7 +49,7 @@ This record fixes the shared contract 2.9.0 and the rules. Several threads build
 - **Submitting always waits for an approval** that shows the action, the destination and every value that would be sent. If the page or a value differs when the approval arrives, nothing is sent. No answer in time counts as no.
 - Signing in, passwords, uploads, payments, purchases, transfers and deletions are refused, **also with an approval**. The rules decide this from the real element on the page, not from the plan.
 - Limits: 4 screenshots, 120 seconds without pauses and approvals. Screenshots are created files of the person, counted in their storage and deleted like any other.
-- The browser worker uses `playwright-core`. It is already in the lockfile for the tests (Apache-2.0). To use it in the server makes it a part of the product, so **P5-01 asks Rayyan separately before it does so.**
+- The browser worker uses `playwright-core`. It is already in the lockfile for the tests (Apache-2.0). To use it in the server makes it a part of the product, so P5-01 had to ask Rayyan separately. Rayyan approved it on 2026-12-26. ADR-024 describes how the browser works.
 - The demo and the Windows app have no server and keep their prepared simulation, with its label.
 
 ### Pause

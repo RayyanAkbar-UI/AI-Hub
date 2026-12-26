@@ -74,6 +74,11 @@ Phase 4, approved by COORD on 2026-12-25 and 2026-12-26. Not founder approvals.
 | P4-04, step B | `apps/extension/e2e/pages.spec.ts` | One test waits for the close event of the page instead of the report of the click that closes it. No check is removed. |
 | P4-04, step C | `packages/server-client/src/client.ts` | The method `readBalance`, with its test |
 | P5-01, step A | `docs/decisions/ADR-023`, its row in `docs/decisions/README.md`, `planning/TASKS.csv` | The acceptance of ADR-023 and P5-00, and how research is built |
+| P5-01, step B | lockfile, `apps/api/package.json`, `docs/decisions/DEPENDENCY-INVENTORY.md`, `scripts/licenses.ts` | `playwright-core` 1.63.0 in the local server, with its license and notice texts (approved by Rayyan on 2026-12-26). It must not be in anything that is shipped. |
+| P5-01, step B | `docs/decisions/ADR-024`, its row in `docs/decisions/README.md` | How the browser and the pause work |
+| P5-01, step B | `apps/web-demo/e2e-server/built-page.spec.ts` | The page holds nothing of the browser control. No check is removed. |
+| P5-01, step B | `tests/integration/other-person.test.ts` | Two new routes, for the pause. No check is removed. |
+| P5-01, step B | `apps/web-demo/e2e-server/journey.spec.ts` | An approved task has a report of what was done, in place of the sentence about a simulated action |
 | COORD, PR 51 | `apps/web-demo/e2e/workflows.spec.ts`, two texts in both catalogs | The questions before the deletion of a workflow and of a run say what stays (QA-G4-02) |
 
 Phase 5, approved by COORD on 2026-12-26. Not founder approvals.

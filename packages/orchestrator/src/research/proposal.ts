@@ -15,7 +15,7 @@ export const MAX_PROPOSAL_CHARS = 100_000;
 const MAX_QUERY_CHARS = 200;
 
 /** The list under this name. Undefined if the text is not JSON or has no such list. */
-const listIn = (text: string, name: string): readonly unknown[] | undefined => {
+export const readList = (text: string, name: string): readonly unknown[] | undefined => {
   if (text.length > MAX_PROPOSAL_CHARS) return undefined;
   let value: unknown;
   try {
@@ -32,7 +32,7 @@ const listIn = (text: string, name: string): readonly unknown[] | undefined => {
 
 /** Different searches, in their order. */
 export const readQueries = (text: string): readonly string[] | undefined => {
-  const queries = listIn(text, 'queries')?.flatMap((query) =>
+  const queries = readList(text, 'queries')?.flatMap((query) =>
     typeof query === 'string' && query.trim() !== ''
       ? [query.trim().slice(0, MAX_QUERY_CHARS)]
       : [],
@@ -42,7 +42,7 @@ export const readQueries = (text: string): readonly string[] | undefined => {
 
 /** `null` stands for an entry that is not a claim. */
 export const readClaims = (text: string): readonly (ProposedClaim | null)[] | undefined =>
-  listIn(text, 'claims')?.map((entry) => {
+  readList(text, 'claims')?.map((entry) => {
     if (entry === null || typeof entry !== 'object') return null;
     const { claim, url, excerpt } = entry as Readonly<Record<string, unknown>>;
     return typeof claim === 'string' && typeof url === 'string' && typeof excerpt === 'string'

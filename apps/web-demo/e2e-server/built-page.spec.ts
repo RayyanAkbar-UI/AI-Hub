@@ -39,6 +39,8 @@ test('the built files name no other server and have no worker', async ({ page })
     .flatMap((name) => {
       const content = readFileSync(name, 'utf8');
       expect(content).not.toContain('serviceWorker.register');
+      // The separate browser belongs to the server (ADR-024).
+      expect(content).not.toMatch(/playwright|host-resolver-rules/i);
       return content.match(/\b(?:https?|wss?):\/\/[^\s"'`<>)\\]+/g) ?? [];
     })
     .filter((address) => !KNOWN_ADDRESSES.some((known) => known.test(address)));

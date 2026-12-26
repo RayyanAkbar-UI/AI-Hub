@@ -16,6 +16,15 @@ export {
   type PageReply,
   type SampleClaim,
 } from './practice-pages.ts';
+export {
+  practiceSite,
+  sampleActionsFor,
+  siteClaimsOf,
+  type FormValue,
+  type PracticeSite,
+  type SiteReply,
+} from './practice-site.ts';
+export { browserReport, fieldLabel, screenshotName, submitAction } from './browser-report.ts';
 export { researchReport, type ReportFacts } from './research-report.ts';
 export {
   contextSummary,

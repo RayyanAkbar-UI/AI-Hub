@@ -2,7 +2,7 @@ import type { RunEvent } from '@ai-hub/contracts';
 import { createMockProvider } from '@ai-hub/providers';
 import { createEngine } from '../../../apps/api/src/engine.ts';
 import type { RunExecutor } from '../../../apps/api/src/executor.ts';
-import { stuckAfterDecision } from '../../../apps/api/test/support.ts';
+import { createFakeBrowser, stuckAfterDecision } from '../../../apps/api/test/support.ts';
 
 /**
  * The engine of the server, whose simulated models get into trouble if a prompt asks for it.
@@ -16,6 +16,7 @@ export const createTroubledEngine = (pauseMs: number): RunExecutor => {
   });
   const engine = createEngine({
     pauseMs,
+    browser: createFakeBrowser(),
     provider: {
       ...mock,
       stream: async function* (request, signal, call): AsyncGenerator<RunEvent> {

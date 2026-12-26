@@ -25,8 +25,8 @@ describe('the total time of a task', () => {
     ['ask', undefined, 121],
     ['compare', ['mock-model-b'], 242],
     ['council', undefined, 363],
-    // One answer, 12 pauses and 2 minutes to approve.
-    ['agent', undefined, 243],
+    // One answer, 12 pauses, 2 minutes to approve, 30 seconds to plan and 120 seconds in the browser.
+    ['agent', undefined, 393],
     // One answer, 16 pauses, the description of the file and 30 seconds to make it.
     ['create', undefined, 183],
     // One answer, 12 pauses, 30 seconds to plan and 60 seconds to read.
