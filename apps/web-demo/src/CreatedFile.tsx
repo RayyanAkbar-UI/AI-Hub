@@ -4,14 +4,14 @@ import { Download, Eye, EyeOff, Info, Trash2, TriangleAlert } from 'lucide-react
 import { useRef, useState } from 'react';
 import { formatText } from './demo-text.ts';
 import type { StoredSpace } from './extension.ts';
-import { useFiles, type CreatedFiles as Created } from './files.ts';
+import { isMedia, useFiles, type CreatedFiles as Created } from './files.ts';
 import { formatSize } from './memory.ts';
 import { UsedSpace } from './MemoryConsent.tsx';
 import { ConfirmDialog } from './Modal.tsx';
 import { usePreferences } from './preferences.tsx';
-import { CreatedPreview } from './Preview.tsx';
+import { CreatedMedia, CreatedPreview } from './Preview.tsx';
 
-const FORMATS = ['docx', 'xlsx', 'pptx', 'pdf'] as const;
+const FORMATS = ['docx', 'xlsx', 'pptx', 'pdf', 'image', 'video', 'audio'] as const;
 
 const Tile = ({
   artifact,
@@ -27,8 +27,9 @@ const Tile = ({
   const { t, locale } = usePreferences();
   const [isOpen, setIsOpen] = useState(false);
   const [isAsking, setIsAsking] = useState(false);
-  const { id, displayName: name, extension } = artifact;
-  const format = FORMATS.find((one) => one === extension);
+  const { id, displayName: name, extension, mime } = artifact;
+  // The media types begin with the same words as the formats.
+  const format = FORMATS.find((one) => one === extension || mime.startsWith(`${one}/`));
   const previewLabel = t(isOpen ? 'artifact.previewHide' : 'artifact.preview', { name });
   return (
     <div className="artifact">
@@ -80,7 +81,12 @@ const Tile = ({
           </button>
         </div>
       )}
-      {created && isOpen && <CreatedPreview artifact={artifact} load={created.preview} />}
+      {created && isOpen && isMedia(artifact) && (
+        <CreatedMedia artifact={artifact} load={created.preview} read={created.read} />
+      )}
+      {created && isOpen && !isMedia(artifact) && (
+        <CreatedPreview artifact={artifact} load={created.preview} />
+      )}
       {created && isAsking && (
         <ConfirmDialog
           title={t('file.deleteTitle')}
@@ -138,7 +144,14 @@ const isFull = (space: StoredSpace | null): boolean =>
   space !== null && space.usedBytes >= space.limitBytes;
 
 /** What a task that creates a file costs, and whether there is room for one. Not in the demo. */
-export const CreationRules = ({ space }: { readonly space: StoredSpace | null }) => {
+export const CreationRules = ({
+  space,
+  ofMedia = false,
+}: {
+  readonly space: StoredSpace | null;
+  /** A task can make several files then. */
+  readonly ofMedia?: boolean;
+}) => {
   const { t } = usePreferences();
   const { created } = useFiles();
   if (!created) return null;
@@ -146,7 +159,7 @@ export const CreationRules = ({ space }: { readonly space: StoredSpace | null })
     <>
       <p className="mode-notice">
         <Info size={20} aria-hidden="true" />
-        {t('created.charge')}
+        {t(ofMedia ? 'media.charge' : 'created.charge')}
       </p>
       {isFull(space) && (
         <p className="warning">
@@ -158,17 +171,25 @@ export const CreationRules = ({ space }: { readonly space: StoredSpace | null })
   );
 };
 
-/** All created files of the person, the newest first. Not in the demo. */
-export const CreatedFiles = ({ space }: { readonly space: StoredSpace | null }) => {
+/** The documents or the media that tasks have created, the newest first. Not in the demo. */
+export const CreatedFiles = ({
+  space,
+  ofMedia = false,
+}: {
+  readonly space: StoredSpace | null;
+  readonly ofMedia?: boolean;
+}) => {
   const { t } = usePreferences();
   const { created } = useFiles();
   const title = useRef<HTMLHeadingElement>(null);
   if (!created) return null;
-  const items = created.items.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const items = created.items
+    .filter((artifact) => isMedia(artifact) === ofMedia)
+    .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
   return (
     <section className="panel" aria-labelledby="created-title">
       <h2 id="created-title" ref={title} tabIndex={-1}>
-        {t('created.title')}
+        {t(ofMedia ? 'media.created' : 'created.title')}
       </h2>
       <p>{t('created.listIntro')}</p>
       <p className="helper">

@@ -31,6 +31,7 @@ export const SERVER_TEXTS: Replacements = {
   'view.documentsIntro': 'created.intro',
   'view.studioIntro': 'created.mediaIntro',
   'stage.building_file': 'created.building',
+  'stage.rendering': 'media.rendering',
   'view.conversationsIntro': 'server.conversationsIntro',
   'billing.lowBalance': 'server.notEnough',
   'error.quotaExceeded': 'server.notEnough',

@@ -43,6 +43,7 @@ const createdWith = (...items: Artifact[]): Files['created'] => ({
   download: unused,
   remove: unused,
   preview: unused,
+  read: unused,
 });
 
 describe.each(['id', 'en'] as const)('created files in %s', (locale) => {

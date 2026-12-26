@@ -69,7 +69,7 @@ export const id = {
   'view.documentsIntro':
     'Berkas contoh yang sudah disiapkan. Isinya tidak dibuat dari instruksi Anda.',
   'view.studioIntro':
-    'Gambar dan video contoh yang sudah disiapkan. Tidak ada media baru yang dibuat.',
+    'Gambar, video, dan audio contoh yang sudah disiapkan. Tidak ada media baru yang dibuat.',
   'view.developerIntro': 'Contoh alur bantuan kode. Tidak ada kode yang dijalankan.',
   'view.agentIntro':
     'Agen simulasi di situs contoh. Tidak ada situs nyata yang dibuka atau diubah.',
@@ -917,7 +917,7 @@ export const id = {
   'created.intro':
     'Membuat berkas Word, Excel, PowerPoint, atau PDF sungguhan. Isinya selalu contoh yang sama dan tidak dibuat dari instruksi, catatan, atau berkas Anda.',
   'created.mediaIntro':
-    'Membuat gambar dengan kode lalu menyimpannya, atau menyimpan salinan video contoh. Isinya tidak dibuat dari instruksi Anda dan bukan hasil model AI.',
+    'Membuat gambar atau audio dengan kode lalu menyimpannya, atau menyimpan salinan video contoh. Isinya tidak dibuat dari instruksi Anda dan bukan hasil model AI.',
   'created.listIntro':
     'Berkas yang dibuat oleh tugas Anda disimpan di server lokal sampai Anda menghapusnya.',
   'created.empty': 'Belum ada berkas yang dibuat.',
@@ -928,13 +928,13 @@ export const id = {
   'created.spaceFull':
     'Ruang penyimpanan Anda penuh, jadi berkas belum dapat dibuat. Hapus berkas yang tidak diperlukan lagi, lalu jalankan tugas.',
   'created.storeFull':
-    'Ruang penyimpanan tidak cukup, jadi berkas tidak dibuat. Hapus berkas yang tidak diperlukan lagi, lalu jalankan tugas ini lagi.',
+    'Ruang penyimpanan tidak cukup, jadi tidak ada berkas yang dibuat. Hapus berkas yang tidak diperlukan lagi, lalu jalankan tugas ini lagi.',
   'created.deleted': 'Berkas ini telah dihapus.',
   'created.unconfirmed': 'Berkas ini belum dimuat. Halaman ini sedang memintanya dari server.',
   'created.deleteBody':
     'Berkas akan dihapus dari server. Jawabannya tetap ada dan memberi tahu bahwa berkas telah dihapus. Nama, ukuran, dan sidik digital berkas tetap tersimpan dalam catatan tugas sampai akun dihapus. Tindakan ini tidak dapat dibatalkan.',
   'created.stay':
-    'Berkas yang dibuat oleh tugas tetap ada. Anda dapat menghapusnya di halaman Buat dokumen.',
+    'Berkas yang dibuat oleh tugas tetap ada. Anda dapat menghapusnya di halaman Buat dokumen dan Studio.',
   'created.previewLoading': 'Memuat pratinjau…',
   'created.previewNote':
     'Pratinjau ini hanya menampilkan teks. Tata letak dan grafik ada di dalam berkasnya.',
@@ -1163,4 +1163,21 @@ export const id = {
   'schedule.runGone': 'Riwayat alur kerjanya sudah tidak ada.',
   'schedule.withWorkflow':
     '{count, plural, other {{count, number} jadwal alur kerja ini beserta catatan waktunya juga akan dihapus: {names}.}}',
+
+  'media.count': 'Jumlah gambar',
+  'media.shape': 'Bentuk',
+  'media.square': 'Persegi (1:1)',
+  'media.portrait': 'Tegak (2:3)',
+  'media.landscape': 'Mendatar (3:2)',
+  'media.length': 'Durasi',
+  'media.seconds': '{seconds, number} detik',
+  'media.images': '{count, number} gambar',
+  'media.fixedVideo': 'Hasilnya selalu video contoh yang sama, berdurasi {seconds, number} detik dan tanpa suara. Kredit demo dihitung dari durasi yang Anda pilih.',
+  'media.fixedAudio': 'Hasilnya selalu audio contoh yang sama, berdurasi {seconds, number} detik. Kredit demo dihitung dari durasi yang Anda pilih.',
+  'media.fixedImage': 'Hasilnya selalu satu gambar contoh yang sama, dalam bentuk tegak. Kredit demo dihitung dari jumlah yang Anda pilih.',
+  'media.tones': 'Audio ini berisi nada yang dibuat dengan kode, bukan ucapan atau musik.',
+  'media.rendering': 'Membuat media',
+  'media.finished': '{done, number} dari {total, number} bagian selesai',
+  'media.charge': 'Tugas ini hanya memakai kredit demo jika semua berkasnya selesai dan tersimpan. Jika Anda menghentikannya atau tugas gagal sebelum itu, tidak ada berkas yang disimpan dan kredit demo tidak berkurang. Jika server tidak dapat memastikan apa yang terjadi, kredit demo tetap ditahan.',
+  'media.created': 'Media yang dibuat',
 } as const;
