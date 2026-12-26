@@ -63,7 +63,7 @@ export const watchSchedules = (options: ScheduleWatchOptions): ScheduleWatch => 
           decidedAt: now().toISOString(),
         };
         await store.decide({ occurrence, epoch }).catch((error: unknown) => {
-          // Decided or changed in another tab. The other times can still be recorded.
+          // Decided or changed in another tab. The other schedules can still be recorded.
           if (!(error instanceof AiHubError) || error.data.code !== 'INVALID_INPUT') throw error;
         });
       }
@@ -85,7 +85,9 @@ export const watchSchedules = (options: ScheduleWatchOptions): ScheduleWatch => 
       const due = dueTimes(schedule, { now: at, openSince });
       const { id: scheduleId } = schedule;
       if (due.open !== null) open.push({ scheduleId, dueAt: due.open });
-      missed.push(...due.missed.map((dueAt) => ({ scheduleId, dueAt })));
+      // The store records the earlier ones in the same write.
+      const last = due.missed.at(-1);
+      if (last !== undefined) missed.push({ scheduleId, dueAt: last });
     }
     if (watch?.isLeader && !isRecording && missed.length > 0) void record(missed, watch.epoch);
     const next = JSON.stringify(open);

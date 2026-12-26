@@ -7,8 +7,10 @@ export {
   type WorkflowRunnerOptions,
 } from './runner.ts';
 export {
+  dueBefore,
   dueTimes,
   isPlannedTime,
+  lastDueTime,
   MISSED_LIMIT,
   nextTimes,
   type DueTimes,

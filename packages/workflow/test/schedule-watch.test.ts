@@ -148,6 +148,52 @@ describe('watching the schedules', () => {
     expect(await outcomes()).toEqual([[day(27), 'missed']]);
   });
 
+  it('loses no missed time if a newer decision is stored before the late write', async () => {
+    const { store, watch, openTab, outcomes } = await setUp();
+    watch.close();
+    await setClock('2026-12-27T23:59:00.000Z');
+    // This tab records what was missed, but its writes are held.
+    const held = Promise.withResolvers<undefined>();
+    let isHeld = false;
+    const slow: StateStore = {
+      read: () => store.read(),
+      update: async (change) => {
+        isHeld = true;
+        await held.promise;
+        await store.update(change);
+      },
+    };
+    const late = openTab(undefined, slow);
+    const other = openTab();
+    const { epoch } = await other.refresh();
+    await setClock('2026-12-28T00:00:30.000Z');
+    expect(isHeld).toBe(true);
+    expect(other.shown.at(-1)).toEqual(at(day(28)));
+    const planned = { scheduleId: SCHEDULE, dueAt: day(28) };
+    await other.runner.create({ workflow, input: '', maxCharge: credits(10), planned, epoch });
+    held.resolve(undefined);
+    await settle();
+    await late.refresh();
+    expect(await outcomes()).toEqual([
+      [day(27), 'missed'],
+      [day(28), 'started'],
+    ]);
+  });
+
+  it('refuses yesterday from a tab that slept', async () => {
+    const { store, runner, watch, epoch, state } = await setUp();
+    await setClock('2026-12-27T00:01:00.000Z');
+    watch.close();
+    vi.setSystemTime('2026-12-28T00:01:00.000Z');
+    const before = await store.read();
+    const planned = { scheduleId: SCHEDULE, dueAt: day(27) };
+    await expect(
+      runner.create({ workflow, input: '', maxCharge: credits(10), planned, epoch }),
+    ).rejects.toMatchObject({ data: { details: { reason: 'superseded' } } });
+    expect(await store.read()).toEqual(before);
+    expect((await state()).workflowRuns).toEqual([]);
+  });
+
   it('does not take the question away when another tab opens later', async () => {
     const { shown, watch, openTab, outcomes } = await setUp();
     await setClock('2026-12-27T00:01:00.000Z');

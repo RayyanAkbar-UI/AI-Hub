@@ -11,7 +11,7 @@ import {
   type ScheduleStore,
   type Uuid,
 } from '@ai-hub/contracts';
-import { isPlannedTime } from '@ai-hub/workflow';
+import { dueBefore, isPlannedTime, lastDueTime, MISSED_LIMIT } from '@ai-hub/workflow';
 import type { LocalStateService } from './local-state.ts';
 import { createRefuse, withNewRun } from './workflow-store.ts';
 
@@ -35,6 +35,37 @@ const later = (a: string, b: string): string => (Date.parse(a) > Date.parse(b) ?
 const isKnownRun = ({ workflowRuns, occurrences }: LocalState, runId: Uuid): boolean =>
   workflowRuns.some(({ id }) => id === runId) ||
   occurrences.some(({ workflowRunId }) => workflowRunId === runId);
+
+/**
+ * The history with these new entries, and before them every time of the schedule that came earlier
+ * and was not decided. **This is the same write that moves `openAfter`**, so no tab can close a time
+ * without a trace, however late another tab records what was missed.
+ */
+const withHistory = (
+  { occurrences }: LocalState,
+  schedule: Schedule,
+  {
+    until,
+    now,
+    decided,
+  }: {
+    readonly until: string;
+    readonly now: string;
+    readonly decided: readonly Occurrence[];
+  },
+): Occurrence[] => {
+  const missed = dueBefore(schedule, until).map((dueAt): Occurrence => ({
+    scheduleId: schedule.id,
+    dueAt,
+    outcome: 'missed',
+    workflowRunId: null,
+    maxCharge: null,
+    decidedAt: now,
+  }));
+  // One that is recorded as missed itself counts for the limit.
+  const room = MISSED_LIMIT - decided.filter(({ outcome }) => outcome === 'missed').length;
+  return [...occurrences, ...missed.slice(-room), ...decided].slice(-SCHEDULE_LIMITS.occurrences);
+};
 
 /**
  * Schedules and what became of their times, in the state of this browser. It starts nothing. Every
@@ -70,6 +101,12 @@ export const createScheduleStore = <S extends LocalState>({
             return {
               ...state,
               schedules: state.schedules.map((item) => (item === existing ? changed : item)),
+              // Saving closes what is due by the old plan, also a time that the page asks about.
+              occurrences: withHistory(state, existing, {
+                until: new Date(Date.parse(now) + 1).toISOString(),
+                now,
+                decided: [],
+              }),
             };
           }
           if (state.schedules.length >= SCHEDULE_LIMITS.schedules) {
@@ -109,15 +146,25 @@ export const createScheduleStore = <S extends LocalState>({
           ) {
             throw refuse('The decision does not fit the stored schedule', 'schedule_changed');
           }
+          if (occurrence.outcome !== 'missed' && lastDueTime(schedule, now) !== dueAt) {
+            throw refuse('A later time has come, so this one is missed', 'superseded');
+          }
           const decided: S = {
             ...state,
             schedules: state.schedules.map((item) =>
               item === schedule ? { ...item, openAfter: dueAt } : item,
             ),
-            occurrences: [...state.occurrences, occurrence].slice(-SCHEDULE_LIMITS.occurrences),
+            occurrences: withHistory(state, schedule, {
+              until: dueAt,
+              now,
+              decided: [occurrence],
+            }),
           };
           if (!run) return decided;
-          if (isKnownRun(state, run.id) || !isNextWorkflowRun(null, run)) {
+          const isMadeForIt =
+            Date.parse(run.createdAt) >= Date.parse(dueAt) &&
+            Date.parse(run.createdAt) <= Date.parse(now);
+          if (isKnownRun(state, run.id) || !isMadeForIt || !isNextWorkflowRun(null, run)) {
             throw fail('INVALID_INPUT', 'A planned time starts a new run');
           }
           return withNewRun(decided, run, refuse);

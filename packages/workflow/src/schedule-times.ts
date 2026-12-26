@@ -145,3 +145,14 @@ export const dueTimes = (
     open: open === null ? null : new Date(open).toISOString(),
   };
 };
+
+/** The only time that a person can still answer: the last one that has come and is not decided. */
+export const lastDueTime = (schedule: Schedule, now: string): string | null =>
+  dueTimes(schedule, { now, openSince: schedule.openAfter }).open;
+
+/** Up to `MISSED_LIMIT` times that are not decided and came before a moment, the earliest first. */
+export const dueBefore = (schedule: Schedule, moment: string): readonly string[] => {
+  const now = new Date(Date.parse(moment) - 1).toISOString();
+  // Nothing is open, because AI Hub counts as opened at the moment itself.
+  return dueTimes(schedule, { now, openSince: moment }).missed;
+};

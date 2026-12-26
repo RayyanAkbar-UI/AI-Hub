@@ -11,7 +11,7 @@ import {
   type Workflow,
   type WorkflowRun,
 } from '@ai-hub/contracts';
-import { nextTimes } from '@ai-hub/workflow';
+import { MISSED_LIMIT, nextTimes } from '@ai-hub/workflow';
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it } from 'vitest';
 import {
@@ -83,14 +83,16 @@ const without = (
   maxCharge: null,
   decidedAt: START,
 });
-const startOf = (scheduleId: Uuid, dueAt: string, run: WorkflowRun) => ({
-  occurrence: {
-    ...without(scheduleId, dueAt),
-    outcome: 'started' as const,
-    workflowRunId: run.id,
-    maxCharge: run.maxCharge,
-  },
-  run,
+/** The run is made for this time, unless the test says when it was made. */
+const startOf = (scheduleId: Uuid, dueAt: string, given: WorkflowRun, createdAt = dueAt) => {
+  const run = { ...given, createdAt };
+  return { occurrence: occurrenceOf(scheduleId, dueAt, run), run };
+};
+const occurrenceOf = (scheduleId: Uuid, dueAt: string, run: WorkflowRun): Occurrence => ({
+  ...without(scheduleId, dueAt),
+  outcome: 'started',
+  workflowRunId: run.id,
+  maxCharge: run.maxCharge,
 });
 const refused = (reason: string) => ({ data: { code: 'INVALID_INPUT', details: { reason } } });
 
@@ -160,7 +162,7 @@ describe('deciding a planned time', () => {
     const run = runOf(workflow);
     await schedules.decide({ ...startOf(schedule.id, day(27), run), epoch });
     const after = await state();
-    expect(after.workflowRuns).toEqual([run]);
+    expect(after.workflowRuns).toEqual([{ ...run, createdAt: day(27) }]);
     expect(after.occurrences).toEqual([
       {
         scheduleId: schedule.id,
@@ -233,7 +235,7 @@ describe('deciding a planned time', () => {
 
   it('refuses a run that exists or was started by an earlier time', async () => {
     const { schedules, workflows, epoch, workflow, schedule, state, clock } = await setUp();
-    clock.now = '2026-12-28T00:05:00.000Z';
+    clock.now = '2026-12-27T00:05:00.000Z';
     const run = runOf(workflow);
     await workflows.saveRun({ run, epoch });
     const invalid = { data: { code: 'INVALID_INPUT' } };
@@ -244,6 +246,7 @@ describe('deciding a planned time', () => {
     await schedules.decide({ ...startOf(schedule.id, day(27), second), epoch });
     const ended: WorkflowRun = {
       ...second,
+      createdAt: day(27),
       status: 'cancelled',
       steps: second.steps.map((step) => ({ ...step, status: 'skipped' })),
       revision: 2,
@@ -251,9 +254,15 @@ describe('deciding a planned time', () => {
     };
     await workflows.saveRun({ run: ended, epoch });
     await workflows.deleteRun({ id: second.id, epoch });
+    clock.now = '2026-12-28T00:05:00.000Z';
     await expect(
       schedules.decide({ ...startOf(schedule.id, day(28), second), epoch }),
     ).rejects.toMatchObject(invalid);
+    // Not made for this time, whatever its ID is.
+    for (const createdAt of ['2026-12-27T23:59:59.999Z', '2026-12-28T00:05:00.001Z']) {
+      const other = startOf(schedule.id, day(28), runOf(workflow), createdAt);
+      await expect(schedules.decide({ ...other, epoch })).rejects.toMatchObject(invalid);
+    }
     expect((await state()).schedules[0]?.openAfter).toBe(day(27));
   });
 
@@ -292,6 +301,77 @@ describe('deciding a planned time', () => {
       await expect(
         schedules.decide({ occurrence: without(schedule.id, dueAt), epoch }),
       ).rejects.toMatchObject(refused('already_decided'));
+    }
+  });
+});
+
+describe('a later time that has come', () => {
+  it('ends the earlier one, also for a tab that slept and before anybody has recorded it', async () => {
+    const { store, epoch, workflow, schedule, state, clock } = await setUp();
+    const sleeping = open(store, clock);
+    await sleeping.client.loadState();
+    clock.now = '2026-12-28T00:00:00.000Z';
+    const before = await state();
+    for (const old of [
+      startOf(schedule.id, day(27), runOf(workflow)),
+      { occurrence: without(schedule.id, day(27)) },
+    ]) {
+      await expect(sleeping.schedules.decide({ ...old, epoch })).rejects.toMatchObject(
+        refused('superseded'),
+      );
+    }
+    // No run, no entry, and `openAfter` has not moved.
+    expect(await state()).toEqual(before);
+    await sleeping.schedules.decide({ occurrence: without(schedule.id, day(27), 'missed'), epoch });
+    expect((await state()).occurrences).toMatchObject([{ dueAt: day(27), outcome: 'missed' }]);
+  });
+
+  it('records the earlier ones in the write that decides it', async () => {
+    const { schedules, epoch, workflow, schedule, state, clock } = await setUp();
+    clock.now = '2026-12-30T00:05:00.000Z';
+    await schedules.decide({ ...startOf(schedule.id, day(30), runOf(workflow)), epoch });
+    const expected = [
+      [day(27), 'missed'],
+      [day(28), 'missed'],
+      [day(29), 'missed'],
+      [day(30), 'started'],
+    ];
+    const outcomes = async () =>
+      (await state()).occurrences.map(({ dueAt, outcome }) => [dueAt, outcome]);
+    expect(await outcomes()).toEqual(expected);
+    // The late write of another tab changes nothing.
+    for (const n of [27, 28, 29]) {
+      await expect(
+        schedules.decide({ occurrence: without(schedule.id, day(n), 'missed'), epoch }),
+      ).rejects.toMatchObject(refused('already_decided'));
+    }
+    expect(await outcomes()).toEqual(expected);
+  });
+
+  it('is recorded as missed if the schedule is saved before anybody has answered', async () => {
+    const { schedules, epoch, schedule, state, clock } = await setUp();
+    // Exactly at the planned time.
+    clock.now = day(28);
+    await schedules.save({ schedule: { ...schedule, time: '09:00' }, epoch });
+    expect((await state()).occurrences).toMatchObject([
+      { dueAt: day(27), outcome: 'missed' },
+      { dueAt: day(28), outcome: 'missed' },
+    ]);
+    // Turning it off closes nothing more, and nothing is missed while it is off.
+    await schedules.save({ schedule: { ...schedule, isActive: false }, epoch });
+    clock.now = day(31);
+    await schedules.save({ schedule, epoch });
+    expect((await state()).occurrences).toHaveLength(2);
+  });
+
+  it('keeps the limit of missed times in one write', async () => {
+    for (const outcome of ['missed', 'skipped'] as const) {
+      const { schedules, epoch, schedule, state, clock } = await setUp();
+      clock.now = '2027-02-01T00:00:00.000Z';
+      await schedules.decide({ occurrence: without(schedule.id, clock.now, outcome), epoch });
+      const { occurrences } = await state();
+      expect(occurrences.filter((one) => one.outcome === 'missed')).toHaveLength(MISSED_LIMIT);
+      expect(occurrences.at(-1)).toMatchObject({ dueAt: clock.now, outcome });
     }
   });
 });

@@ -26,12 +26,15 @@ If a country changes its rules, the browser learns them with an update. Times th
 ### Who decides what
 
 - The store (`packages/mock-client`, also used by the server page) checks everything in the transaction that writes, with its own clock: the time belongs to the schedule, it has come, it is open, the run is new and fits the stored workflow, input and cost. It ignores the `openAfter` and `decidedAt` that the page sends.
-- A run ID counts as used if a run with it is stored or a decided time names it. The store cannot know a run that was deleted and whose decided time has left the history.
+- **Only the last time that has come can be started or skipped**, by the clock of the transaction. An earlier one is refused, also if a tab still shows it and nobody has recorded it as missed yet.
+- **Every write that moves `openAfter` also records what it passes over.** A decision stores the undecided times before it as missed, and so does saving a changed schedule for all times that have come. So no order of the tabs loses them.
+- A run ID counts as used if a run with it is stored or a decided time names it. In addition, the run has to be made between the planned time and the present. A run of an earlier time of the same schedule is always older, so it cannot come back, even if it was deleted and its time has left the history.
 - `create` of the workflow runner takes the planned time and stores the run with its decision in one write. `carryOn` then runs it like any other.
 - If the store has no room for another run, the time stays open.
 
 | `details.reason` | Meaning |
 | --- | --- |
+| `superseded` | A later time of the schedule has come, so this one is missed |
 | `already_decided` | The time is not open any more |
 | `schedule_changed` | The time or the run does not fit what is stored now, or the schedule is off |
 | `unknown_schedule`, `unknown_workflow` | Deleted in the meantime |
@@ -43,7 +46,7 @@ If a country changes its rules, the browser learns them with an update. Times th
 
 - A time can be answered if AI Hub was open when it came and no later time of the same schedule has come. Everything else is missed.
 - Of several open tabs, one records what was missed. A tab that opens late does not take the question away from the tab that asks it.
-- **Of the times that were missed since the last visit, the last 10 of each schedule are listed.** Older ones are not in the list, and they do not open again either. Otherwise one schedule could push all others out of the history.
+- **Of the times that are missed in one write, for example since the last visit, the last 10 of each schedule are listed.** Older ones are not in the list, and they do not open again either. Otherwise one schedule could push all others out of the history.
 - After a reload, a question that was on the screen counts as missed, unless the page keeps since when it is open and passes it on (`openSince`). P5-03 decides that.
 
 ## Decision: voice
@@ -86,6 +89,7 @@ Whether the page may offer this download, after a clear question to the person, 
 
 ## Limits
 
+- One case of a used run ID stays unknown: a run that was made after the planned time, in another way than by this schedule, and then deleted. The runner makes a new random ID for every run, so only a faulty page could send it. The planned time still leads to one run at most.
 - A clock that was set far into the future moves `openAfter` there if a time is decided or a schedule is saved meanwhile. The schedule then stays silent until that date. ADR-023 wants this, because `openAfter` never goes back. Deleting the schedule and creating a new one helps.
 - The module trusts what the browser says about its voices and its recognition. It cannot check where the browser really works.
 - Reading aloud and speech input were tested with a stand-in for the browser. No real voice and no real microphone was used, and nothing was tested on Windows.
