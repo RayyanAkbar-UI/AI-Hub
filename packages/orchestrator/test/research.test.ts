@@ -305,6 +305,30 @@ describe('the limits, whatever the model asks for', () => {
     expect(opened.every((url) => url.startsWith(`${HOST}/`))).toBe(true);
   });
 
+  it('does not open a redirect that names a port or a name, also if it leads to the same page', async () => {
+    const written = {
+      '/port': 'https://uji.example:443/target',
+      '/http-port': 'http://uji.example:80/target',
+      '/empty-port': 'https://uji.example:/target',
+      '/short-port': '//uji.example:443/target',
+      '/name': 'https://@uji.example/target',
+      '/short-name': '//@uji.example/target',
+      '/one-slash': 'https:/uji.example/target',
+    };
+    const redirects = Object.entries(written).map(
+      ([path, to]) => [path, { kind: 'redirect', to }] as const,
+    );
+    const { library, opened } = libraryOf(
+      { ...Object.fromEntries(redirects), '/target': page('x') },
+      Object.keys(written).map((path) => HOST + path),
+    );
+    const { sources } = await play({ library, provider: modelThat([]).provider });
+    expect(reasonsOf(sources)).toEqual(
+      Object.fromEntries(Object.keys(written).map((path) => [path, 'address_not_allowed'])),
+    );
+    expect(opened).toEqual(Object.keys(written).map((path) => HOST + path));
+  });
+
   it('counts bytes and not characters, up to the last one', async () => {
     const limit = RESEARCH_LIMITS.bytesPerSource;
     const { library } = libraryOf({

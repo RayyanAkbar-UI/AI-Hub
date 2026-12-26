@@ -10,6 +10,9 @@ const PLAIN = /^https?:\/\/((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,})(?:[
 // eslint-disable-next-line no-control-regex
 const MISREAD = /[\u0000-\u0020\u007f-\u00a0\\]/;
 
+/** An address that names its own scheme, whatever comes after it. */
+const HAS_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+
 const MAX_ADDRESS_CHARS = 2_000;
 
 /**
@@ -25,9 +28,14 @@ export const allowedAddress = (
   if (address.length > MAX_ADDRESS_CHARS || MISREAD.test(address)) return undefined;
   const url = URL.parse(address, base);
   if (!url) return undefined;
-  // What a page names can be relative, so there the whole address is checked. Otherwise the text
-  // itself has to be plain, and not only what the parser makes of it.
-  const host = PLAIN.exec(base === undefined ? address : url.href)?.[1]?.toLowerCase();
+  // The text itself has to be plain, and not only what the parser makes of it: the parser drops the
+  // usual port, for example. Only a path in a redirect names no host, so there the host is the one
+  // of the page.
+  let written = address;
+  if (base !== undefined && !HAS_SCHEME.test(address)) {
+    written = address.startsWith('//') ? new URL(base).protocol + address : url.href;
+  }
+  const host = PLAIN.exec(written)?.[1]?.toLowerCase();
   if (host === undefined || host !== url.hostname || !hosts.has(host)) return undefined;
   if (url.username !== '' || url.password !== '' || url.port !== '') return undefined;
   url.hash = '';

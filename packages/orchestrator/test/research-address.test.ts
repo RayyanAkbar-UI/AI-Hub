@@ -128,15 +128,45 @@ describe('the address check', () => {
     expect(allowedAddress(`https://arunika.example/${'x'.repeat(2_000)}`, HOSTS)).toBeUndefined();
   });
 
-  it('refuses the same after a redirect, where an address can be relative', () => {
+  it('refuses the same after a redirect, except for what names no scheme', () => {
+    const completed: Record<string, string> = {
+      '//arunika.example/x': 'https://arunika.example/x',
+      '/survei-kopi': PAGE,
+      'arunika.example/x': 'https://arunika.example/arunika.example/x',
+      '': PAGE,
+    };
     for (const address of Object.values(REFUSED).flat()) {
       const target = allowedAddress(address, HOSTS, PAGE);
-      if (target === undefined) continue;
-      // The parser turns some of them into the library's own host. Nothing else may come out.
-      expect(HOSTS.has(new URL(target).hostname), address).toBe(true);
-      expect(new URL(target).href).toBe(target);
-      expect(address).not.toMatch(/127|169|::|local|evil/);
+      expect(target, JSON.stringify(address)).toBe(completed[address]);
     }
+  });
+
+  it('reads the host of a redirect as it is written', () => {
+    for (const host of [
+      'arunika.example:443',
+      'arunika.example:80',
+      'arunika.example:0443',
+      'arunika.example:',
+      '@arunika.example',
+      ':@arunika.example',
+      'user@arunika.example',
+      'arunika.example.',
+      '%61runika.example',
+      'arunika。example',
+      '/arunika.example',
+    ]) {
+      for (const scheme of ['https:', 'http:', 'HTTPS:', '']) {
+        const address = `${scheme}//${host}/x`;
+        expect(allowedAddress(address, HOSTS, PAGE), address).toBeUndefined();
+      }
+    }
+    expect(allowedAddress('//Arunika.Example/x', HOSTS, PAGE)).toBe('https://arunika.example/x');
+    expect(allowedAddress('http://arunika.example/x', HOSTS, PAGE)).toBe(
+      'http://arunika.example/x',
+    );
+    expect(allowedAddress('?a=1#b', HOSTS, PAGE)).toBe(`${PAGE}?a=1`);
+    // In a path, these characters say nothing about the host.
+    expect(allowedAddress('/x:443/@y', HOSTS, PAGE)).toBe('https://arunika.example/x:443/@y');
     expect(allowedAddress('/2026/kopi', HOSTS, PAGE)).toBe('https://arunika.example/2026/kopi');
     expect(allowedAddress('../x', HOSTS, PAGE)).toBe('https://arunika.example/x');
     expect(allowedAddress('//evil.example/x', HOSTS, PAGE)).toBeUndefined();
@@ -156,6 +186,19 @@ const judge = (address: string): boolean => {
   const rest = address.slice(colon + 3);
   const end = rest.split('').findIndex((character) => '/?#'.includes(character));
   return HOSTS.has((end < 0 ? rest : rest.slice(0, end)).toLowerCase());
+};
+
+/** The same for what a page of the library names. Without a scheme and a host, it is a path. */
+const judgeRedirect = (address: string): boolean => {
+  if (address.startsWith('//')) return judge(`https:${address}`);
+  const letters = 'abcdefghijklmnopqrstuvwxyz';
+  const name = address.slice(0, Math.max(address.indexOf(':'), 0)).toLowerCase();
+  const isScheme =
+    name !== '' &&
+    letters.includes(name.charAt(0)) &&
+    name.split('').every((character) => `${letters}0123456789+-.`.includes(character));
+  if (isScheme) return judge(address);
+  return judge(`https://arunika.example/${address}`);
 };
 
 const isSpecial = (() => {
@@ -248,6 +291,7 @@ describe('random addresses', () => {
     for (let round = 0; round < 20_000; round += 1) {
       const address = anyAddress();
       const target = allowedAddress(address, HOSTS, PAGE);
+      expect(target !== undefined, JSON.stringify(address)).toBe(judgeRedirect(address));
       if (target === undefined) continue;
       allowed += 1;
       const { protocol, hostname, username, password, port } = new URL(target);
