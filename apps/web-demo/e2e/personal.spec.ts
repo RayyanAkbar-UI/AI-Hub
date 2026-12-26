@@ -157,6 +157,25 @@ for (const locale of ['id', 'en'] as const) {
       await expect(prompt(page)).toHaveValue('Ketiga');
     });
 
+    test('proposes the default instructions once the person agrees to the new consent', async ({
+      page,
+    }) => {
+      await openView(page, '#instructions');
+      await write(page, 'Singkat', 'Jawab singkat.', true);
+      await agree(page).click();
+      await expect(status(page)).toHaveText(t('instruction.saved'));
+      await stored(page, 'project-memory-1');
+      await page.goto('/#chat/new');
+      await page.reload();
+      await expect(page.getByText(t('consent.outdated'))).toBeVisible();
+      await expect(instructions(page)).toHaveCount(0);
+
+      await button(page, t('consent.review')).click();
+      await agree(page).click();
+      await expect(instructions(page).locator('option:checked')).toHaveText('Singkat');
+      await expect(page.getByText(t('instruction.used', { name: 'Singkat' }))).toBeVisible();
+    });
+
     test('keeps everything if the person declines the new consent', async ({ page }) => {
       await page.goto('/#projects');
       await page.getByLabel(t('project.name')).fill('Kedai');

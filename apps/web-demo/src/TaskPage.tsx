@@ -228,7 +228,8 @@ export const TaskPage = ({
   const instructionId = chosenInstructions[place];
   const instruction = instructions.find(({ id }) => id === instructionId);
   if (instructionId === undefined) {
-    setChosenInstructions({ ...chosenInstructions, [place]: proposed?.id ?? null });
+    // Under an old consent nothing can be chosen yet. After the new one the proposal still counts.
+    if (hasConsent) setChosenInstructions({ ...chosenInstructions, [place]: proposed?.id ?? null });
   } else if (instructionId !== null && !instruction) {
     setChosenInstructions({ ...chosenInstructions, [place]: null });
     setHasLostInstruction(true);
