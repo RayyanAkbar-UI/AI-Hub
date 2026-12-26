@@ -1,7 +1,7 @@
 # ADR-020 — Suggested models, reviews, instructions and temporary runs
 
 Date: 2026-12-25
-Status: Rayyan accepted the parts about suggestions and reviews on 2026-12-25, with the merge of step A of P4-01 (PR 41). Rayyan accepted the parts about instructions and temporary chats on 2026-12-26, with the merge of step B (PR 44). The part "Agreeing to a new consent text" is proposed. Rayyan decides about it with the merge of step B of P4-04.
+Status: Rayyan accepted the parts about suggestions and reviews on 2026-12-25, with the merge of step A of P4-01 (PR 41). Rayyan accepted the parts about instructions and temporary chats on 2026-12-26, with the merge of step B (PR 44). Rayyan accepted the part "Agreeing to a new consent text" on the same day, with the merge of step B of P4-04 (PR 49).
 Owner: Engine and server (P4-01), reviewed by QA
 
 ## Problem
