@@ -20,7 +20,13 @@ import type { RunCredits, RunService, StoredSpace } from './extension.ts';
 import { saveFile } from './files.ts';
 import { checkRoom, CONSENT_VERSION, type UploadProblem } from './memory.ts';
 import { applyRunEvent, newRun, textOf, type ActiveRun } from './run-view.ts';
-import { chosenModel, quoteTask, simulatedAmount, type TaskOptions } from './task-request.ts';
+import {
+  chosenModel,
+  isSuggestionChanged,
+  quoteTask,
+  simulatedAmount,
+  type TaskOptions,
+} from './task-request.ts';
 import { guardLeaving, setDraftFailed, trackSave } from './unsaved.ts';
 
 /** The consent of the person was changed somewhere else between two steps of one action. */
@@ -67,7 +73,9 @@ export type Notice =
   | { readonly kind: 'downloaded'; readonly name: string }
   | { readonly kind: 'error'; readonly code: ErrorCode | 'storage' | 'unexpected' }
   /** The task needed room for its file, and there is none. Not the same as too few credits. */
-  | { readonly kind: 'error'; readonly code: 'store_full' };
+  | { readonly kind: 'error'; readonly code: 'store_full' }
+  /** The task named a suggested model, and AI Hub suggests another one by now. */
+  | { readonly kind: 'error'; readonly code: 'suggestion_changed' };
 
 export type DraftChange = Partial<Pick<Draft, 'text' | 'modelId' | 'taskType'>>;
 
@@ -93,6 +101,8 @@ export interface StartInput {
   readonly parentId?: Uuid | null;
   /** Called once the task is accepted, with the conversation and question that were really used. */
   readonly onAccepted: (conversationId: Uuid, questionId: Uuid | null) => void;
+  /** Called if AI Hub suggests another model by now. The task did not start. */
+  readonly onSuggestionChanged?: () => void;
 }
 
 export interface NoteInput {
@@ -122,6 +132,8 @@ export interface Workspace {
   /** The text on this screen. Another tab may have stored a different draft. */
   readonly draft: Draft | null;
   readonly models: readonly ModelDescriptor[];
+  /** Reads the list of models again. */
+  readonly reloadModels: () => Promise<readonly ModelDescriptor[]>;
   readonly samples: readonly Artifact[];
   readonly run: ActiveRun | null;
   readonly notice: Notice | null;
@@ -160,8 +172,9 @@ const errorNotice = (
   fallback: 'storage' | 'unexpected',
 ): Extract<Notice, { readonly kind: 'error' }> => ({
   kind: 'error',
-  code:
-    error instanceof AiHubError
+  code: isSuggestionChanged(error)
+    ? 'suggestion_changed'
+    : error instanceof AiHubError
       ? error.data.code === 'QUOTA_EXCEEDED' && error.data.details.reason === 'store_full'
         ? 'store_full'
         : error.data.code
@@ -262,6 +275,12 @@ export const useWorkspace = (
     return () => {
       ignore = true;
     };
+  }, [client]);
+
+  const reloadModels = useCallback(async () => {
+    const loaded = await client.listModels();
+    setModels(loaded);
+    return loaded;
   }, [client]);
 
   useEffect(
@@ -428,6 +447,7 @@ export const useWorkspace = (
       questionId: storedId,
       parentId,
       onAccepted,
+      onSuggestionChanged,
     }: StartInput): Promise<void> => {
       if (activeTask.current || resetting.current) return;
       if (readError.current) {
@@ -439,7 +459,7 @@ export const useWorkspace = (
       if (!screen.current) return;
       const { state: current, draft: submitted } = screen.current;
       const { epoch } = current;
-      const { model } = chosenModel(models, submitted.modelId);
+      const { model } = chosenModel(models, options.suggested?.modelId ?? submitted.modelId);
       if (!model) return;
       const prompt = (given ?? submitted.text).trim();
       if (prompt === '') {
@@ -512,7 +532,10 @@ export const useWorkspace = (
           runId !== null
             ? await withCredits(runId, 'not_stored', false)
             : errorNotice(error, 'storage');
-        if (isCurrent()) setNotice(outcome);
+        if (isCurrent()) {
+          setNotice(outcome);
+          if (isSuggestionChanged(error)) onSuggestionChanged?.();
+        }
       } finally {
         if (isCurrent()) {
           activeTask.current = null;
@@ -779,6 +802,7 @@ export const useWorkspace = (
     state,
     draft,
     models,
+    reloadModels,
     samples,
     run,
     notice,
