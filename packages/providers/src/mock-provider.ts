@@ -11,9 +11,11 @@ import {
   instructionSummary,
   findScript,
   mockModels,
+  sampleActionsFor,
   sampleClaimsOf,
   sampleQueriesFor,
   samplePlanFor,
+  siteClaimsOf,
 } from '@ai-hub/fixtures';
 import { chunkText, DEFAULT_SEED } from './chunks.ts';
 import { mockPriceOf } from './prices.ts';
@@ -76,7 +78,9 @@ export const aboutGiven = ({
 /** Prepared claims for the pages it knows. It does not read the text of any page. */
 const proposalOf = ({ sources = [] }: ModelCall): string =>
   JSON.stringify({
-    claims: sources.flatMap(({ url }) => sampleClaimsOf(url).map((claim) => ({ ...claim, url }))),
+    claims: sources.flatMap(({ url }) =>
+      [...sampleClaimsOf(url), ...siteClaimsOf(url)].map((claim) => ({ ...claim, url })),
+    ),
   });
 
 /**
@@ -122,22 +126,22 @@ export const createMockProvider = (options: MockProviderOptions): MockProvider =
     }
 
     const { taskType } = request;
-    const script =
-      taskType === 'research'
-        ? [proposalOf(call)]
-        : [
-            findScript({
-              ...call,
-              taskType,
-              sample: request.demoSample,
-              outputFormat: request.outputFormat,
-              modelId: request.modelId,
-            }),
-            ...aboutGiven(call),
-          ];
+    const isProposal = taskType === 'research' || call.sources !== undefined;
+    const script = isProposal
+      ? [proposalOf(call)]
+      : [
+          findScript({
+            ...call,
+            taskType,
+            sample: request.demoSample,
+            outputFormat: request.outputFormat,
+            modelId: request.modelId,
+          }),
+          ...aboutGiven(call),
+        ];
     for (const part of script) {
       // Nobody watches a proposal being written, so it comes in one piece.
-      for (const text of taskType === 'research' ? [part] : chunkText(part, seed)) {
+      for (const text of isProposal ? [part] : chunkText(part, seed)) {
         for (let count = scenario === 'slow' ? SLOW_PAUSES : 1; count > 0; count -= 1) {
           await pause(signal);
           if (signal.aborted) return;
@@ -198,6 +202,13 @@ export const createMockProvider = (options: MockProviderOptions): MockProvider =
       await pause(signal);
       const prepared = sampleQueriesFor(request.demoSample, locale);
       return JSON.stringify({ queries: prepared ?? [request.prompt] });
+    },
+    // The same prepared steps for every request.
+    planBrowser: async (request, signal, { stage, locale }) => {
+      const refusal = REFUSALS[options.scenario?.(request, stage) ?? 'normal'];
+      if (refusal) throw fail(...refusal);
+      await pause(signal);
+      return JSON.stringify({ actions: sampleActionsFor(locale) });
     },
     // An estimate covers all answers of a task and belongs to an epoch. See the orchestrator.
     estimate: unsupported,

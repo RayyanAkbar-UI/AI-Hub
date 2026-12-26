@@ -1,5 +1,6 @@
 import {
   AiHubError,
+  BROWSER_LIMITS,
   ArtifactPreviewSchema,
   ArtifactSchema,
   FileNameSchema,
@@ -14,11 +15,13 @@ import {
   type TaskRequest,
   type Uuid,
 } from '@ai-hub/contracts';
+import type { Pausing } from '@ai-hub/orchestrator';
 import type { UsageOutcome } from '@ai-hub/ledger';
 import {
   appendEvent,
   decideAction,
   deleteRunContent,
+  endPause,
   finishRun,
   findArtifactEvent,
   findRun,
@@ -27,6 +30,7 @@ import {
   listEvents,
   listUnfinishedRuns,
   markDispatched,
+  pauseRun,
   requestCancel,
   requireRoomFor,
   selectContext,
@@ -36,6 +40,7 @@ import {
   type ContextPiece,
   type DecidedEvent,
   type Pool,
+  type ResumedEvent,
   type RunResult,
   type StoredArtifact,
   type StoredRun,
@@ -53,13 +58,30 @@ import type {
 } from './executor.ts';
 import { describeError, type Log } from './log.ts';
 
-type StopCause = 'user' | 'timeout' | 'shutdown';
+type StopCause = 'user' | 'timeout' | 'pause_expired' | 'shutdown';
 
 /** An action that waits for a person. Undefined: the run was stopped before anybody decided. */
 type Approval = PromiseWithResolvers<DecidedEvent | undefined>;
 
+/** What a person can hold, and only before the next action. */
+interface Hold {
+  /** A pause that was asked for and has not begun. Resolves with whether it did. */
+  wanted?: PromiseWithResolvers<boolean> | undefined;
+  /** Open while the run is paused. */
+  resumed?: PromiseWithResolvers<ResumedEvent> | undefined;
+  /** The run waits for a decision, or no action follows. */
+  isClosed: boolean;
+}
+
+/** The time that a run may take. It stands still during a pause. */
+interface Clock {
+  readonly hold: () => void;
+  readonly go: () => void;
+}
+
 interface ActiveRun {
   readonly signal: AbortSignal;
+  readonly hold: Hold;
   readonly approvals: Map<Uuid, Approval>;
   readonly stop: (cause: StopCause) => void;
   readonly ended: Promise<void>;
@@ -73,6 +95,8 @@ export interface RunnerOptions {
   readonly graceMs?: number;
   /** How long the text of a temporary run stays for a page that has not confirmed it. */
   readonly temporarySeconds?: number;
+  /** How long a pause may take. */
+  readonly pauseSeconds?: number;
   readonly cleanUpMs?: number;
 }
 
@@ -91,6 +115,13 @@ export interface Runner {
    * late or an unknown one is refused.
    */
   readonly decide: (ownerId: Uuid, runId: Uuid, request: DecideActionRequest) => Promise<StoredRun>;
+  /**
+   * Holds a research or browser task before its next action. Resolves once it stands still. Refused
+   * if there is no next action, or if the run waits for a decision.
+   */
+  readonly pause: (ownerId: Uuid, runId: Uuid) => Promise<StoredRun>;
+  /** Lets it go on. Changes nothing if it is not paused. */
+  readonly resume: (ownerId: Uuid, runId: Uuid) => Promise<StoredRun>;
   /** All events after `afterSeq`, then new ones until the run ends. Null: nothing new for a while. */
   readonly follow: (
     ownerId: Uuid,
@@ -106,6 +137,8 @@ export interface Runner {
   readonly shutDown: () => Promise<void>;
 }
 
+/** Tasks with actions of their own, before which they can wait (ADR-023). */
+const PAUSABLE: ReadonlySet<TaskRequest['taskType']> = new Set(['research', 'agent']);
 const HEARTBEAT_MS = 15_000;
 const STORE_ATTEMPTS = 3;
 /** Together less than the 10 minutes that ADR-019 allows, with room for one failed attempt. */
@@ -162,6 +195,7 @@ const readUsage = (reported: ExecutionUsage): UsageOutcome => {
 export const createRunner = (options: RunnerOptions): Runner => {
   const { app, executor, log, graceMs = 5_000 } = options;
   const { temporarySeconds = TEMPORARY_SECONDS, cleanUpMs = CLEAN_UP_MS } = options;
+  const { pauseSeconds = BROWSER_LIMITS.pauseSeconds } = options;
   const active = new Map<Uuid, ActiveRun>();
   const waiting = new Map<Uuid, Set<() => void>>();
 
@@ -224,11 +258,14 @@ export const createRunner = (options: RunnerOptions): Runner => {
       if (result.status === 'failed') return failedBy(result.code, result.reason);
       if (result.status === 'cancelled') {
         if (options.cause === 'timeout') return failedBy('PROVIDER_TIMEOUT');
-        if (options.cause !== 'user') return failedBy('SERVER_FAILED');
+        if (options.cause === 'shutdown' || options.cause === undefined) {
+          return failedBy('SERVER_FAILED');
+        }
+        const reason = options.cause === 'user' ? 'user' : 'timeout';
         return {
           status: 'cancelled',
           usage,
-          events: [last({ kind: 'run.cancelled', payload: { reason: 'user' } })],
+          events: [last({ kind: 'run.cancelled', payload: { reason } })],
         };
       }
       // Without a confirmed usage, an answer is not a success.
@@ -261,8 +298,8 @@ export const createRunner = (options: RunnerOptions): Runner => {
     runId: Uuid,
     request: TaskRequest,
     controller: AbortController,
-    approvals: ActiveRun['approvals'],
-    stop: ActiveRun['stop'],
+    { approvals, hold, stop }: Pick<ActiveRun, 'approvals' | 'hold' | 'stop'>,
+    clock: Clock,
     readCause: () => StopCause | undefined,
   ): Promise<void> => {
     const { signal } = controller;
@@ -419,6 +456,85 @@ export const createRunner = (options: RunnerOptions): Runner => {
       }
     };
 
+    const refusePause = (): void => {
+      hold.wanted?.resolve(false);
+      hold.wanted = undefined;
+    };
+    /** Ends the pause at its time, unless the person was faster. */
+    const expirePause = async (expiresAt: number, ends: AbortSignal): Promise<void> => {
+      try {
+        await sleep(Math.max(0, expiresAt - Date.now()), undefined, { signal: ends, ref: false });
+      } catch {
+        return;
+      }
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          const end = await endPause(app, ownerId, runId, { isTimeOver: true });
+          // It was stored before, but nobody here heard of it.
+          if (end.kind === 'resumed') hold.resumed?.resolve(end.event);
+          else stop(end.kind === 'expired' ? 'pause_expired' : 'user');
+          return;
+        } catch (error) {
+          if (attempt === STORE_ATTEMPTS) {
+            log('run.pause_failed', { runId, ...describeError(error) });
+            stop('pause_expired');
+            return;
+          }
+          await sleep(200 * attempt);
+        }
+      }
+    };
+    const pausing: Pausing = {
+      next: async () => {
+        const { wanted } = hold;
+        if (!wanted || signal.aborted) return;
+        const resumed: NonNullable<Hold['resumed']> = Promise.withResolvers();
+        let expiresAt: number;
+        try {
+          const paused = await pauseRun(app, ownerId, runId, pauseSeconds);
+          if (!paused) {
+            refusePause();
+            return;
+          }
+          ({ seq } = paused);
+          expiresAt = Date.parse(paused.payload.expiresAt);
+          // Before anybody is told, because the person can go on at once.
+          hold.resumed = resumed;
+        } catch (error) {
+          // It may have been stored all the same, so nothing goes on without knowing.
+          log('run.pause_failed', { runId, ...describeError(error) });
+          const end = await endPause(app, ownerId, runId, { isTimeOver: false });
+          if (end.kind === 'resumed') ({ seq } = end.event);
+          hold.wanted = undefined;
+          wanted.reject(error);
+          return;
+        }
+        clock.hold();
+        const ended = new AbortController();
+        const ends = AbortSignal.any([signal, ended.signal]);
+        const stopped = new Promise<undefined>((resolve) => {
+          if (signal.aborted) resolve(undefined);
+          signal.addEventListener('abort', () => resolve(undefined), { once: true });
+        });
+        hold.wanted = undefined;
+        wanted.resolve(true);
+        wake(runId);
+        void expirePause(expiresAt, ends);
+        try {
+          const event = await Promise.race([resumed.promise, stopped]);
+          if (event) ({ seq } = event);
+        } finally {
+          hold.resumed = undefined;
+          ended.abort();
+          clock.go();
+        }
+      },
+      last: () => {
+        hold.isClosed = true;
+        refusePause();
+      },
+    };
+
     const execute = async (): Promise<ExecutionResult> => {
       const cancelled = { status: 'cancelled', usage: { kind: 'none' } } as const;
       if (signal.aborted) return cancelled;
@@ -439,6 +555,7 @@ export const createRunner = (options: RunnerOptions): Runner => {
         context,
         storeFile,
         checkRoom,
+        pausing,
         // Settles only after the decision was stored, so nothing happens without a record of it.
         decision: async (toolCallId) =>
           (await approvals.get(toolCallId)?.promise)?.payload.outcome ?? 'expired',
@@ -459,11 +576,14 @@ export const createRunner = (options: RunnerOptions): Runner => {
           const stored = await approvals.get(body.payload.toolCallId)?.promise;
           if (stored?.payload.outcome !== body.payload.outcome) return invalid;
           seq = stored.seq;
+          hold.isClosed = false;
           continue;
         }
         // Stored together with its bytes. The executor only repeats it.
         if (body.kind === 'artifact.ready' && storedFiles.has(body.payload.artifact.id)) continue;
         if (body.kind === 'tool.approval_required') {
+          hold.isClosed = true;
+          refusePause();
           // Must be known before the event is sent, because the answer can follow at once.
           const approval: Approval = Promise.withResolvers();
           // Whoever waits for it gets the error. Without this, nobody waiting would be a crash.
@@ -563,16 +683,31 @@ export const createRunner = (options: RunnerOptions): Runner => {
         cause ??= reason;
         controller.abort();
       };
-      const timer = setTimeout(() => stop('timeout'), timeoutSeconds * 1_000);
+      let remainingMs = timeoutSeconds * 1_000;
+      let since = Date.now();
+      let timer: NodeJS.Timeout | undefined;
+      const clock: Clock = {
+        go: () => {
+          since = Date.now();
+          timer = setTimeout(() => stop('timeout'), remainingMs);
+        },
+        hold: () => {
+          clearTimeout(timer);
+          remainingMs = Math.max(0, remainingMs - (Date.now() - since));
+        },
+      };
+      clock.go();
       const approvals: ActiveRun['approvals'] = new Map();
-      const ended = work(ownerId, runId, request, controller, approvals, stop, () => cause)
+      const hold: Hold = { isClosed: !PAUSABLE.has(request.taskType) };
+      const parts = { approvals, hold, stop };
+      const ended = work(ownerId, runId, request, controller, parts, clock, () => cause)
         .catch((error: unknown) => log('run.not_stored', { runId, ...describeError(error) }))
         .finally(() => {
           clearTimeout(timer);
           active.delete(runId);
           wake(runId);
         });
-      active.set(runId, { signal: controller.signal, approvals, stop, ended });
+      active.set(runId, { signal: controller.signal, ...parts, ended });
     },
 
     halt: (runIds) => {
@@ -615,6 +750,47 @@ export const createRunner = (options: RunnerOptions): Runner => {
       }
       if (decided?.payload.outcome !== wanted) throw new Refusal('INVALID_INPUT', 409);
       return findRun(app, ownerId, runId);
+    },
+
+    pause: async (ownerId, runId) => {
+      // Also checks the owner.
+      const { status } = await findRun(app, ownerId, runId);
+      const found = active.get(runId);
+      const refuse = (): Refusal => new Refusal('INVALID_INPUT', 409);
+      if (!found || found.signal.aborted) throw refuse();
+      const { hold } = found;
+      if (!hold.resumed) {
+        // The answer to the approval may have been stored a moment ago, so the run itself counts.
+        if (hold.isClosed || isTerminalJobStatus(status)) throw refuse();
+        hold.wanted ??= Promise.withResolvers();
+        const hasBegun = await Promise.race([hold.wanted.promise, found.ended.then(() => false)]);
+        if (!hasBegun) throw refuse();
+      }
+      return findRun(app, ownerId, runId);
+    },
+
+    resume: async (ownerId, runId) => {
+      const run = await findRun(app, ownerId, runId);
+      const found = active.get(runId);
+      if (!found || found.signal.aborted || !PAUSABLE.has(run.taskType)) {
+        throw new Refusal('INVALID_INPUT', 409);
+      }
+      // A pause that has not begun yet is no longer wanted.
+      found.hold.wanted?.resolve(false);
+      found.hold.wanted = undefined;
+      const end = await endPause(app, ownerId, runId, { isTimeOver: false });
+      if (end.kind === 'expired') {
+        found.stop('pause_expired');
+        throw new Refusal('INVALID_INPUT', 409);
+      }
+      if (end.kind === 'resumed') found.hold.resumed?.resolve(end.event);
+      wake(runId);
+      const current = await findRun(app, ownerId, runId);
+      // The end of the time or a stop was first, so nothing goes on.
+      if (end.kind === 'none' && (current.cancelRequested || isTerminalJobStatus(current.status))) {
+        throw new Refusal('INVALID_INPUT', 409);
+      }
+      return current;
     },
 
     follow: async function* (ownerId, runId, afterSeq, signal) {

@@ -19,7 +19,14 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createEngine } from '../src/engine.ts';
 import type { RunExecutor } from '../src/executor.ts';
-import { createTestServer, start, taskRequest, type Person, type TestServer } from './support.ts';
+import {
+  createFakeBrowser,
+  createTestServer,
+  start,
+  taskRequest,
+  type Person,
+  type TestServer,
+} from './support.ts';
 
 const MODEL_A = 'mock-model-a';
 const MODEL_B = 'mock-model-b';
@@ -130,7 +137,7 @@ const agent = (prompt: string): TaskRequest =>
   });
 
 describe('the quote of the engine', () => {
-  const engine = createEngine();
+  const engine = createEngine({ browser: createFakeBrowser() });
 
   it('keeps the silence of one answer apart from the time of the whole run', async () => {
     const quote = await engine.quote(council('Halo'));
@@ -154,6 +161,7 @@ describe('the quote of the engine', () => {
       storeFile: () => Promise.reject(new Error('Not expected')),
       checkRoom: () => Promise.reject(new Error('Not expected')),
       decision: async () => 'approved',
+      pausing: { next: async () => undefined, last: () => undefined },
     });
     expect(await run.next()).toEqual({
       done: true,
@@ -178,7 +186,13 @@ describe.skipIf(!canRunPostgres)('the engine in the server', () => {
   let server: TestServer;
   beforeAll(async () => {
     server = await createTestServer({
-      engine: withShortLimits(createEngine({ provider: watched.provider, pauseMs: 5 })),
+      engine: withShortLimits(
+        createEngine({
+          provider: watched.provider,
+          pauseMs: 5,
+          browser: createFakeBrowser(),
+        }),
+      ),
     });
   }, 60_000);
   afterAll(() => server.stop());

@@ -606,6 +606,118 @@ export const decideAction = (
     return decided;
   });
 
+type PausedEvent = Extract<RunEvent, { kind: 'run.paused' }>;
+export type ResumedEvent = Extract<RunEvent, { kind: 'run.resumed' }>;
+
+interface PauseState {
+  readonly status: JobStatus;
+  /** Neither ended nor being stopped, and nothing that the run was given is deleted. */
+  readonly isOpen: boolean;
+  readonly seq: number;
+  readonly now: Date;
+  /** The last pause or its end. */
+  readonly last: PausedEvent | ResumedEvent | undefined;
+}
+
+/** Locks the run and nothing else, like `decideAction`. */
+const lockPause = async (client: Client, ownerId: Uuid, runId: Uuid): Promise<PauseState> => {
+  const { rows: runs } = await client.query<{ status: JobStatus; is_open: boolean }>(
+    `SELECT status, finished_at IS NULL AND NOT cancel_requested AND NOT context_revoked AS is_open
+     FROM runs WHERE owner_id = $1 AND id = $2 FOR UPDATE`,
+    [ownerId, runId],
+  );
+  const { status, is_open: isOpen } = single(runs);
+  // A new statement, so it sees what was stored while this one waited for the lock.
+  const { rows } = await client.query<{
+    seq: number;
+    now: Date;
+    last: PausedEvent | ResumedEvent | null;
+  }>(
+    `SELECT coalesce(max(seq), 0) AS seq, clock_timestamp() AS now, (
+       SELECT event FROM run_events WHERE owner_id = $1 AND run_id = $2
+         AND event->>'kind' IN ('run.paused', 'run.resumed') ORDER BY seq DESC LIMIT 1
+     ) AS last FROM run_events WHERE owner_id = $1 AND run_id = $2`,
+    [ownerId, runId],
+  );
+  const { seq, now, last } = single(rows);
+  return { status, isOpen, seq, now, last: last ?? undefined };
+};
+
+/** Undefined if the run does not work any more, or waits for something else. */
+export const pauseRun = (
+  app: Pool,
+  ownerId: Uuid,
+  runId: Uuid,
+  limitSeconds: number,
+): Promise<PausedEvent | undefined> =>
+  asAccount(app, ownerId, async (client) => {
+    const { status, isOpen, seq, now, last } = await lockPause(client, ownerId, runId);
+    // An earlier try was stored, but reported a failure.
+    if (isOpen && status === 'paused' && last?.kind === 'run.paused') return last;
+    if (!isOpen || status !== 'running') return undefined;
+    const paused: PausedEvent = {
+      runId,
+      seq: seq + 1,
+      timestamp: now.toISOString(),
+      kind: 'run.paused',
+      payload: { expiresAt: new Date(now.getTime() + limitSeconds * 1_000).toISOString() },
+    };
+    await insertEvent(client, ownerId, paused);
+    await client.query(
+      "UPDATE runs SET status = 'paused', updated_at = now() WHERE owner_id = $1 AND id = $2",
+      [ownerId, runId],
+    );
+    return paused;
+  });
+
+export type PauseEnd =
+  | { readonly kind: 'resumed'; readonly event: ResumedEvent }
+  /** The time was over first. The run is being stopped, and cannot go on any more. */
+  | { readonly kind: 'expired' }
+  /** The run is not paused, was never resumed, or is being stopped. */
+  | { readonly kind: 'none' };
+
+/**
+ * Ends a pause, once. The lock on the run decides whether the person came before the end of the
+ * time. Whoever comes second learns what counts. `isTimeOver` is asked by the server itself.
+ */
+export const endPause = (
+  app: Pool,
+  ownerId: Uuid,
+  runId: Uuid,
+  { isTimeOver }: { readonly isTimeOver: boolean },
+): Promise<PauseEnd> =>
+  asAccount(app, ownerId, async (client) => {
+    const { status, isOpen, seq, now, last } = await lockPause(client, ownerId, runId);
+    if (!isOpen || !last) return { kind: 'none' };
+    if (status !== 'paused') {
+      return last.kind === 'run.resumed' ? { kind: 'resumed', event: last } : { kind: 'none' };
+    }
+    const isLate =
+      last.kind === 'run.paused' && now.getTime() >= Date.parse(last.payload.expiresAt);
+    if (isTimeOver || isLate) {
+      await client.query(
+        `UPDATE runs SET cancel_requested = true, updated_at = now()
+         WHERE owner_id = $1 AND id = $2`,
+        [ownerId, runId],
+      );
+      return { kind: 'expired' };
+    }
+    const event: ResumedEvent = {
+      runId,
+      seq: seq + 1,
+      timestamp: now.toISOString(),
+      kind: 'run.resumed',
+      payload: {},
+    };
+    await insertEvent(client, ownerId, event);
+    await client.query(
+      "UPDATE runs SET status = 'running', updated_at = now() WHERE owner_id = $1 AND id = $2",
+      [ownerId, runId],
+    );
+    return { kind: 'resumed', event };
+  });
+
 /** Refuses if the text of the run is deleted, so that nobody takes what is left for the answer. */
 export const listEvents = (
   app: Pool,

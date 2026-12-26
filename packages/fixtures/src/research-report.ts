@@ -1,14 +1,18 @@
 import type { Locale, SourceCheck } from '@ai-hub/contracts';
 import { SCRIPT_LABEL, type Localized } from './script.ts';
 
-/** What the engine counted. Nothing of it comes from the text of a model. */
-export interface ReportFacts {
-  readonly sources: readonly SourceCheck[];
+/** What became of the claims of a model. */
+export interface ClaimCounts {
   readonly claims: number;
   /** Claims without a passage that was read. */
   readonly dropped: number;
   /** Valid claims above the limit. */
   readonly claimsOverLimit: number;
+}
+
+/** What the engine counted. Nothing of it comes from the text of a model. */
+export interface ReportFacts extends ClaimCounts {
+  readonly sources: readonly SourceCheck[];
   readonly searchesOverLimit: number;
 }
 
@@ -85,11 +89,34 @@ const TEXTS: Localized<Texts> = {
   },
 };
 
+/** What there is to say after the claims. */
+export const claimNotes = (
+  {
+    claims,
+    dropped,
+    claimsOverLimit,
+    searchesOverLimit = 0,
+  }: ClaimCounts & Partial<Pick<ReportFacts, 'searchesOverLimit'>>,
+  locale: Locale,
+): string => {
+  const texts = TEXTS[locale];
+  return [
+    dropped > 0 && texts.dropped(dropped),
+    claimsOverLimit > 0 && texts.claimsOverLimit(claimsOverLimit),
+    searchesOverLimit > 0 && texts.searchesOverLimit(searchesOverLimit),
+    claims > 0 && texts.caution,
+  ]
+    .filter((note) => note !== false)
+    .map((note) => `\n\n${note}`)
+    .join('');
+};
+
 /** The text before and after the claims. */
 export const researchReport = (
-  { sources, claims, dropped, claimsOverLimit, searchesOverLimit }: ReportFacts,
+  facts: ReportFacts,
   locale: Locale,
 ): { readonly before: string; readonly after: string } => {
+  const { sources, claims } = facts;
   const texts = TEXTS[locale];
   const isRead = ({ outcome }: SourceCheck): boolean => outcome === 'used' || outcome === 'unused';
   const result = (): string => {
@@ -101,14 +128,8 @@ export const researchReport = (
     );
     return texts.nothingRead + reasons.join('');
   };
-  const notes = [
-    dropped > 0 && texts.dropped(dropped),
-    claimsOverLimit > 0 && texts.claimsOverLimit(claimsOverLimit),
-    searchesOverLimit > 0 && texts.searchesOverLimit(searchesOverLimit),
-    claims > 0 && texts.caution,
-  ].filter((note) => note !== false);
   return {
     before: `${SCRIPT_LABEL[locale]}${texts.intro}\n\n${result()}`,
-    after: notes.map((note) => `\n\n${note}`).join(''),
+    after: claimNotes(facts, locale),
   };
 };

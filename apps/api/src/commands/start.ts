@@ -1,4 +1,5 @@
 /** Starts the local server. Settings come from environment variables, see README.md. */
+import { createBrowserWorker } from '@ai-hub/agent';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadServerConfig } from '../config.ts';
@@ -14,7 +15,7 @@ const log = createLog((line) => process.stdout.write(`${line}\n`));
 const server = await startServer({
   config: loadServerConfig(process.env),
   log,
-  executor: createEngine({ log }),
+  executor: createEngine({ log, browser: createBrowserWorker() }),
   pageDirectory: existsSync(PAGE_DIRECTORY) ? PAGE_DIRECTORY : undefined,
   onLost: () => process.exit(1),
 });

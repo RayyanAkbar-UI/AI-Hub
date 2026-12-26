@@ -257,6 +257,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@ai-hub/agent':
+        specifier: workspace:*
+        version: link:../../workers/agent
       '@ai-hub/artifacts':
         specifier: workspace:*
         version: link:../../workers/artifacts
@@ -533,6 +536,21 @@ importers:
       '@ai-hub/contracts':
         specifier: workspace:*
         version: link:../contracts
+
+  workers/agent:
+    dependencies:
+      '@ai-hub/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@ai-hub/fixtures':
+        specifier: workspace:*
+        version: link:../../packages/fixtures
+      '@ai-hub/orchestrator':
+        specifier: workspace:*
+        version: link:../../packages/orchestrator
+      playwright-core:
+        specifier: 1.63.0
+        version: 1.63.0
 
   workers/artifacts:
     dependencies:

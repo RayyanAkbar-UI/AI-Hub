@@ -1,5 +1,6 @@
 import {
   AiHubError,
+  BROWSER_LIMITS,
   type DocumentPlan,
   type ErrorCode,
   type Locale,
@@ -20,6 +21,7 @@ import {
   simulatedCharge,
   suggestFor,
   totalSeconds,
+  type BrowserWorker,
   type TaskPlan,
 } from '@ai-hub/orchestrator';
 import {
@@ -32,6 +34,7 @@ import {
 import type { ContextPiece } from '@ai-hub/storage';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { createBrowserWork } from './browsing.ts';
 import { contextNeedOf, uploadsOf } from './context.ts';
 import { createDocumentWork, DocumentError } from './documents.ts';
 import { errorData } from './errors.ts';
@@ -44,13 +47,16 @@ export interface EngineOptions {
   /** One short step of simulated work. */
   readonly pauseMs?: number;
   readonly log?: Log;
+  /** For browser tasks. Without it, or without a browser on this computer, they are refused. */
+  readonly browser?: BrowserWorker;
 }
 
 /** Resolves early if the signal is aborted. */
 const wait = (milliseconds: number, signal: AbortSignal): Promise<void> =>
   sleep(milliseconds, undefined, { signal }).catch(() => undefined);
 
-const refuse = (code: ErrorCode): AiHubError => new AiHubError(errorData(code, randomUUID()));
+const refuse = (code: ErrorCode, reason?: FailureReason): AiHubError =>
+  new AiHubError(errorData(code, randomUUID(), reason));
 
 /**
  * After these, nobody can say what a call used: it ended without its usage, or it sent something
@@ -97,8 +103,10 @@ const toGivenTexts = (context: readonly ContextPiece[]): GivenText[] =>
     source === 'instruction' ? [] : [{ source, text, isPartial }],
   );
 
-const reasonOf = ({ data }: AiHubError): FailureReason | undefined =>
-  data.details.reason === 'store_full' ? 'store_full' : undefined;
+const reasonOf = ({ data: { details } }: AiHubError): FailureReason | undefined =>
+  details.reason === 'store_full' || details.reason === 'browser_not_installed'
+    ? details.reason
+    : undefined;
 
 const usageOf = (plan: TaskPlan, credits: SimulatedCredits): ExecutionUsage => {
   if (credits === 0) return { kind: 'none' };
@@ -146,6 +154,10 @@ export const createEngine = (options: EngineOptions = {}): RunExecutor => {
     const selection = await selectModels(registry, request);
     const plan = planTask(request, selection.priceOf);
     requireRunnable(request, plan);
+    // The demo simulates these tasks. The server carries them out or says that it cannot.
+    if (request.taskType === 'agent' && !options.browser?.isAvailable()) {
+      throw refuse('CAPABILITY_UNAVAILABLE', 'browser_not_installed');
+    }
     return { plan, selection };
   };
 
@@ -167,7 +179,9 @@ export const createEngine = (options: EngineOptions = {}): RunExecutor => {
       const { priceVersion, limits, breakdown, featureFlags, warnings } = estimate;
       return {
         priceVersion,
-        limits,
+        // Every action of the plan and the answer.
+        limits:
+          request.taskType === 'agent' ? { ...limits, maxSteps: BROWSER_LIMITS.steps + 1 } : limits,
         breakdown,
         featureFlags,
         warnings,
@@ -184,7 +198,13 @@ export const createEngine = (options: EngineOptions = {}): RunExecutor => {
       } catch (error) {
         // No model was called yet.
         if (!(error instanceof AiHubError)) throw error;
-        return { status: 'failed', code: error.data.code, usage: { kind: 'none' } };
+        const reason = reasonOf(error);
+        return {
+          status: 'failed',
+          code: error.data.code,
+          ...(reason && { reason }),
+          usage: { kind: 'none' },
+        };
       }
       const { plan, selection } = prepared;
       const answerIds = plan.answers.map(() => randomUUID());
@@ -218,6 +238,11 @@ export const createEngine = (options: EngineOptions = {}): RunExecutor => {
           log: options.log,
         });
 
+      const browser =
+        request.taskType === 'agent' && options.browser
+          ? createBrowserWork({ ...input, locale, worker: options.browser, log: options.log })
+          : undefined;
+
       try {
         // Before the model is called, which would be in vain.
         if (document) await input.checkRoom();
@@ -229,6 +254,8 @@ export const createEngine = (options: EngineOptions = {}): RunExecutor => {
           locale,
           file: sampleOf(request, locale),
           document,
+          browser,
+          pausing: input.pausing,
           given: contextNeedOf(request)?.project && toGivenTexts(input.context),
           instruction: input.context.find(({ role }) => role === 'instruction')?.text,
           signal,

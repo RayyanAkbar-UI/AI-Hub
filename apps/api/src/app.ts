@@ -687,6 +687,16 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
     return c.json(toJob(id, await runner.cancel(id, readId(c))));
   });
 
+  routes.post('/runs/:id/pause', async (c) => {
+    const { id } = await requireAccount(c);
+    return c.json(toJob(id, await runner.pause(id, readId(c))));
+  });
+
+  routes.post('/runs/:id/resume', async (c) => {
+    const { id } = await requireAccount(c);
+    return c.json(toJob(id, await runner.resume(id, readId(c))));
+  });
+
   routes.post('/runs/:id/decision', async (c) => {
     const { id } = await requireAccount(c);
     const runId = readId(c);

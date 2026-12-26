@@ -23,6 +23,7 @@ import {
   type ModelCall,
   type ModelSelection,
 } from '@ai-hub/providers';
+import { browse, reportOf, type BrowserWork, type Pausing } from './browser/index.ts';
 import { isSameCharge } from './charge.ts';
 import {
   planTask,
@@ -32,6 +33,7 @@ import {
   type TaskPlan,
   type ToolFlow,
 } from './plan.ts';
+import type { ReportWork } from './report.ts';
 import { createResearch, type ResearchWork } from './research/index.ts';
 import { MAX_PROPOSAL_CHARS } from './research/proposal.ts';
 
@@ -67,6 +69,10 @@ export interface RunTaskOptions {
   readonly document?: DocumentWork | undefined;
   /** What research reads. Without it, the practice pages. */
   readonly library?: PageLibrary | undefined;
+  /** Carries out a browser task for real. Without it, the task is a simulation without a browser. */
+  readonly browser?: BrowserWork | undefined;
+  /** Without it, nobody can pause the task. Only research and the controlled browser ask. */
+  readonly pausing?: Pausing | undefined;
   /** What the person's project gives to the task, apart from the question. */
   readonly given?: readonly GivenText[] | undefined;
   /** The text of the instructions that the person has chosen for this task. */
@@ -158,6 +164,12 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
           wait: options.wait,
         })
       : undefined;
+
+  const { browser } = options;
+  const pausing: Pausing = options.pausing ?? {
+    next: async () => undefined,
+    last: () => undefined,
+  };
 
   /** What a model proposes before the answer. Nothing about it is checked here. */
   const propose = async (
@@ -311,8 +323,8 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
           messageId ??= payload.messageId;
           if (payload.messageId !== messageId) throw invalid('text for another answer');
           text += payload.text;
-          // The text of a research task is a proposal, and only a checked part of it is shown.
-          if (research) {
+          // The text for a report is a proposal, and only a checked part of it is shown.
+          if (context.sources) {
             if (text.length > MAX_PROPOSAL_CHARS) throw invalid('a proposal without an end');
           } else yield { kind, payload: { ...payload, messageId: answer.id } };
         } else if (kind === 'usage.reported') {
@@ -419,6 +431,7 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
     let outcome: ApprovalOutcome | undefined;
     yield { kind: 'tool.requested', payload: { toolCallId, capability } };
     for (const [completedSteps, stage] of stages.entries()) {
+      if (research) await pausing.next();
       if (isStopped()) return undefined;
       if (approval?.before === stage) {
         const { action, actionCode, destination } = approval;
@@ -466,7 +479,10 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
   }
 
   /** The report. Every word of it is fixed or belongs to a claim that was checked. */
-  async function* writeReport(work: ResearchWork, answer: Answer): AsyncGenerator<EventBody> {
+  async function* writeReport(work: ReportWork, answer: Answer): AsyncGenerator<EventBody> {
+    await pausing.next();
+    pausing.last();
+    if (isStopped()) return;
     const settled = yield* callModel(answer, { sources: work.sources() });
     if (!settled) return;
     const report = 'error' in settled ? undefined : await work.report(settled.text, answer.id);
@@ -506,9 +522,33 @@ export async function* runTask(options: RunTaskOptions): AsyncGenerator<EventBod
     yield* reviewed(answers);
     return;
   }
+  const [only] = answers;
+  if (request.taskType === 'agent' && browser && plan.flow && only) {
+    const { provider } = options;
+    const log = yield* browse({
+      work: browser,
+      toolCallId: newId(),
+      capability: plan.flow.capability,
+      locale: options.locale,
+      signal,
+      now: options.now,
+      wait: options.wait,
+      pausing,
+      approvalLimitMs: APPROVAL_LIMIT_MS,
+      fail,
+      propose: () => {
+        if (!provider.planBrowser) {
+          throw fail('CAPABILITY_UNAVAILABLE', 'The model cannot plan a browser task');
+        }
+        return propose(async (ends, call) => provider.planBrowser?.(request, ends, call) ?? '');
+      },
+      decision: options.decision,
+    });
+    if (log) yield* writeReport(reportOf(log, options.locale), only);
+    return;
+  }
   const outcome = plan.flow ? yield* useTool(plan.flow) : undefined;
   if (signal.aborted) return;
-  const [only] = answers;
   if (research && only) {
     yield* writeReport(research, only);
     return;

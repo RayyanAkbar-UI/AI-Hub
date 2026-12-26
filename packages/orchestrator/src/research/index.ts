@@ -1,6 +1,6 @@
-import { RESEARCH_LIMITS, type Citation, type SourceCheck, type Uuid } from '@ai-hub/contracts';
+import { RESEARCH_LIMITS, type SourceCheck } from '@ai-hub/contracts';
 import { researchReport } from '@ai-hub/fixtures';
-import type { ReadSource } from '@ai-hub/providers';
+import type { ReportWork } from '../report.ts';
 import { checkClaims } from './check-claims.ts';
 import { readClaims, readQueries } from './proposal.ts';
 import {
@@ -10,26 +10,12 @@ import {
   type SourceResult,
 } from './read-sources.ts';
 
-export interface ResearchReport {
-  /** The sources that were read, now that it is known whether a claim quotes them. */
-  readonly sources: readonly SourceCheck[];
-  readonly before: string;
-  readonly citations: readonly Citation[];
-  readonly after: string;
-}
-
 /** The work of one research task. It opens only pages of its library, which is in memory. */
-export interface ResearchWork {
+export interface ResearchWork extends ReportWork {
   /** Takes the searches that a model proposes. False if nobody can read the proposal. */
   readonly plan: (proposal: string) => boolean;
   /** Reads the sources. Returns those that could not be read, with the reason. */
   readonly read: () => Promise<readonly SourceCheck[]>;
-  /** For the model, each page once. */
-  readonly sources: () => readonly ReadSource[];
-  /** The sources that were read, if there is no report. */
-  readonly unused: () => readonly SourceCheck[];
-  /** Checks what the model claims. Undefined if nobody can read the proposal. */
-  readonly report: (proposal: string, answerId: Uuid) => Promise<ResearchReport | undefined>;
 }
 
 const checkOf = (
