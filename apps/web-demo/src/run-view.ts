@@ -175,6 +175,10 @@ export const visibleRun = (
   };
 };
 
+/** Null if the cost is not known. Real money is never shown as credits. */
+export const creditsIn = ({ charge }: Pick<Message, 'charge'>): number | null =>
+  charge?.kind === 'simulated' ? charge.simulatedCredits : null;
+
 export const textOf = ({ contentParts }: Message): string =>
   contentParts.map((part) => (part.type === 'text' ? part.text : '')).join('');
 

@@ -69,13 +69,15 @@ This record fixes the shared contract 2.9.0 and the rules. Several threads build
 - A schedule names a saved workflow, its input, a time of day, a time zone and once, daily or on certain weekdays. The page shows the next times before it is saved.
 - **A schedule never starts anything.** While AI Hub is open and a time has come, the page asks: run or skip. To run it, the person sees the dry run and accepts its cost, as always. That is the approval that R15 asks for.
 - If AI Hub was closed, the time is listed as missed. It is not caught up. There are no messages of the operating system.
-- Each planned time is decided once. The decision and the new run are one write, so two tabs never start it twice.
+- **Each planned time is decided once, for good.** A schedule keeps `openAfter`: only a time after it is open. Every decision moves it to the decided time, and saving moves it to the present. It never goes back, whatever an old tab, an edit, another time zone or a changed clock says. The list of decided times is only a history, so a time does not open again when its entry is dropped.
+- The decision, the new `openAfter` and the new run are one write, made only if `isOpenDecision` accepts it: a new run of exactly the stored workflow and input, with exactly the simulated cost that the person accepted.
 - A time that does not exist because the clocks go forward moves to the first moment after the gap. A time that exists twice counts once, the first time.
 - Limits: 10 schedules and the last 200 decided times. Deleting a workflow deletes its schedules. They stay in the browser like the workflows, and are part of the export.
 
 ### Cost of each answer
 
 - `Message.charge` is what an answer cost. For a task with one answer it includes the tool. The page shows it at each stored answer and writes it into the download of a conversation.
+- Only a complete answer can have it, and its kind fits the mode of the answer. The page shows simulated credits only and never turns another kind into zero.
 - It is stored only if the whole task is complete. A task that failed or was stopped shows no cost at its answers. On the server such a task can still cost something, which the notice at its end and the list of credits show.
 - The server page takes it from the events of the server and calculates nothing itself. Answers from before this version have no cost, and the page does not claim one.
 
@@ -88,7 +90,7 @@ This record fixes the shared contract 2.9.0 and the rules. Several threads build
 | Browser | `BrowserAction`, `BrowserPlan`, `BrowserStepResult`, `BROWSER_LIMITS`, the events `browser.planned` and `browser.step`, `fields` in `tool.approval_required` |
 | Pause | The status `paused`, the events `run.paused` and `run.resumed`, `AiHubClient.pause` and `resume`, `POST /runs/:id/pause` and `/resume` without a body |
 | Media | `TaskRequest.media`, `MEDIA_LIMITS`, the format `audio` |
-| Schedules | `Schedule`, `Occurrence`, `SCHEDULE_LIMITS`, `AiHubClient.schedules`, two lists in `LocalState` |
+| Schedules | `Schedule`, `Occurrence`, `isOpenDecision`, `SCHEDULE_LIMITS`, `AiHubClient.schedules`, two lists in `LocalState` |
 
 Every new field is optional or has a default, and data from before is read with empty lists. **Until its part is built, a task with `media` or `audio` is refused** with `CAPABILITY_UNAVAILABLE`, and the page does not offer it. The other parts are absent, and nothing sends the new events. No package is added.
 

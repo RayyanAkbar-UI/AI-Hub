@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { DEMO_SAMPLES } from './demo-codes.ts';
 import { LanguagePreferenceSchema } from './locale.ts';
-import { ChargeSchema, type Charge } from './money.ts';
+import { chargeMatchesMode, ChargeSchema } from './money.ts';
 import { RoutePreferenceSchema } from './models.ts';
 import {
   AnswerStageSchema,
@@ -12,7 +12,6 @@ import {
   RunModeSchema,
   TimestampSchema,
   UuidSchema,
-  type RunMode,
 } from './primitives.ts';
 
 export const MAX_PROMPT_CHARS = 32_000;
@@ -71,10 +70,6 @@ export const ToolPolicySchema = z.strictObject({
   requireApproval: z.literal(true),
 });
 export type ToolPolicy = z.infer<typeof ToolPolicySchema>;
-
-/** Mock tasks only ever cost simulated credits. Local and live tasks only cost real money. */
-export const chargeMatchesMode = (mode: RunMode, charge: Charge): boolean =>
-  (mode === 'mock') === (charge.kind === 'simulated');
 
 export const TaskRequestSchema = z
   .strictObject({

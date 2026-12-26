@@ -159,6 +159,7 @@ const crossFieldRules = {
   UsedContextList: ['usedChars together are at most 12000', 'every sourceId is listed once'],
   Message: [
     'usedContext follows the rules of UsedContextList',
+    'charge is only for an assistant message without ending, and is simulated exactly when mode is mock',
     'source_check follows the rules of SourceCheck, and browser_step those of BrowserStepResult',
   ],
   SourceCheck: ['reason is set exactly when outcome is blocked or failed'],
@@ -168,7 +169,10 @@ const crossFieldRules = {
     'screenshotId is set exactly for a screenshot with the outcome done',
   ],
   Schedule: ['timeZone is an IANA name that the runtime knows', 'every weekday is named once'],
-  Occurrence: ['workflowRunId and maxCharge are set exactly when outcome is started'],
+  Occurrence: [
+    'workflowRunId and maxCharge are set exactly when outcome is started',
+    'maxCharge is simulated',
+  ],
   LocalState: ['every scheduleId with its dueAt is in occurrences once'],
   RunEvent: [
     'items of context.used follow the rules of UsedContextList',

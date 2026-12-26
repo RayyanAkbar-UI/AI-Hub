@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { ChargeSchema } from './money.ts';
 import { TimestampSchema, UuidSchema } from './primitives.ts';
-import { WORKFLOW_LIMITS } from './workflows.ts';
+import { canonicalJson } from './tasks.ts';
+import { WORKFLOW_LIMITS, type Workflow, type WorkflowRun } from './workflows.ts';
 
 export const SCHEDULE_LIMITS = {
   schedules: 10,
@@ -55,8 +56,12 @@ export const ScheduleSchema = z.strictObject({
   time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   timeZone: TimeZoneSchema,
   isActive: z.boolean(),
-  /** Only times after this moment count. New when the person saves or switches it on. */
-  activeFrom: TimestampSchema,
+  /**
+   * **What makes sure that no time is decided twice.** Only a time after this moment is open. A
+   * decision moves it to the decided time and saving to the present, and nothing ever moves it back.
+   * It stays when old entries leave `LocalState.occurrences`, which is only a history.
+   */
+  openAfter: TimestampSchema,
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
 });
@@ -69,7 +74,7 @@ export const OccurrenceSchema = z
     dueAt: TimestampSchema,
     outcome: z.enum(['started', 'skipped', 'missed']),
     workflowRunId: UuidSchema.nullable(),
-    /** What the person accepted for the run. */
+    /** What the person accepted for the run. Another kind of cost needs a new contract version. */
     maxCharge: ChargeSchema.nullable(),
     decidedAt: TimestampSchema,
   })
@@ -78,7 +83,11 @@ export const OccurrenceSchema = z
       (outcome === 'started') === (workflowRunId !== null) &&
       (outcome === 'started') === (maxCharge !== null),
     { error: 'Exactly a started run has an ID and an accepted cost', path: ['workflowRunId'] },
-  );
+  )
+  .refine(({ maxCharge }) => !maxCharge || maxCharge.kind === 'simulated', {
+    error: 'A schedule never leads to real cost',
+    path: ['maxCharge'],
+  });
 export type Occurrence = z.infer<typeof OccurrenceSchema>;
 
 export const OccurrenceListSchema = z
@@ -90,3 +99,36 @@ export const OccurrenceListSchema = z
       items.length,
     { error: 'Every planned time is decided once' },
   );
+
+/**
+ * Whether this decision may be stored now, for the schedule and the workflow that are stored in the
+ * same transaction. The time must be open and must have come. A started one needs the first
+ * revision of a new run of exactly this workflow and input, with exactly the accepted cost.
+ * Whether `dueAt` is a time of the schedule at all is for `packages/workflow` to say.
+ */
+export const isOpenDecision = (
+  { schedule, workflow }: { readonly schedule: Schedule; readonly workflow: Workflow },
+  occurrence: Occurrence,
+  run: WorkflowRun | undefined,
+  now: string,
+): boolean => {
+  const due = Date.parse(occurrence.dueAt);
+  if (
+    occurrence.scheduleId !== schedule.id ||
+    schedule.workflowId !== workflow.id ||
+    !schedule.isActive ||
+    due <= Date.parse(schedule.openAfter) ||
+    due > Date.parse(now)
+  ) {
+    return false;
+  }
+  if (occurrence.outcome !== 'started') return run === undefined;
+  return (
+    run !== undefined &&
+    run.id === occurrence.workflowRunId &&
+    run.revision === 1 &&
+    run.input === schedule.input &&
+    canonicalJson(run.workflow) === canonicalJson(workflow) &&
+    canonicalJson(run.maxCharge) === canonicalJson(occurrence.maxCharge)
+  );
+};

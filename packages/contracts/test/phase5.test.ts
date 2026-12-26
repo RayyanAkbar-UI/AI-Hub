@@ -6,6 +6,7 @@ import {
   BrowserPlanSchema,
   BrowserStepResultSchema,
   canTransitionJob,
+  isOpenDecision,
   isTerminalJobStatus,
   MEDIA_LIMITS,
   MessageSchema,
@@ -16,7 +17,9 @@ import {
   SourceCheckSchema,
   TaskRequestSchema,
   simulatedCredits,
+  WorkflowSchema,
   type BrowserAction,
+  type WorkflowRun,
 } from '../src/index.ts';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -162,7 +165,7 @@ describe('a schedule', () => {
     time: '07:30',
     timeZone: 'Asia/Jakarta',
     isActive: true,
-    activeFrom: at,
+    openAfter: at,
     createdAt: at,
     updatedAt: at,
   };
@@ -208,6 +211,86 @@ describe('a schedule', () => {
     }
   });
 
+  it('never leads to real cost', () => {
+    const maxCharge = { kind: 'real', currency: 'IDR', amountMicroIdr: 0 };
+    const started = { ...skipped, outcome: 'started', workflowRunId: uuid(3), maxCharge };
+    expect(accepts(OccurrenceSchema, started)).toBe(false);
+  });
+
+  describe('a decision', () => {
+    const before = '2026-12-26T09:00:00.000Z';
+    const step = {
+      id: uuid(20),
+      title: 'Tanya',
+      dependsOn: [],
+      kind: 'task',
+      taskType: 'ask',
+      modelId: 'a',
+      prompt: [{ type: 'text', text: 'Halo' }],
+    };
+    const workflow = WorkflowSchema.parse({
+      id: uuid(2),
+      title: 'Alur',
+      steps: [step],
+      createdAt: before,
+      updatedAt: before,
+    });
+    // Only what the rule reads. The store checks the whole run with its schema.
+    const run = {
+      id: uuid(3),
+      revision: 1,
+      workflow,
+      input: '',
+      maxCharge: credits(10),
+    } as unknown as WorkflowRun;
+    const stored = {
+      schedule: ScheduleSchema.parse({ ...schedule, openAfter: before }),
+      workflow,
+    };
+    const start = OccurrenceSchema.parse({
+      ...skipped,
+      outcome: 'started',
+      workflowRunId: run.id,
+      maxCharge: credits(10),
+    });
+    const skip = OccurrenceSchema.parse(skipped);
+    const isOpen = (openAfter: string, occurrence = start) =>
+      isOpenDecision(
+        { ...stored, schedule: { ...stored.schedule, openAfter } },
+        occurrence,
+        occurrence === start ? run : undefined,
+        at,
+      );
+
+    it('is open only after the last decided time and once its time has come', () => {
+      expect(isOpen(before)).toBe(true);
+      expect(isOpen(before, skip)).toBe(true);
+      // Decided, whether or not the history still has the entry.
+      expect(isOpen(at)).toBe(false);
+      expect(isOpen(at, skip)).toBe(false);
+      expect(isOpen('2027-01-01T00:00:00.000Z')).toBe(false);
+      expect(isOpenDecision(stored, start, run, '2026-12-26T09:59:59.999Z')).toBe(false);
+      const off = { ...stored, schedule: { ...stored.schedule, isActive: false } };
+      expect(isOpenDecision(off, start, run, at)).toBe(false);
+    });
+
+    it('starts only a new run of the stored workflow with exactly the accepted cost', () => {
+      const fits = (change: object, occurrence = start) =>
+        isOpenDecision(stored, occurrence, { ...run, ...change }, at);
+      expect(fits({})).toBe(true);
+      expect(fits({ id: uuid(4) })).toBe(false);
+      expect(fits({ revision: 2 })).toBe(false);
+      expect(fits({ input: 'lain' })).toBe(false);
+      expect(fits({ maxCharge: credits(11) })).toBe(false);
+      expect(fits({ workflow: { ...workflow, title: 'Lain' } })).toBe(false);
+      expect(fits({}, skip)).toBe(false);
+      expect(isOpenDecision(stored, start, undefined, at)).toBe(false);
+      expect(fits({}, { ...start, scheduleId: uuid(8) })).toBe(false);
+      const other = { ...stored, workflow: { ...workflow, id: uuid(9) } };
+      expect(isOpenDecision(other, start, run, at)).toBe(false);
+    });
+  });
+
   it('decides each time once, however it is written', () => {
     expect(accepts(OccurrenceListSchema, [skipped, { ...skipped, scheduleId: uuid(9) }])).toBe(
       true,
@@ -229,5 +312,23 @@ it('a stored answer can say what it cost, and one from before says nothing', () 
     mode: 'mock',
   };
   expect(MessageSchema.parse(answer)).not.toHaveProperty('charge');
-  expect(MessageSchema.parse({ ...answer, charge: credits(5) }).charge).toEqual(credits(5));
+  for (const amount of [0, 5]) {
+    const charge = credits(amount);
+    expect(MessageSchema.parse({ ...answer, charge }).charge).toEqual(charge);
+  }
+  const fits = (change: object) => accepts(MessageSchema, { ...answer, ...change });
+  const real = { kind: 'real', currency: 'IDR', amountMicroIdr: 0 };
+  for (const change of [
+    { ending: 'stopped' },
+    { ending: 'failed' },
+    { role: 'user', modelId: null },
+    { role: 'tool' },
+    { role: 'system' },
+    { mode: 'local' },
+    { mode: 'live' },
+    { charge: real },
+  ]) {
+    expect(fits({ charge: credits(5), ...change })).toBe(false);
+  }
+  expect(fits({ mode: 'live', charge: real })).toBe(true);
 });

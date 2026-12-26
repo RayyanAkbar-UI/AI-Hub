@@ -181,14 +181,18 @@ export interface WorkflowStore {
 
 /** Stores schedules and what became of their times. It starts nothing. */
 export interface ScheduleStore {
-  /** INVALID_INPUT if the workflow is not stored. Deleting a workflow deletes its schedules. */
+  /**
+   * INVALID_INPUT if the workflow is not stored. Deleting a workflow deletes its schedules. The store
+   * sets `openAfter` itself, to the present or to the stored value if that is later. So neither an
+   * edit nor an old tab opens a time again.
+   */
   save(input: { readonly schedule: Schedule; readonly epoch: Uuid }): Promise<void>;
   /** Also forgets its decided times. The runs that it led to stay. */
   delete(input: DeleteInput): Promise<void>;
   /**
-   * Stores what became of one planned time, and for `started` also the first revision of the run,
-   * both in one transaction. INVALID_INPUT with `details.reason = "already_decided"` if this time is
-   * stored already, so that two tabs never start it twice.
+   * One transaction: reads the stored schedule and workflow, refuses what `isOpenDecision` does not
+   * accept, stores the decision and for `started` the run, and moves `openAfter` to `dueAt`.
+   * INVALID_INPUT with `details.reason = "already_decided"` if the time is not open any more.
    */
   decide(input: {
     readonly occurrence: Occurrence;

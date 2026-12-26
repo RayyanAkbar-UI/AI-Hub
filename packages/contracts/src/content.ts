@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { BrowserStepResultSchema } from './browser.ts';
 import { LocaleSchema } from './locale.ts';
-import { ChargeSchema } from './money.ts';
+import { chargeMatchesMode, ChargeSchema } from './money.ts';
 import {
   AnswerStageSchema,
   ModelIdSchema,
@@ -60,33 +60,42 @@ export const UsedContextListSchema = z
 
 export const MessageRoleSchema = z.enum(['user', 'assistant', 'tool', 'system']);
 
-export const MessageSchema = z.strictObject({
-  id: UuidSchema,
-  conversationId: UuidSchema,
-  role: MessageRoleSchema,
-  contentParts: z.array(ContentPartSchema),
-  createdAt: TimestampSchema,
-  /**
-   * Previous message on this branch. The parent of an answer is its question, so several
-   * answers to one question share a parent.
-   */
-  parentId: UuidSchema.nullable(),
-  modelId: ModelIdSchema.nullable(),
-  mode: RunModeSchema,
-  /** The run that wrote this answer. Tells a comparison apart from a repeated answer. */
-  runId: UuidSchema.optional(),
-  stage: AnswerStageSchema.optional(),
-  /** Set if the answer is not complete. Absent for every other message. */
-  ending: z.enum(['stopped', 'failed']).optional(),
-  /** What this answer was given from the project. Absent if the task did not ask for it. */
-  usedContext: UsedContextListSchema.optional(),
-  /**
-   * What this answer cost, and for a task with one answer also its tool. Only an answer of a completed
-   * task whose cost is confirmed has it. Absent means that the cost is not known here, not that it
-   * is zero.
-   */
-  charge: ChargeSchema.optional(),
-});
+export const MessageSchema = z
+  .strictObject({
+    id: UuidSchema,
+    conversationId: UuidSchema,
+    role: MessageRoleSchema,
+    contentParts: z.array(ContentPartSchema),
+    createdAt: TimestampSchema,
+    /**
+     * Previous message on this branch. The parent of an answer is its question, so several
+     * answers to one question share a parent.
+     */
+    parentId: UuidSchema.nullable(),
+    modelId: ModelIdSchema.nullable(),
+    mode: RunModeSchema,
+    /** The run that wrote this answer. Tells a comparison apart from a repeated answer. */
+    runId: UuidSchema.optional(),
+    stage: AnswerStageSchema.optional(),
+    /** Set if the answer is not complete. Absent for every other message. */
+    ending: z.enum(['stopped', 'failed']).optional(),
+    /** What this answer was given from the project. Absent if the task did not ask for it. */
+    usedContext: UsedContextListSchema.optional(),
+    /**
+     * What this answer cost, and for a task with one answer also its tool. Only an answer of a completed
+     * task whose cost is confirmed has it. Absent means that the cost is not known here, not that it
+     * is zero.
+     */
+    charge: ChargeSchema.optional(),
+  })
+  .refine(({ role, ending, charge }) => !charge || (role === 'assistant' && ending === undefined), {
+    error: 'Only a complete answer has a cost',
+    path: ['charge'],
+  })
+  .refine(({ mode, charge }) => !charge || chargeMatchesMode(mode, charge), {
+    error: 'The charge kind does not match the run mode',
+    path: ['charge'],
+  });
 export type Message = z.infer<typeof MessageSchema>;
 
 export const ConversationSchema = z.strictObject({

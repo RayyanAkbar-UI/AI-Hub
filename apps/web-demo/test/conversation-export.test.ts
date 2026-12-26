@@ -1,4 +1,5 @@
 import {
+  microIdr,
   simulatedCredits,
   type Artifact,
   type LocalState,
@@ -127,6 +128,12 @@ describe('the file of one conversation', () => {
     expect(id.match(/^Biaya: .*$/gm)).toEqual(['Biaya: 12 kredit demo']);
     expect(id.indexOf('Biaya')).toBeGreaterThan(id.indexOf('Jawab 4'));
     expect(write(messages, { locale: 'en' })).toContain('Cost: 12 demo credits');
+    const free = { kind: 'simulated', simulatedCredits: simulatedCredits(0) } as const;
+    expect(write([question(2, null), answer(3, 2, { charge: free })])).toContain(
+      'Biaya: 0 kredit demo',
+    );
+    const real = { kind: 'real', currency: 'IDR', amountMicroIdr: microIdr(5) } as const;
+    expect(write([question(2, null), answer(3, 2, { charge: real })])).not.toContain('Biaya');
   });
 
   it('keeps a question whose answer is missing', () => {

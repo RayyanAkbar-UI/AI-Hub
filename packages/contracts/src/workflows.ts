@@ -1,10 +1,9 @@
 import { z } from 'zod';
 import { ErrorCodeSchema } from './errors.ts';
-import { ChargeSchema, type Charge } from './money.ts';
+import { chargeMatchesMode, ChargeSchema, type Charge } from './money.ts';
 import { ModelIdSchema, TimestampSchema, UuidSchema } from './primitives.ts';
 import {
   canonicalJson,
-  chargeMatchesMode,
   MAX_ADDITIONAL_MODELS,
   MAX_PROMPT_CHARS,
   OUTPUT_FORMATS,
