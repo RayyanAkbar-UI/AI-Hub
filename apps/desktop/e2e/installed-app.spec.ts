@@ -12,6 +12,7 @@ import {
   canReachInternet,
   close,
   closeHiddenWindow,
+  closeHiddenWindowWhile,
   closeMainWindow,
   describeFront,
   downloads,
@@ -331,6 +332,33 @@ test('closes and keeps the text after its hidden window was closed', async () =>
   await field(app.page).fill('');
   await expect(app.page.locator('html[data-unsaved]')).toHaveCount(0);
   await close(app);
+});
+
+test('ends when its hidden window is closed during the close', async () => {
+  test.setTimeout(180_000);
+  const field = (page: Page) => page.getByRole('textbox', { name: en('composer.promptLabel') });
+  for (const state of ['closed', 'waiting'] as const) {
+    // The first moment is short, so the program can be faster than the message.
+    let isHit = false;
+    for (let round = 1; round <= 5 && !isHit; round += 1) {
+      let app = await start();
+      await expect.poll(windowTitle).toBe(en('app.documentTitle'));
+      const text = `${state} ${round}`;
+      await field(app.page).fill(text);
+      await expect(app.page.locator('html[data-unsaved]')).toHaveCount(0);
+      isHit = closeHiddenWindowWhile(state, en('app.documentTitle'));
+      console.log(`${text}: hidden window ${isHit ? 'closed in time' : 'already gone'}`);
+      await close(app);
+
+      app = await start();
+      await expect(app.page.locator('.credits')).toBeVisible();
+      await expect(field(app.page)).toHaveValue(text);
+      await field(app.page).fill('');
+      await expect(app.page.locator('html[data-unsaved]')).toHaveCount(0);
+      await close(app);
+    }
+    expect(isHit, state).toBe(true);
+  }
 });
 
 test('saves every sample file unchanged to the Downloads folder', async () => {
