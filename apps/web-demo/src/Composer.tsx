@@ -14,6 +14,7 @@ import { ERROR_MESSAGE_KEYS, type Translate } from '@ai-hub/i18n';
 import { CircleAlert, CircleOff, Play, Square } from 'lucide-react';
 import { useId, type KeyboardEvent, type Ref } from 'react';
 import { formatText } from './demo-text.ts';
+import { Dictation } from './Dictation.tsx';
 import { mediaNote, mediaText, NO_MEDIA_CHOICE, type MediaChoice } from './media-choice.ts';
 import { MediaFields } from './Media.tsx';
 import { usePreferences } from './preferences.tsx';
@@ -233,6 +234,7 @@ const ProjectFileChoice = ({
 };
 
 export const Composer = ({
+  place,
   draft,
   taskType,
   models,
@@ -258,6 +260,8 @@ export const Composer = ({
   onStart,
   onStop,
 }: {
+  /** The conversation, or the project of a new one. */
+  readonly place: string;
   readonly draft: Draft;
   readonly taskType: TaskType;
   readonly models: readonly ModelDescriptor[];
@@ -343,6 +347,12 @@ export const Composer = ({
         value={draft.text}
         onChange={(event) => onDraft({ text: event.target.value })}
         onKeyDown={onKeyDown}
+      />
+      <Dictation
+        place={place}
+        text={draft.text}
+        disabled={running}
+        onText={(text) => onDraft({ text })}
       />
       {suggestion && (
         <ModelChoiceControl

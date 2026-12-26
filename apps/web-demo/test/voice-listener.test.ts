@@ -288,6 +288,62 @@ describe('speech input', () => {
   });
 });
 
+describe('the language package', () => {
+  /** A browser that offers a package. The real `install` is never called in a test. */
+  const offers = (answer: () => Promise<unknown>, after: string) => {
+    let isInstalled = false;
+    const browser = createBrowser(async () => (isInstalled ? after : 'downloadable'));
+    const install = vi.fn(async (...options: unknown[]) => {
+      expect(options).toHaveLength(1);
+      const result = await answer();
+      isInstalled = true;
+      return result;
+    });
+    Object.assign(browser.Recognizer, { install });
+    return { browser, install, listener: createListener(browser.Recognizer) };
+  };
+
+  it('is never asked for by a check or by speaking', async () => {
+    const { install, listener, browser } = offers(async () => true, 'available');
+    await listener.check('id');
+    await expect(listener.listen({ locale: 'id', hasConsent: true })).resolves.toEqual({
+      status: 'refused',
+      reason: 'downloadable',
+    });
+    expect(install).not.toHaveBeenCalled();
+    expect(browser.starts()).toBe(0);
+  });
+
+  it('is asked for at once, for recognition on this computer only, and opens no microphone', async () => {
+    const { install, listener, browser } = offers(async () => true, 'available');
+    const result = listener.install('id');
+    // In the same moment as the click.
+    expect(install.mock.calls).toEqual([[{ langs: ['id-ID'], processLocally: true }]]);
+    await expect(result).resolves.toBe(true);
+    expect(browser.starts()).toBe(0);
+  });
+
+  it('is ready only if the browser confirms it afterwards', async () => {
+    for (const after of ['downloadable', 'downloading', 'unavailable']) {
+      await expect(offers(async () => true, after).listener.install('en')).resolves.toBe(false);
+    }
+    await expect(offers(async () => false, 'available').listener.install('en')).resolves.toBe(true);
+    const refused = offers(() => Promise.reject(new Error('NotAllowedError')), 'available');
+    await expect(refused.listener.install('en')).resolves.toBe(false);
+  });
+
+  it('is not asked for in a browser that has none or cannot keep speech here', async () => {
+    const without = createListener(ready().Recognizer);
+    expect(without.isSupported).toBe(true);
+    await expect(without.install('id')).resolves.toBe(false);
+    for (const Recognizer of [undefined, createBrowser().Recognizer]) {
+      const listener = createListener(Recognizer);
+      expect(listener.isSupported).toBe(false);
+      await expect(listener.install('id')).resolves.toBe(false);
+    }
+  });
+});
+
 it('spoken words go to the end of the draft and never make it too long', () => {
   expect(withSpoken('', ' halo ')).toBe('halo');
   expect(withSpoken('Buat', 'laporan')).toBe('Buat laporan');
