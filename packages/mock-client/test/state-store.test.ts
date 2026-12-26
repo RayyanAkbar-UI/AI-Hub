@@ -89,6 +89,8 @@ describe('upgrade from version 1', () => {
       instructions: [],
       workflows: [],
       workflowRuns: [],
+      schedules: [],
+      occurrences: [],
       draft: { ...versionOne.draft, editId: state.draft.editId },
     });
   });

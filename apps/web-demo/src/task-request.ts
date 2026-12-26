@@ -74,8 +74,11 @@ const capabilitiesOf = (taskType: TaskType, format: OutputFormat | null): Capabi
   }
 };
 
+/** `audio` is in the contract, but no service makes it yet. */
 export const formatsOf = (taskType: TaskType): readonly OutputFormat[] =>
-  taskType === 'create' || taskType === 'studio' ? OUTPUT_FORMATS[taskType] : [];
+  taskType === 'create' || taskType === 'studio'
+    ? OUTPUT_FORMATS[taskType].filter((format) => format !== 'audio')
+    : [];
 
 export const samplePrompts = (sample: DemoSample): readonly string[] =>
   (['id', 'en'] as const).map((locale) => createTranslator(locale)(`sample.${sample}`));

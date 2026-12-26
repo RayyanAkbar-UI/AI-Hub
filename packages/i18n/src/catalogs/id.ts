@@ -145,6 +145,7 @@ export const id = {
     'Model yang memeriksa juga bisa salah. Di sini pemeriksaannya hanya simulasi, jadi jawaban di atas belum benar-benar diperiksa.',
   'review.failed':
     'Pemeriksaan gagal, jadi jawaban di atas belum diperiksa. Jawaban itu tetap ada.',
+  'answer.cost': 'Biaya: {credits, plural, other {{credits, number} kredit demo}}',
   'answer.failedNote': 'Model ini gagal menjawab, dan tidak ada model lain yang menggantikannya.',
   'composer.format': 'Format hasil',
   'composer.attachment': 'Lampiran contoh',
@@ -157,6 +158,7 @@ export const id = {
   'format.pdf': 'Dokumen PDF',
   'format.image': 'Gambar',
   'format.video': 'Video pendek',
+  'format.audio': 'Audio pendek',
   'sample.title': 'Tugas contoh',
   'sample.description': 'Pilih satu untuk mengisi instruksi. Tugas belum dijalankan.',
   'sample.study_plan': 'Buat jadwal belajar 7 hari untuk ujian statistika.',

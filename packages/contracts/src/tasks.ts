@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { DEMO_SAMPLES } from './demo-codes.ts';
 import { LanguagePreferenceSchema } from './locale.ts';
-import { ChargeSchema, type Charge } from './money.ts';
+import { chargeMatchesMode, ChargeSchema } from './money.ts';
 import { RoutePreferenceSchema } from './models.ts';
 import {
   AnswerStageSchema,
@@ -12,7 +12,6 @@ import {
   RunModeSchema,
   TimestampSchema,
   UuidSchema,
-  type RunMode,
 } from './primitives.ts';
 
 export const MAX_PROMPT_CHARS = 32_000;
@@ -35,10 +34,22 @@ export type TaskType = z.infer<typeof TaskTypeSchema>;
 /** Files of the task types `create` and `studio`. */
 export const OUTPUT_FORMATS = {
   create: ['docx', 'xlsx', 'pptx', 'pdf'],
-  studio: ['image', 'video'],
+  studio: ['image', 'video', 'audio'],
 } as const;
 export const OutputFormatSchema = z.enum([...OUTPUT_FORMATS.create, ...OUTPUT_FORMATS.studio]);
 export type OutputFormat = z.infer<typeof OutputFormatSchema>;
+
+/** What the task type `studio` can be asked for. Costs rise with `count`. */
+export const MEDIA_LIMITS = { images: 4, seconds: 30 } as const;
+export const MediaOptionsSchema = z.strictObject({
+  /** More than one only for images. */
+  count: z.int().positive().max(MEDIA_LIMITS.images),
+  /** Only for images. */
+  shape: z.enum(['square', 'portrait', 'landscape']).optional(),
+  /** Only for video and audio. */
+  seconds: z.int().positive().max(MEDIA_LIMITS.seconds).optional(),
+});
+export type MediaOptions = z.infer<typeof MediaOptionsSchema>;
 
 /** With the model of the request, that makes three at most. */
 export const MAX_ADDITIONAL_MODELS = 2;
@@ -59,10 +70,6 @@ export const ToolPolicySchema = z.strictObject({
   requireApproval: z.literal(true),
 });
 export type ToolPolicy = z.infer<typeof ToolPolicySchema>;
-
-/** Mock tasks only ever cost simulated credits. Local and live tasks only cost real money. */
-export const chargeMatchesMode = (mode: RunMode, charge: Charge): boolean =>
-  (mode === 'mock') === (charge.kind === 'simulated');
 
 export const TaskRequestSchema = z
   .strictObject({
@@ -117,6 +124,8 @@ export const TaskRequestSchema = z
     demoSample: z.enum(DEMO_SAMPLES).optional(),
     attachmentIds: z.array(UuidSchema).max(MAX_ATTACHMENTS),
     outputFormat: OutputFormatSchema.optional(),
+    /** Needs the task type `studio` and an `outputFormat`. */
+    media: MediaOptionsSchema.optional(),
     memoryScope: MemoryScopeSchema,
     /**
      * `LocalState.memoryRevision` when the person asked. A task that uses notes, uploaded files or
@@ -177,7 +186,17 @@ export const TaskRequestSchema = z
   .refine(({ taskType, outputFormat }) => !outputFormat || acceptsFormat(taskType, outputFormat), {
     error: 'The task type cannot produce this format',
     path: ['outputFormat'],
-  });
+  })
+  .refine(
+    ({ taskType, outputFormat, media }) =>
+      !media ||
+      (taskType === 'studio' &&
+        outputFormat !== undefined &&
+        (outputFormat === 'image'
+          ? media.seconds === undefined
+          : media.count === 1 && media.shape === undefined)),
+    { error: 'These options do not fit the format', path: ['media'] },
+  );
 export type TaskRequest = z.infer<typeof TaskRequestSchema>;
 
 /**

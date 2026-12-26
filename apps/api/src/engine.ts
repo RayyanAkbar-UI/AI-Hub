@@ -80,7 +80,10 @@ const documentFormatOf = ({
   taskType,
   outputFormat = 'docx',
 }: TaskRequest): DocumentPlan['format'] | undefined =>
-  taskType === 'create' && outputFormat !== 'image' && outputFormat !== 'video'
+  taskType === 'create' &&
+  outputFormat !== 'image' &&
+  outputFormat !== 'video' &&
+  outputFormat !== 'audio'
     ? outputFormat
     : undefined;
 
@@ -246,6 +249,8 @@ export const createEngine = (options: EngineOptions = {}): RunExecutor => {
             kind === 'run.completed' ||
             kind === 'run.failed' ||
             kind === 'run.cancelled' ||
+            kind === 'run.paused' ||
+            kind === 'run.resumed' ||
             kind === 'usage.reported'
           ) {
             throw new TypeError('The engine sent an event that belongs to the server');

@@ -93,6 +93,7 @@ describe.skipIf(!canRunPostgres)('the client of the local server', () => {
       runId: job.id,
       modelId: 'mock-model-a',
       contentParts: [{ type: 'text', text: textIn(events) }],
+      charge: { kind: 'simulated', simulatedCredits: 5 },
     });
     expect(await client.creditsOf(job.id)).toEqual({ used: 5, released: 0, held: 0 });
     expect((await client.loadState()).simulatedCreditBalance).toBe(95);
@@ -120,6 +121,10 @@ describe.skipIf(!canRunPostgres)('the client of the local server', () => {
       ],
     );
     expect(events.at(-1)).toMatchObject({ payload: { messageId: messages[1]?.id } });
+    expect(messages.slice(1).map(({ charge }) => charge)).toEqual([
+      { kind: 'simulated', simulatedCredits: 5 },
+      { kind: 'simulated', simulatedCredits: 2 },
+    ]);
     expect(await client.creditsOf(id)).toEqual({ used: 7, released: 0, held: 0 });
   });
 
@@ -369,7 +374,9 @@ describe.skipIf(!canRunPostgres)('the client of the local server', () => {
     profile.fail(/cancel$/, 'unanswered');
     expect((await client.cancel(id)).status).toBe('cancelled');
     expect((await collect(client, id)).at(-1)).toMatchObject({ kind: 'run.cancelled' });
-    expect((await client.loadState()).messages[1]).toMatchObject({ ending: 'stopped' });
+    const stopped = (await client.loadState()).messages[1];
+    expect(stopped).toMatchObject({ ending: 'stopped' });
+    expect(stopped).not.toHaveProperty('charge');
     expect(await client.creditsOf(id)).toEqual({ used: 0, released: 5, held: 0 });
   });
 

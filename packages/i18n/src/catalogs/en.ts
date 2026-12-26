@@ -140,6 +140,8 @@ export const en = {
   'review.note':
     'A model that checks an answer can be wrong too. Here the check is only simulated, so the answer above has not really been checked.',
   'review.failed': 'The check failed, so the answer above has not been checked. That answer stays.',
+  'answer.cost':
+    'Cost: {credits, plural, one {{credits, number} demo credit} other {{credits, number} demo credits}}',
   'answer.failedNote': 'This model failed to answer, and no other model took its place.',
   'composer.format': 'Output format',
   'composer.attachment': 'Sample attachment',
@@ -152,6 +154,7 @@ export const en = {
   'format.pdf': 'PDF document',
   'format.image': 'Image',
   'format.video': 'Short video',
+  'format.audio': 'Short audio',
   'sample.title': 'Sample tasks',
   'sample.description': 'Choose one to fill in the instructions. The task does not run yet.',
   'sample.study_plan': 'Make a 7-day study plan for a statistics exam.',

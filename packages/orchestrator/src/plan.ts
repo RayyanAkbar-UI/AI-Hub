@@ -107,8 +107,18 @@ const FLOWS: Partial<Record<TaskType, ToolFlow>> = {
 /** The part of a request that says what its models must be able to do. */
 export type TaskKind = Pick<TaskRequest, 'taskType' | 'outputFormat'>;
 
+const refuse = (humanMessage: string): AiHubError =>
+  new AiHubError({
+    code: 'CAPABILITY_UNAVAILABLE',
+    humanMessage,
+    requestId: crypto.randomUUID(),
+    retryable: false,
+    details: {},
+  });
+
 const flowOf = ({ taskType, outputFormat }: TaskKind): ToolFlow | null => {
   if (taskType !== 'studio') return FLOWS[taskType] ?? null;
+  if (outputFormat === 'audio') throw refuse('Audio is not available yet');
   return outputFormat === 'video'
     ? { capability: 'video_output', stages: RENDERING, credits: simulatedCredits(20) }
     : { capability: 'image_output', stages: RENDERING, credits: simulatedCredits(10) };
@@ -133,15 +143,6 @@ const answersOf = ({
     ...(reviewModelId === undefined ? [] : [{ modelId: reviewModelId, stage: 'review' as const }]),
   ];
 };
-
-const refuse = (humanMessage: string): AiHubError =>
-  new AiHubError({
-    code: 'CAPABILITY_UNAVAILABLE',
-    humanMessage,
-    requestId: crypto.randomUUID(),
-    retryable: false,
-    details: {},
-  });
 
 /** What every model of the task must be able to do. */
 export const capabilitiesOf = (request: TaskKind): readonly Capability[] => {
@@ -175,6 +176,8 @@ const simulatedPriceOf: PriceOf = (modelId) => {
 export const planTask = (request: TaskRequest, priceOf: PriceOf = simulatedPriceOf): TaskPlan => {
   const { mode, taskType } = request;
   const flow = flowOf(request);
+  // In the contract since 2.9.0 and not built yet. Nobody gets a task that ignores it.
+  if (request.media) throw refuse('Options for media are not available yet');
   // The tool steps are simulated. A council and a review need instructions that only a script has.
   if (mode !== 'mock' && (flow || taskType === 'council' || request.reviewModelId !== undefined)) {
     throw refuse(`"${taskType}" exists only in mock mode`);

@@ -5,7 +5,7 @@
 - **Approved baseline:** `8d0e71b1b9f14497a744bd5c2d49fccbb1d2119b` (Phase 3)
 - **Founder approval for this phase:** given on 2026-12-25 in the project chat, for simulated mode on one computer only
 - **Gate recommendation:** **CONDITIONAL**. What was built passes every criterion that could be tested here. A few parts that the plan marks for G4 were not built, see the next section. Excluded are also the environments in the last row of the criteria and any use beyond simulated mode on one computer.
-- **Founder decision:** pending
+- **Founder decision:** **conditional pass**, by Rayyan on 2026-12-26, for simulated use on one computer only, with the limits below. See [the end of this document](#founder-decision).
 
 ## Tasks
 
@@ -17,7 +17,7 @@
 | P4-03 saved workflows | Accepted | 45 | `3e8a236` |
 | P4-04 screens for all of it | Accepted | 46, 48, 49 | `ef978b2`, `c7ea3d6`, `72daa83` |
 | Browser tests in two parts, end of the Windows app, texts of QA-G4-02 | Merged | 43, 47, 51 | `3b6fff6`, `991174b`, `dde5815` |
-| P4-05 this check | In review | 50 | |
+| P4-05 this check | Accepted | 50 | `77d121b` |
 
 From the baseline to `72daa83`, 211 files changed. The pull requests describe the implementation.
 
@@ -132,3 +132,21 @@ No fault of higher severity was found in the product.
 3. Before any real or hosted use: reserve a request ID together with its kind, a way to settle held credits, and QA-06.
 
 Phase 5 does not start without Rayyan's explicit approval.
+
+## Founder decision
+
+Rayyan decided on 2026-12-26, on a decision card in the project:
+
+- **G4: conditional pass**, "Accept with these limits", for simulated use on one computer only.
+- **QA-G4-01 and QA-G4-02 are closed.**
+- **The parts that were not built** have their place:
+
+| Part | Place |
+| --- | --- |
+| The cost of each model after a task | First small task of Phase 5 (P5-00) |
+| Page summaries, custom assistants | Wait for a real model, which is not approved |
+| The extension with the demo and the Windows app | Later, without a date |
+
+ChatGPT's [second review](https://github.com/RayyanAkbar-UI/AI-Hub/pull/50#issuecomment-8090255301), at `fcca200`, is a pass. Pull request 50 was merged on the same day as `77d121b5cd928fb03f8682b8e80e49cbe43efab5`. Its last checks passed: 3,655 unit tests, 489 browser tests and the installed Windows app ([CI](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/51929662361), [Windows app](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/51929662363)).
+
+The start of Phase 5 was a separate decision, on the same day.

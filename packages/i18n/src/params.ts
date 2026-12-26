@@ -16,6 +16,7 @@ export const messageParams = {
   'composer.modelUnavailable': { name: 'string', reason: 'string' },
   'question.version': { current: 'number', total: 'number' },
   'composer.project': { name: 'string' },
+  'answer.cost': { credits: 'number' },
   'run.step': { current: 'number', total: 'number' },
   'history.attached': { name: 'string' },
   'history.delete': { title: 'string' },

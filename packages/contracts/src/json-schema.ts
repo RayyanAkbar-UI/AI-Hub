@@ -45,6 +45,9 @@ import {
 } from './server.ts';
 import { LocalStateSchema } from './state.ts';
 import { EstimateSchema, TaskRequestSchema, UsageSchema } from './tasks.ts';
+import { BrowserActionSchema, BrowserPlanSchema, BrowserStepResultSchema } from './browser.ts';
+import { SourceCheckSchema } from './research.ts';
+import { OccurrenceSchema, ScheduleSchema } from './schedules.ts';
 import { WorkflowRunSchema, WorkflowSchema } from './workflows.ts';
 
 const schemas = {
@@ -97,6 +100,12 @@ const schemas = {
   SaveInstructionRequest: SaveInstructionRequestSchema,
   Workflow: WorkflowSchema,
   WorkflowRun: WorkflowRunSchema,
+  SourceCheck: SourceCheckSchema,
+  BrowserAction: BrowserActionSchema,
+  BrowserPlan: BrowserPlanSchema,
+  BrowserStepResult: BrowserStepResultSchema,
+  Schedule: ScheduleSchema,
+  Occurrence: OccurrenceSchema,
   SelectionHandoff: SelectionHandoffSchema,
   SelectionReceived: SelectionReceivedSchema,
 };
@@ -117,7 +126,8 @@ const crossFieldRules = {
     'parentId needs a conversationId and excludes a questionId',
     'questionId needs a conversationId',
     'additionalModelIds is only for compare, with different models, and for council',
-    'outputFormat is only for create (docx, xlsx, pptx, pdf) and studio (image, video)',
+    'outputFormat is only for create (docx, xlsx, pptx, pdf) and studio (image, video, audio)',
+    'media needs studio and an outputFormat. An image has no seconds, and video and audio have count 1 and no shape',
     'reviewModelId is only for ask and differs from modelId',
     'isTemporary is only for ask, compare and council, without project, notes, files and instructions',
   ],
@@ -147,8 +157,27 @@ const crossFieldRules = {
     'the decoded content has at most MAX_UPLOAD_BYTES (1048576) bytes',
   ],
   UsedContextList: ['usedChars together are at most 12000', 'every sourceId is listed once'],
-  Message: ['usedContext follows the rules of UsedContextList'],
-  RunEvent: ['items of context.used follow the rules of UsedContextList'],
+  Message: [
+    'usedContext follows the rules of UsedContextList',
+    'charge is only for an assistant message without ending, and is simulated exactly when mode is mock',
+    'source_check follows the rules of SourceCheck, and browser_step those of BrowserStepResult',
+  ],
+  SourceCheck: ['reason is set exactly when outcome is blocked or failed'],
+  BrowserPlan: ['needsApproval is true for every submit'],
+  BrowserStepResult: [
+    'reason is set exactly when outcome is blocked or failed',
+    'screenshotId is set exactly for a screenshot with the outcome done',
+  ],
+  Schedule: ['timeZone is an IANA name that the runtime knows', 'every weekday is named once'],
+  Occurrence: [
+    'workflowRunId and maxCharge are set exactly when outcome is started',
+    'maxCharge is simulated',
+  ],
+  LocalState: ['every scheduleId with its dueAt is in occurrences once'],
+  RunEvent: [
+    'items of context.used follow the rules of UsedContextList',
+    'source.checked, browser.planned and browser.step follow the rules of SourceCheck, BrowserPlan and BrowserStepResult',
+  ],
   ModelSuggestion: ['modelId and answerCharge are null exactly when reason starts with none'],
   InstructionList: ['at most one has isDefault'],
   Workflow: [

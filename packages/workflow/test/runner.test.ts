@@ -567,6 +567,7 @@ describe('the result of an earlier step', () => {
     );
   });
 
+  // Only a complete answer can have a cost, so the changed ones have none.
   it.each([
     [
       'is gone',
@@ -575,10 +576,10 @@ describe('the result of an earlier step', () => {
         messages: state.messages.filter((message) => message.id !== id),
       }),
     ],
-    ['is not complete', changeAnswer({ ending: 'stopped' })],
+    ['is not complete', changeAnswer({ ending: 'stopped', charge: undefined })],
     ['belongs to another task', changeAnswer({ runId: crypto.randomUUID() })],
     ['belongs to another conversation', changeAnswer({ conversationId: crypto.randomUUID() })],
-    ['is a question', changeAnswer({ role: 'user' })],
+    ['is a question', changeAnswer({ role: 'user', charge: undefined })],
   ])('starts nothing if it %s', async (_name, change) => {
     const { state, runId, starts } = await withChange(change);
     const run = runIn(state, runId);

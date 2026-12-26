@@ -70,6 +70,12 @@ const switchOff = (id: string): readonly ModelDescriptor[] =>
       : model,
   );
 
+/** What each stored answer says about its cost. */
+const costsOf = async (client: AiHubClient) =>
+  (await answersOf(client)).map(({ charge }) =>
+    charge?.kind === 'simulated' ? charge.simulatedCredits : charge,
+  );
+
 describe('a suggested model in the demo', () => {
   it('is only suggested, for a task that the person can see the cost of', async () => {
     const client = setup();
@@ -135,6 +141,18 @@ describe('a suggested model in the demo', () => {
   });
 });
 
+it('the only answer of a task has the whole cost, with the tool', async () => {
+  const client = setup();
+  const request = makeRequest({
+    taskType: 'research',
+    toolPolicy: { allowedCapabilities: ['search'], requireApproval: true },
+  });
+  const { id } = await client.startRun(await quote(client, request));
+  await Array.fromAsync(client.subscribe(id));
+  expect(await spentOf(client)).toBe(10);
+  expect(await costsOf(client)).toEqual([10]);
+});
+
 describe('a review in the demo', () => {
   const reviewed = makeRequest({ reviewModelId: 'mock-model-d' });
   const run = async (client: AiHubClient) => {
@@ -166,6 +184,7 @@ describe('a review in the demo', () => {
     });
     expect(JSON.stringify(answers[1])).toContain('hanya simulasi');
     expect(await spentOf(client)).toBe(17);
+    expect(await costsOf(client)).toEqual([5, 12]);
   });
 
   it.each([
@@ -188,6 +207,7 @@ describe('a review in the demo', () => {
     expect(events.at(-1)?.kind).toBe(end);
     expect((await answersOf(client)).map(({ stage, ending }) => [stage, ending])).toEqual(stored);
     expect(await spentOf(client)).toBe(cost);
+    expect(await costsOf(client)).toEqual(cost === 0 ? [undefined] : [cost, undefined]);
   });
 
   it.each([
@@ -216,6 +236,8 @@ describe('a review in the demo', () => {
     expect((await client.cancel(id)).status).toBe('cancelled');
     expect((await answersOf(client)).map(({ stage, ending }) => [stage, ending])).toEqual(stored);
     expect(await spentOf(client)).toBe(0);
+    // Also not at an answer that was complete before the stop.
+    expect((await costsOf(client)).every((charge) => charge === undefined)).toBe(true);
   });
 
   it('that is stopped before the first word of the review keeps it as stopped', async () => {

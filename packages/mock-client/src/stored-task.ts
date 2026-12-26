@@ -93,9 +93,10 @@ export const endOf = (answers: readonly Ending[], plan: TaskPlan): StoredEnd => 
  * answers would tell of a task that is complete and paid.
  */
 export const withoutCompletion = <A extends Ending>(
-  answers: readonly A[],
+  written: readonly A[],
   plan: TaskPlan,
 ): readonly A[] => {
+  const answers = written.map((answer) => ({ ...answer, charge: undefined }));
   if (endOf(answers, plan) !== 'completed') return answers;
   const last = answers.findLastIndex(({ ending }) => ending === undefined);
   return answers.map((answer, index) =>

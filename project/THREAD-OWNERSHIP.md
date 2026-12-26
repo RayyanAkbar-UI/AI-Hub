@@ -73,3 +73,4 @@ Phase 4, approved by COORD on 2026-12-25 and 2026-12-26. Not founder approvals.
 | P4-04, step B | `packages/storage/src/library.ts` (`setMemoryConsent`), `apps/api/test` | A new consent text replaces the old one and deletes nothing. One old expectation changed for this reason. |
 | P4-04, step B | `apps/extension/e2e/pages.spec.ts` | One test waits for the close event of the page instead of the report of the click that closes it. No check is removed. |
 | P4-04, step C | `packages/server-client/src/client.ts` | The method `readBalance`, with its test |
+| COORD, PR 51 | `apps/web-demo/e2e/workflows.spec.ts`, two texts in both catalogs | The questions before the deletion of a workflow and of a run say what stays (QA-G4-02) |

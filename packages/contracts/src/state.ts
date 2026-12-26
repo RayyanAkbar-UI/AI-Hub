@@ -13,6 +13,7 @@ import { StoredFileSchema } from './files.ts';
 import { SimulatedCreditsSchema } from './money.ts';
 import { MemoryRevisionSchema, ModelIdSchema, UuidSchema } from './primitives.ts';
 import { MAX_PROMPT_CHARS, TaskTypeSchema } from './tasks.ts';
+import { OccurrenceListSchema, SCHEDULE_LIMITS, ScheduleSchema } from './schedules.ts';
 import { WORKFLOW_LIMITS, WorkflowRunSchema, WorkflowSchema } from './workflows.ts';
 
 export const LOCAL_STATE_VERSION = 2;
@@ -59,6 +60,9 @@ export const LocalStateSchema = z.strictObject({
   instructions: InstructionListSchema.default([]),
   workflows: z.array(WorkflowSchema).max(WORKFLOW_LIMITS.workflows).default([]),
   workflowRuns: z.array(WorkflowRunSchema).max(WORKFLOW_LIMITS.runs).default([]),
+  /** Both came with contract 2.9.0. */
+  schedules: z.array(ScheduleSchema).max(SCHEDULE_LIMITS.schedules).default([]),
+  occurrences: OccurrenceListSchema.default([]),
   draft: DraftSchema,
   simulatedCreditBalance: SimulatedCreditsSchema,
 });

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { RunMode } from './primitives.ts';
 
 /**
  * Real money is an integer count of micro-rupiah: Rp1 = 1,000,000 units.
@@ -35,6 +36,10 @@ export const ChargeSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 export type Charge = z.infer<typeof ChargeSchema>;
+
+/** Mock tasks only ever cost simulated credits. Local and live tasks only cost real money. */
+export const chargeMatchesMode = (mode: RunMode, charge: Charge): boolean =>
+  (mode === 'mock') === (charge.kind === 'simulated');
 
 export const microIdr = (units: number): MicroIdr => MicroIdrSchema.parse(units);
 export const credits = (count: number): Credits => CreditsSchema.parse(count);

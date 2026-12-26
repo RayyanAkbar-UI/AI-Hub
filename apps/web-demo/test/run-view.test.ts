@@ -1,4 +1,5 @@
 import {
+  microIdr,
   simulatedCredits,
   type Artifact,
   type LocalState,
@@ -10,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { branchOf } from '../src/branches.ts';
 import {
   applyRunEvent,
+  creditsIn,
   groupMessages,
   newRun,
   visibleRun,
@@ -63,6 +65,8 @@ const stateWith = (conversations: Uuid[], messages: Message[] = []): LocalState 
   instructions: [],
   workflows: [],
   workflowRuns: [],
+  schedules: [],
+  occurrences: [],
   draft: { text: '', taskType: 'ask', modelId: null, editId: uuid(8) },
   simulatedCreditBalance: simulatedCredits(1_000),
 });
@@ -313,4 +317,14 @@ describe('groupMessages', () => {
     ]);
     expect(groups.map((group) => group.length)).toEqual([1, 2, 1, 1, 1, 1, 1]);
   });
+});
+
+it('names the cost of an answer only in credits, also zero, and never real money as zero', () => {
+  expect(creditsIn(message(3))).toBeNull();
+  for (const amount of [0, 5]) {
+    const charge = { kind: 'simulated', simulatedCredits: simulatedCredits(amount) } as const;
+    expect(creditsIn(message(3, { charge }))).toBe(amount);
+  }
+  const charge = { kind: 'real', currency: 'IDR', amountMicroIdr: microIdr(5) } as const;
+  expect(creditsIn(message(3, { charge }))).toBeNull();
 });

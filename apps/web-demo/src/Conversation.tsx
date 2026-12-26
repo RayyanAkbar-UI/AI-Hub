@@ -16,7 +16,7 @@ import { useFiles } from './files.ts';
 import { usePreferences } from './preferences.tsx';
 import { QuestionActions, QuestionEditor } from './Question.tsx';
 import { UsedContext } from './UsedContext.tsx';
-import { groupMessages, textOf, type ActiveRun, type LiveAnswer } from './run-view.ts';
+import { creditsIn, groupMessages, textOf, type ActiveRun, type LiveAnswer } from './run-view.ts';
 
 const Sources = ({ citations }: { readonly citations: readonly Citation[] }) => {
   const { t } = usePreferences();
@@ -96,6 +96,7 @@ export const MessageCard = ({
   const { t, locale } = usePreferences();
   const { samples, stored, isGone } = useFiles();
   const { citations } = state;
+  const credits = creditsIn(message);
   const cited = message.contentParts.flatMap((part) =>
     part.type === 'citation_ref'
       ? citations.filter((citation) => citation.id === part.citationId)
@@ -119,6 +120,7 @@ export const MessageCard = ({
               {t(message.ending === 'stopped' ? 'history.stopped' : 'history.failed')}
             </span>
           )}
+          {credits !== null && <span>{t('answer.cost', { credits })}</span>}
           {time}
         </AnswerMeta>
       )}

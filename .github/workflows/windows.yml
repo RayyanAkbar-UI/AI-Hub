@@ -3,7 +3,7 @@ name: Windows app
 on:
   pull_request:
   push:
-    branches: [phase/p1, phase/p2, phase/p3, phase/p4]
+    branches: [phase/p1, phase/p2, phase/p3, phase/p4, phase/p5]
 
 # No secrets are used, and the token can only read the repository. Rust packages run code
 # during the build, so this must stay true.

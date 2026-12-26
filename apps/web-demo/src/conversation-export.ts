@@ -8,6 +8,7 @@ import type {
 } from '@ai-hub/contracts';
 import { formatTimestamp, type Translate } from '@ai-hub/i18n';
 import { turnsOf } from './branches.ts';
+import { creditsIn } from './run-view.ts';
 
 export interface ConversationExport {
   readonly conversation: Conversation;
@@ -144,6 +145,7 @@ export const exportConversation = ({
     const sources = state.citations.filter(({ id }) => cited.includes(id));
     const order = sources.map(({ id }) => id);
     const text = shownText(message, order);
+    const credits = creditsIn(message);
     const model = models.find(({ id }) => id === message.modelId)?.displayName ?? message.modelId;
     return [
       `### ${t('export.answer', { model: inline(model ?? '') })}${
@@ -153,6 +155,7 @@ export const exportConversation = ({
       ...(message.stage === 'review' ? [t(message.ending ? 'review.failed' : 'review.note')] : []),
       ...(text === '' ? [] : [verbatim(text)]),
       ...(message.ending ? [`**${t('export.unfinished')}**`] : []),
+      ...(credits === null ? [] : [t('answer.cost', { credits })]),
       ...describeParts(message),
       ...(sources.length > 0
         ? [
