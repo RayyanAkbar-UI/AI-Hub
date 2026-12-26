@@ -49,10 +49,18 @@ for (const locale of ['id', 'en'] as const) {
       server,
     }) => {
       const person = await enter(page, server, { locale });
+      // Only the first step reaches the server, however fast it is, until the person is back.
+      let sent = 0;
+      await page.route('**/api/v1/runs', async (route) => {
+        if (route.request().method() === 'POST') sent += 1;
+        if (sent < 2) await route.continue();
+      });
       await start(page, 'Tiga', ['Satu', 'Dua', 'Tiga']);
+      await progress(page, 1, 3);
       await page.reload();
       await progress(page, 1, 3);
       await signOut(page, locale);
+      await page.unroute('**/api/v1/runs');
       await enter(page, server, { locale });
       await page.goto('/#workflows');
       await expect(page.getByText(t('workflow.empty'))).toBeVisible();
