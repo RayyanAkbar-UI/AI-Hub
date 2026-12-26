@@ -421,6 +421,10 @@ dua</textarea></label><input name="jauh" value="di luar" style="position:absolut
         'deletes by the value of a hidden field',
         '<form method="post"><input type="hidden" name="aksi" value="hapus-akun"><button>Lanjut</button></form>',
       ],
+      [
+        'deletes by the value of a field that is not shown',
+        '<form method="post"><textarea name="x" style="display:none">hapus akun</textarea><button>Lanjut</button></form>',
+      ],
       ['pays below a small heading', '<h3>Pembayaran</h3><form><button>Lanjut</button></form>'],
       [
         'turns the letters of a button around',

@@ -28,6 +28,18 @@ describe('the name of a link, a field or a button', () => {
     'Log on',
     'Sign on',
     'Authenticate',
+    'Signing in',
+    'Wiped',
+    'Bayarin',
+    'Hapuskanlah',
+    'Menyetor',
+    'Tagih',
+    'Reorder',
+    'Prepay',
+    'Paynow',
+    'bayarsekarang',
+    'hapusakun',
+    'deleteaccount',
   ])('is refused if it says %s', (name) => expect(isSensitiveName(name)).toBe(true));
 
   it.each([
@@ -43,5 +55,11 @@ describe('the name of a link, a field or a button', () => {
     'Register',
     'Participant name',
     'Peta kota',
+    'Nama pelanggan',
+    'Donat kentang',
+    'Payung',
+    'Pesan',
+    'Prepare',
+    'Wipro',
   ])('is harmless if it says %s', (name) => expect(isSensitiveName(name)).toBe(false));
 });

@@ -41,6 +41,9 @@ const PURPOSE = [
   'signin',
   'sign in',
   'sign on',
+  'signing in',
+  'signing on',
+  'logging in',
   'authenticate',
   'autentikasi',
   'masuk',
@@ -67,6 +70,8 @@ const PURPOSE = [
   'membayar',
   'dibayar',
   'pembayaran',
+  'tagih',
+  'menagih',
   'tagihan',
   'paid',
   'lunasi',
@@ -77,6 +82,7 @@ const PURPOSE = [
   'topup',
   'deposit',
   'setor',
+  'menyetor',
   'setoran',
   'buy',
   'purchase',
@@ -112,7 +118,6 @@ const PURPOSE = [
   'deactivate',
   'close account',
   'cancel account',
-  'wipe',
   'destroy',
   'hapus',
   'menghapus',
@@ -127,35 +132,23 @@ const PURPOSE = [
 ] as const;
 
 /**
- * Words of `PURPOSE` that are also refused with the usual beginnings and ends, such as `dibeli` or
- * `deleting`. Others would be found in harmless text: `termasuk` and `masukkan` hold `masuk`.
+ * Words that are also refused with the usual beginnings and ends, such as `dibeli` or `deleting`,
+ * or written together with the next word. Others would be found in harmless text: `termasuk` and
+ * `masukkan` hold `masuk`, and `pelanggan` holds `langgan`.
  */
-const INFLECTED = [
-  'bayar',
-  'beli',
-  'lunas',
-  'hapus',
-  'unggah',
-  'langgan',
-  'transfer',
-  'upload',
-  'pay',
-  'buy',
-  'order',
-  'purchase',
-  'donate',
-  'subscribe',
-  'withdraw',
-  'delete',
-  'remove',
-  'erase',
-  'deactivate',
-];
+const INFLECTED = {
+  id: 'bayar|beli|lunas|hapus|unggah|transfer',
+  en: 'pay|buy|order|upload|withdraw|transfer',
+  /** They lose their last letter in `deleting`. */
+  enWithE: 'purchas|donat|subscrib|delet|remov|eras|wip|deactivat',
+} as const;
+const NEXT_WORD = '(?:now|account|all|sekarang|akun|semua|data)?';
 const INFLECTION = new RegExp(
-  ` (?:ber|di|ku|me[mn]?|meng|pe[mn]?|peng|ter)?(?:${INFLECTED.flatMap((word) =>
-    // The last letter of `delete` is not in `deleting`.
-    word.endsWith('e') ? [word, word.slice(0, -1)] : [word],
-  ).join('|')})(?:an|e[ds]|er|i|ing|kan|lah|nya|[drs])? `,
+  ` (?:${[
+    `(?:ber|di|ku|me[mn]?|meng|pe[mn]?|peng|ter)?(?:${INFLECTED.id})(?:an|i|in|kan)?(?:lah|nya)?${NEXT_WORD}`,
+    `(?:pre|re)?(?:${INFLECTED.en})(?:s|ed|er|ing)?${NEXT_WORD}`,
+    `(?:${INFLECTED.enWithE})(?:e[drs]?|ing)${NEXT_WORD}`,
+  ].join('|')}) `,
 );
 
 /** Letters that are only written with a digit or a sign, such as in `passw0rd`. */
@@ -261,14 +254,14 @@ export const isSensitiveForm = (facts: ElementFacts): boolean => {
     facts.hasPasswordField ||
     (form?.hasFile ?? false) ||
     controls.some(
-      ({ type, autocomplete, isMasked, value, names }) =>
+      ({ type, autocomplete, isMasked, isVisible, value, names }) =>
         type === 'password' ||
         type === 'file' ||
         isMasked ||
         SECRET_AUTOCOMPLETE.test(autocomplete) ||
         looksLikeCardNumber(value) ||
-        // Nobody typed it, so it says what the form does.
-        (type === 'hidden' && isSensitiveName(value)) ||
+        // A value that the page hides says what the form does.
+        (!isVisible && isSensitiveName(value)) ||
         names.some(isSensitiveName),
     ) ||
     [facts.title, ...facts.headings, element.text, form?.text ?? '', ...(form?.names ?? [])].some(
