@@ -10,7 +10,7 @@ import {
   startTask,
   test,
 } from './fixtures.ts';
-import { openOldTab } from './library.ts';
+import { openOldTab, wordsOf } from './library.ts';
 
 const RUN_TIMEOUT = { timeout: 20_000 };
 
@@ -241,6 +241,59 @@ for (const locale of ['id', 'en'] as const) {
       await expect(page.locator('.credits')).toContainText('4');
     });
 
+    test('never takes the answer to an older request for the newest balance', async ({
+      page,
+      server,
+    }) => {
+      await enter(page, server, { locale, credits: 9 });
+      const own = await openOldTab(page, '#workflows');
+      const accept = await plan(own, 'Dua', ['Satu', 'Dua'], 'mock-model-c');
+      const older = Promise.withResolvers<undefined>();
+      const requests: string[] = [];
+      await own.route('**/api/v1/credits', async (route) => {
+        if (requests.push('credits') === 1) {
+          // Answered by the server now, with 9 credits, and received much later.
+          const response = await route.fetch();
+          requests.push('answered');
+          await older.promise;
+          await route.fulfill({ response });
+          return;
+        }
+        // The answer to the older request arrives while this one is still open.
+        const received = own.waitForEvent('requestfinished', (request) =>
+          request.url().endsWith('/credits'),
+        );
+        older.resolve(undefined);
+        await received;
+        await own.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200)));
+        await route.abort();
+      });
+      await button(own, t('workflow.check')).click();
+      await expect.poll(() => requests).toEqual(['credits', 'answered']);
+      await expect(button(own, t('workflow.check'))).toHaveAttribute('aria-disabled', 'false');
+
+      await page.goto('/#chat/new');
+      await startTask(page, locale, 'Lain');
+      await expect(page.locator('.credits')).toContainText('4');
+      const posted: string[] = [];
+      own.on('request', (request) => {
+        if (request.method() === 'POST') posted.push(new URL(request.url()).pathname);
+      });
+      await accept.click();
+      await expect(notice(own)).toHaveText(t('workflow.balanceUnknown'));
+      await expect(own).toHaveURL(/#workflows\/start\//);
+
+      await own.unroute('**/api/v1/credits');
+      await accept.click();
+      await expect(notice(own)).toHaveText(t('workflow.balanceChanged'));
+      await expect(accept).toHaveAttribute('aria-disabled', 'true');
+      expect(posted).toEqual([]);
+      await own.goto('/#workflows');
+      await expect(own.locator('.cards')).toHaveCount(0);
+      await page.reload();
+      await expect(page.locator('.credits')).toContainText('4');
+    });
+
     test('starts as soon as the balance can be read again', async ({ page, server }) => {
       await enter(page, server, { locale, credits: 8 });
       const accept = await plan(page, 'Dua', ['Satu', 'Dua']);
@@ -253,6 +306,32 @@ for (const locale of ['id', 'en'] as const) {
       await expect(state(page)).toContainText(t('workflow.statusFailed'), RUN_TIMEOUT);
       await expect(page.getByText(t('workflow.spent', { used: 5, accepted: 10 }))).toBeVisible();
       await expect(page.locator('.credits')).toContainText('3');
+    });
+
+    test('shows that the server refuses a step if the balance falls after the start', async ({
+      page,
+      context,
+      server,
+    }) => {
+      await enter(page, server, { locale, credits: 10 });
+      const spent = Promise.withResolvers<undefined>();
+      let sent = 0;
+      await page.route('**/api/v1/runs', async (route) => {
+        if (route.request().method() === 'POST' && (sent += 1) === 2) await spent.promise;
+        await route.continue();
+      });
+      await start(page, 'Dua', ['Satu', 'Dua']);
+      await expect.poll(() => sent).toBe(2);
+      const other = await context.newPage();
+      await other.goto('/#chat/new');
+      await startTask(other, locale, 'Lain');
+      await expect(notice(other)).toHaveText(wordsOf(locale).completed);
+      spent.resolve(undefined);
+      await expect(state(page)).toContainText(t('workflow.statusFailed'), RUN_TIMEOUT);
+      await expect(page.getByText(t('workflow.failedCredits'))).toBeVisible();
+      await expect(page.getByText(t('workflow.spent', { used: 5, accepted: 10 }))).toBeVisible();
+      await expect(page.locator('.credits')).toContainText('0');
+      await expect(page.locator('.message-assistant')).toHaveCount(1);
     });
 
     test('a second tab shows the run, takes over and is never paid twice', async ({

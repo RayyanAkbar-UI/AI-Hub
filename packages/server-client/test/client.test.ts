@@ -408,6 +408,103 @@ describe.skipIf(!canRunPostgres)('the client of the local server', () => {
     expect(await client.creditsOf(id)).toEqual({ used: 5, released: 0, held: 0 });
   });
 
+  describe('the balance of one request', () => {
+    type Send = () => Promise<Response>;
+
+    /** An older request, whose answer has 100 credits and is late, and 95 credits by now. */
+    const prepare = async () => {
+      const profile = createProfile(server);
+      profiles.push(profile);
+      let onCredits = (send: Send): Promise<Response> => send();
+      const tab = await profile.openTab({
+        isDeaf: true,
+        through: (send) =>
+          ((url: string, init?: RequestInit) =>
+            url.endsWith('/credits')
+              ? onCredits(() => send(url, init))
+              : send(url, init)) as typeof fetch,
+      });
+      await tab.session.redeem(await newPerson(server));
+      const client = tab.client();
+      await client.refreshCredits();
+
+      const arrival = Promise.withResolvers<undefined>();
+      const answered = Promise.withResolvers<undefined>();
+      onCredits = async (send) => {
+        const response = await send();
+        const late = new Response(await response.arrayBuffer(), response);
+        answered.resolve(undefined);
+        await arrival.promise;
+        return late;
+      };
+      const older = client.refreshCredits();
+      await answered.promise;
+      const other = (await profile.openTab()).client();
+      const { id } = await begin(other, task('Halo'));
+      await collect(other, id);
+      await expect.poll(() => other.readBalance()).toBe(95);
+      return {
+        client,
+        shown: () => client.statement.get()?.balance.available,
+        endOlder: async () => {
+          arrival.resolve(undefined);
+          await older;
+        },
+        next: (answer: typeof onCredits) => {
+          onCredits = answer;
+        },
+      };
+    };
+    const lose = () => Promise.reject(new TypeError('Failed to fetch'));
+
+    it('is null if that request fails, also if an older one ends before or after it', async () => {
+      const { client, shown, endOlder, next } = await prepare();
+      next(lose);
+      expect(await client.readBalance()).toBeNull();
+      const before = client.statement.get();
+      next(async () => {
+        await endOlder();
+        return lose();
+      });
+      expect(await client.readBalance()).toBeNull();
+      // The older answer has arrived, and it is only shown.
+      expect(client.statement.get()).not.toBe(before);
+      expect(shown()).toBe(100);
+      next((send) => send());
+      expect(await client.readBalance()).toBe(95);
+      expect(shown()).toBe(95);
+    });
+
+    it('is its own answer, whenever an older one arrives', async () => {
+      const { client, shown, endOlder, next } = await prepare();
+      next(async (send) => {
+        const response = await send();
+        await endOlder();
+        return response;
+      });
+      expect(await client.readBalance()).toBe(95);
+      expect(shown()).toBe(95);
+
+      const later = await prepare();
+      later.next((send) => send());
+      const balance = await later.client.readBalance();
+      await later.endOlder();
+      expect(balance).toBe(95);
+      expect(later.shown()).toBe(100);
+    });
+
+    it('is null if the workspace is closed meanwhile', async () => {
+      const { client, endOlder, next } = await prepare();
+      next(async (send) => {
+        const response = await send();
+        void client.close();
+        return response;
+      });
+      expect(await client.readBalance()).toBeNull();
+      await endOlder();
+    });
+  });
+
   it('denies an action once, also if the answer is lost', async () => {
     const { profile, client } = await enter();
     const { id } = await begin(client, agent('Isi formulir'));
