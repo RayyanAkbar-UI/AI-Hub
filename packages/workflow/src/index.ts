@@ -6,3 +6,17 @@ export {
   type WorkflowRunner,
   type WorkflowRunnerOptions,
 } from './runner.ts';
+export {
+  dueTimes,
+  isPlannedTime,
+  MISSED_LIMIT,
+  nextTimes,
+  type DueTimes,
+  type Timing,
+} from './schedule-times.ts';
+export {
+  watchSchedules,
+  type OpenTime,
+  type ScheduleWatch,
+  type ScheduleWatchOptions,
+} from './schedule-watch.ts';

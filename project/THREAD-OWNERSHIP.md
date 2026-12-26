@@ -74,3 +74,10 @@ Phase 4, approved by COORD on 2026-12-25 and 2026-12-26. Not founder approvals.
 | P4-04, step B | `apps/extension/e2e/pages.spec.ts` | One test waits for the close event of the page instead of the report of the click that closes it. No check is removed. |
 | P4-04, step C | `packages/server-client/src/client.ts` | The method `readBalance`, with its test |
 | COORD, PR 51 | `apps/web-demo/e2e/workflows.spec.ts`, two texts in both catalogs | The questions before the deletion of a workflow and of a run say what stays (QA-G4-02) |
+
+Phase 5, approved by COORD on 2026-12-26. Not founder approvals.
+
+| Task | File | Approved change |
+|---|---|---|
+| P5-02, step A | `packages/mock-client/package.json`, `pnpm-lock.yaml` | One workspace link to `packages/workflow`, for the check that a decided time belongs to its schedule. No new package. |
+| P5-02, step A | `apps/web-demo/src/voice-*.ts` | The module for voice, without screens |
