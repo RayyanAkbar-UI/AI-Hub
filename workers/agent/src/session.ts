@@ -53,19 +53,17 @@ const withValues = (action: string, values: readonly FormValue[]): string => {
   return url.href;
 };
 
-/** What the page shows on a button. */
-const shownOn = ({ text, value }: ElementFacts['element']): string =>
-  (text || value).replace(/\s+/g, ' ').trim();
+const plain = (text: string): string => text.replace(/\s+/g, ' ').trim();
 /** Capital letters can come from the style of the page. */
 const isSameName = (one: string, other: string): boolean =>
-  one.toLowerCase() === other.replace(/\s+/g, ' ').trim().toLowerCase();
+  plain(one).toLowerCase() === plain(other).toLowerCase();
 
 const prepared = ({ element, form }: ElementFacts, { action, values }: FormFacts): PreparedForm => {
   // Two fields can have the same name, so each value takes the next field that fits.
   const open = [...(form?.controls ?? [])];
   return {
     destination: action,
-    button: shownOn(element),
+    button: plain(element.shown),
     fields: values.map(([name, value]) => {
       const index = open.findIndex((control) => control.name === name && control.value === value);
       const [control] = index < 0 ? [] : open.splice(index, 1);
@@ -226,7 +224,7 @@ export const createSession = async (
       ['', 'utf-8'].includes(form.charset.trim().toLowerCase());
     if (!isPlain || !form.isValid) return failed('page_error');
     // The person has to be asked about the button that the browser found, by the name that it shows.
-    if (!isSameName(shownOn(element), target)) return failed('page_error');
+    if (!isSameName(element.shown, target)) return failed('page_error');
     ready = { button, facts };
     return prepared(facts, form);
   };

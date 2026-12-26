@@ -41,6 +41,8 @@ export interface ElementFacts {
   readonly hasPasswordField: boolean;
   readonly element: ControlFacts & {
     readonly text: string;
+    /** What a person can see on a button. Empty if a part of its text cannot be seen. */
+    readonly shown: string;
     readonly href: string;
     /** The same as the page writes it. */
     readonly writtenHref: string;
@@ -135,6 +137,52 @@ export const inspectElement = (element: Element): ElementFacts => {
     };
   };
 
+  /** Whether letters with the style of this element can be seen. */
+  const showsText = (of: Element): boolean => {
+    const { color, webkitTextFillColor } = getComputedStyle(of);
+    return (
+      of.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+      // `transparent` and every other color without strength is written like this.
+      ![color, webkitTextFillColor].some((one) => /^rgba\(.*,\s*0\)$|\/\s*0%?\)$/.test(one))
+    );
+  };
+  const isInside = (inner: DOMRect, outer: DOMRect): boolean =>
+    inner.width > 2 &&
+    inner.height > 2 &&
+    inner.left >= outer.left - 1 &&
+    inner.right <= outer.right + 1 &&
+    inner.top >= outer.top - 1 &&
+    inner.bottom <= outer.bottom + 1;
+  /**
+   * The value of a button is only shown if it is an `input` with that purpose. In a `button` or a
+   * picture it is only sent.
+   */
+  const shownOn = (button: Element): string => {
+    if (button instanceof HTMLInputElement) {
+      const style = getComputedStyle(button);
+      const isShown =
+        ['submit', 'button', 'reset'].includes(button.type) &&
+        showsText(button) &&
+        parseFloat(style.fontSize) > 2 &&
+        parseFloat(style.textIndent) === 0;
+      return isShown ? button.value : '';
+    }
+    const box = button.getBoundingClientRect();
+    const texts = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) {
+      const text = texts.currentNode;
+      if (!text.textContent?.trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const isSeen =
+        text.parentElement !== null &&
+        showsText(text.parentElement) &&
+        isInside(range.getBoundingClientRect(), box);
+      if (!isSeen) return '';
+    }
+    return textOf(button);
+  };
+
   const form = (element as HTMLInputElement).form;
   return {
     address: location.href,
@@ -147,6 +195,7 @@ export const inspectElement = (element: Element): ElementFacts => {
     element: {
       ...describe(element),
       text: textOf(element),
+      shown: shownOn(element),
       href: element instanceof HTMLAnchorElement ? element.href : '',
       writtenHref: element.getAttribute('href') ?? '',
     },

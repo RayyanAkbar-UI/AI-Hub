@@ -477,9 +477,39 @@ dua</textarea></label><input name="jauh" value="di luar" style="position:absolut
         '<style>i::before{content:"Daftar"}</style><button><i></i></button>',
         '<button aria-label="Daftar">Kirim</button>',
         '<input type="image" alt="Daftar">',
+        // These values are sent, but nobody sees them.
+        '<input type="image" alt="Daftar" value="Daftar">',
+        '<button value="Daftar"><img alt="Daftar"></button>',
+        '<button value="Daftar" aria-label="Daftar"></button>',
+        '<input type="submit" value="Kirim" aria-label="Daftar">',
+        // The text is there, but nobody sees it.
+        '<button><span style="opacity:0">Daftar</span></button>',
+        '<button style="color:transparent">Daftar</button>',
+        '<button style="font-size:0">Daftar<img width="20" height="20"></button>',
+        '<button style="text-indent:-999px;overflow:hidden">Daftar</button>',
+        '<button><span style="position:absolute;left:-999px">Daftar</span>&nbsp;</button>',
+        '<input type="submit" value="Daftar" style="color:rgb(0 0 0 / 0)">',
+        '<input type="submit" value="Daftar" style="text-indent:-999px">',
+      ]) {
+        const { session, submitted } = await visit(`<form method="post">${button}</form>`);
+        expect([button, await session.prepareForm('Daftar')]).toEqual([
+          button,
+          failed('page_error'),
+        ]);
+        expect(submitted).toEqual([]);
+      }
+    });
+
+    it('refuses an ordinary button with a text', async () => {
+      for (const button of [
+        '<button>Daftar</button>',
+        '<button value="ya"><b>Daf</b>tar</button>',
+        '<input type="submit" value="Daftar">',
+        '<button style="width:90px">Daftar <i>sekarang juga</i></button>',
       ]) {
         const { session } = await visit(`<form method="post">${button}</form>`);
-        expect(await session.prepareForm('Daftar')).toEqual(failed('page_error'));
+        const name = button.includes('juga') ? 'Daftar sekarang juga' : 'Daftar';
+        expect(formOf(await session.prepareForm(name)).button).toBe(name);
       }
       const { session } = await visit(
         '<form method="post"><button style="text-transform:uppercase">Daftar</button></form>',

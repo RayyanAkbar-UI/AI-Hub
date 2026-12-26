@@ -227,11 +227,16 @@ describe.skipIf(!canRunPostgres)('a browser task on the server', () => {
       expect(await person.events(id)).toEqual(events);
     });
 
-    it('that was asked for before the form is refused once the task asks for approval', async () => {
+    it.each([
+      ['taken back', [pause, resume]],
+      ['asked for after a refused end', [resume, pause]],
+    ] as const)('that was %s before the form does not hold the task', async (_name, asked) => {
       const { person, id, release } = await held('screenshot');
-      const answers = [pause(person, id), resume(person, id)];
-      await Promise.all(answers.map((answer) => answer.catch(() => undefined)));
+      const answers = asked.map((ask) => ask(person, id));
+      // The two can arrive in the other order. Then the pause only answers once the action ends.
+      await answers[asked.indexOf(resume)];
       release();
+      await Promise.all(answers);
       // Whichever came last, the task neither hangs nor loses its approval.
       const { status } = await jobOf(person, id);
       if (status === 'paused') await resume(person, id);
