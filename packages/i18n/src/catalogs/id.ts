@@ -376,7 +376,7 @@ export const id = {
   'workflow.delete': 'Hapus alur kerja: {title}',
   'workflow.deleteTitle': 'Hapus alur kerja ini?',
   'workflow.deleteBody':
-    'Langkah-langkah yang tersimpan akan dihapus dari perangkat ini. Riwayat dan percakapannya tetap ada. Tindakan ini tidak dapat dibatalkan.',
+    'Alur kerja ini akan dihapus dari daftar alur kerja Anda. Riwayat dan percakapannya tetap ada, termasuk teks langkah-langkahnya. Teks itu baru hilang setelah Anda menghapus percakapan tersebut. Tindakan ini tidak dapat dibatalkan.',
   'workflow.deleteConfirm': 'Hapus alur kerja',
   'workflow.deletedNotice': 'Alur kerja telah dihapus.',
   'workflow.savedNotice': 'Alur kerja telah disimpan.',
@@ -539,7 +539,7 @@ export const id = {
   'workflow.runDelete': 'Hapus riwayat ini',
   'workflow.runDeleteTitle': 'Hapus riwayat alur kerja ini?',
   'workflow.runDeleteBody':
-    'Riwayat ini dan masukannya akan dihapus dari perangkat ini. Alur kerja dan percakapannya tetap ada. Tindakan ini tidak dapat dibatalkan.',
+    'Riwayat ini akan dihapus. Alur kerja dan percakapannya tetap ada. Masukan dan teks langkah yang sudah dijalankan masih ada di percakapan sampai Anda menghapusnya. Tindakan ini tidak dapat dibatalkan.',
   'workflow.runDeleted': 'Riwayat alur kerja telah dihapus.',
   'workflow.bannerRunning': 'Alur kerja “{title}” sedang berjalan.',
   'workflow.bannerWaiting': 'Alur kerja “{title}” menunggu keputusan Anda.',
