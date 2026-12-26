@@ -19,6 +19,8 @@ export interface ServerOptions {
   readonly onLost?: () => void;
   readonly estimateSeconds?: number;
   readonly graceMs?: number;
+  readonly temporarySeconds?: number;
+  readonly cleanUpMs?: number;
 }
 
 export interface RunningServer {
@@ -60,6 +62,8 @@ export const startServer = async (options: ServerOptions): Promise<RunningServer
       executor,
       log,
       ...(options.graceMs !== undefined && { graceMs: options.graceMs }),
+      ...(options.temporarySeconds !== undefined && { temporarySeconds: options.temporarySeconds }),
+      ...(options.cleanUpMs !== undefined && { cleanUpMs: options.cleanUpMs }),
     });
     await runner.recover();
     closing.push(() => runner.shutDown());

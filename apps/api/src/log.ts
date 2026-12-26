@@ -32,6 +32,8 @@ export type LogEvent =
   /** A file could not be made, or storing it was interrupted. */
   | 'run.file_failed'
   | 'run.not_stored'
+  /** The text of a temporary run is still there. Tried again soon. */
+  | 'run.content_not_deleted'
   /** Has the code of what went wrong. The person sees UNKNOWN_USAGE. */
   | 'run.usage_unknown'
   | 'run.charge_above_reservation';

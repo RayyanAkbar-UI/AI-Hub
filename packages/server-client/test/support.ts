@@ -71,6 +71,8 @@ export const createProfile = (server: TestServer) => {
   }[] = [];
   const stores = new Map<Uuid, StateStore>();
   const storage = new Map<string, string>();
+  /** Everything that any tab ever wrote into this browser. */
+  const written: string[] = [];
   const signalFor = createBus();
   const brokenStores = new Set<'read' | 'update'>();
   /** `lose`: it stores nothing and does not say so. */
@@ -165,7 +167,11 @@ export const createProfile = (server: TestServer) => {
       update: async (change) => {
         fails('update');
         requireData();
-        await saved.update(change);
+        await saved.update((current) => {
+          const next = change(current);
+          written.push(JSON.stringify(next));
+          return next;
+        });
       },
     };
     return { store, tabs: signalFor(`state-${epoch}`) };
@@ -206,7 +212,9 @@ export const createProfile = (server: TestServer) => {
         },
         setItem: (key, value) => {
           refuse('write');
-          if (!brokenStorage.has('lose')) storage.set(key, value);
+          if (brokenStorage.has('lose')) return;
+          storage.set(key, value);
+          written.push(`${key} ${value}`);
         },
         removeItem: (key) => {
           refuse('remove');
@@ -247,6 +255,7 @@ export const createProfile = (server: TestServer) => {
     network,
     requests,
     storage,
+    written,
     stores,
     brokenStores,
     stuckStores,

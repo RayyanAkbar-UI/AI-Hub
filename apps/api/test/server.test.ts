@@ -505,10 +505,13 @@ describe.skipIf(!canRunPostgres)('local server', () => {
       ['GET', '/credits', 'own'],
       ['POST', '/estimates', 'own'],
       ['POST', '/runs', 'own'],
+      // `temporary.test.ts` has the test between two people.
+      ['GET', '/requests/:id', 'own'],
       ['GET', '/runs/:id', 'run'],
       ['GET', '/runs/:id/events', 'run'],
       ['POST', '/runs/:id/cancel', 'run'],
       ['POST', '/runs/:id/decision', 'run'],
+      ['DELETE', '/runs/:id/content', 'run'],
       // `library.test.ts` has the tests between two people for these.
       ['GET', '/library', 'own'],
       ['POST', '/projects', 'own'],
@@ -519,6 +522,8 @@ describe.skipIf(!canRunPostgres)('local server', () => {
       ['DELETE', '/files/:id', 'item'],
       ['GET', '/files/:id/download', 'item'],
       ['DELETE', '/artifacts/:id', 'item'],
+      ['PUT', '/instructions/:id', 'item'],
+      ['DELETE', '/instructions/:id', 'item'],
       ['GET', '/artifacts/:id/download', 'item'],
       ['GET', '/artifacts/:id/preview', 'item'],
       ['PUT', '/consents/project-memory', 'own'],

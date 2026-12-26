@@ -15,12 +15,14 @@ export const uploadsOf = ({ attachmentIds }: TaskRequest): string[] =>
  * database checks.
  */
 export const contextNeedOf = (request: TaskRequest): ContextNeed | undefined => {
-  const { projectId, memoryRevision, memoryScope } = request;
+  const { projectId, memoryRevision, memoryScope, instructionId } = request;
   const fileIds = uploadsOf(request);
   const searchesProject = memoryScope === 'project';
-  if (!searchesProject && fileIds.length === 0) return undefined;
+  const usesProject = searchesProject || fileIds.length > 0;
+  if (!usesProject && instructionId === undefined) return undefined;
   // Never filled in, because then a late request would look like a new one.
   if (memoryRevision === undefined) throw new Refusal('FORBIDDEN');
+  if (!usesProject) return { memoryRevision, instructionId };
   if (projectId === undefined) throw new Refusal('INVALID_INPUT');
-  return { projectId, memoryRevision, fileIds, searchesProject };
+  return { memoryRevision, instructionId, project: { projectId, fileIds, searchesProject } };
 };

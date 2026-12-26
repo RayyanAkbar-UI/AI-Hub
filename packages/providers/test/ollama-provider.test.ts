@@ -267,6 +267,12 @@ describe('an answer of a local model', () => {
     expect(paths().slice(3)).toEqual(['/api/tags']);
   });
 
+  it('refuses instructions, which it cannot hand over yet, before it asks for anything', async () => {
+    const call = { locale: 'id', stage: null, instruction: 'Jawab singkat' } as const;
+    expect(errorOf(await play(makeRequest(), {}, call))?.code).toBe('CAPABILITY_UNAVAILABLE');
+    expect(paths()).not.toContain('/api/chat');
+  });
+
   it('passes on the language of the answer', async () => {
     await play(makeRequest(), {}, { locale: 'en', stage: null });
     await play(makeRequest({ language: { uiLocale: 'en', responseLanguage: 'id' } }));

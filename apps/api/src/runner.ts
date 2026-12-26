@@ -18,9 +18,12 @@ import type { UsageOutcome } from '@ai-hub/ledger';
 import {
   appendEvent,
   decideAction,
+  deleteRunContent,
   finishRun,
   findArtifactEvent,
   findRun,
+  forgetExpiredEstimates,
+  listDueTemporaryRuns,
   listEvents,
   listUnfinishedRuns,
   markDispatched,
@@ -68,6 +71,9 @@ export interface RunnerOptions {
   readonly log: Log;
   /** How long a stopped executor may take to say what it used. */
   readonly graceMs?: number;
+  /** How long the text of a temporary run stays for a page that has not confirmed it. */
+  readonly temporarySeconds?: number;
+  readonly cleanUpMs?: number;
 }
 
 export interface Runner {
@@ -92,13 +98,19 @@ export interface Runner {
     afterSeq: number,
     signal: AbortSignal,
   ) => AsyncGenerator<RunEvent | null>;
-  /** Ends what an earlier server has left behind. Must run before the first request. */
+  /**
+   * Ends what an earlier server has left behind, deletes the text of all temporary runs, and goes on
+   * deleting it until `shutDown`. Must run before the first request.
+   */
   readonly recover: () => Promise<void>;
   readonly shutDown: () => Promise<void>;
 }
 
 const HEARTBEAT_MS = 15_000;
 const STORE_ATTEMPTS = 3;
+/** Together less than the 10 minutes that ADR-019 allows, with room for one failed attempt. */
+const TEMPORARY_SECONDS = 9 * 60;
+const CLEAN_UP_MS = 20_000;
 
 type NewEvent = {
   [K in RunEvent['kind']]: Pick<Extract<RunEvent, { kind: K }>, 'kind' | 'payload'>;
@@ -147,7 +159,9 @@ const readUsage = (reported: ExecutionUsage): UsageOutcome => {
     : { kind: 'unknown' };
 };
 
-export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOptions): Runner => {
+export const createRunner = (options: RunnerOptions): Runner => {
+  const { app, executor, log, graceMs = 5_000 } = options;
+  const { temporarySeconds = TEMPORARY_SECONDS, cleanUpMs = CLEAN_UP_MS } = options;
   const active = new Map<Uuid, ActiveRun>();
   const waiting = new Map<Uuid, Set<() => void>>();
 
@@ -516,6 +530,30 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
     if (!state.wasGivenUp) await Promise.race([closed, sleep(graceMs, undefined, { ref: false })]);
   };
 
+  /** Deletes what is due. Whatever fails is still due the next time. */
+  const cleanUp = async (ageSeconds: number): Promise<void> => {
+    try {
+      await forgetExpiredEstimates(app);
+      for (const { ownerId, runId } of await listDueTemporaryRuns(app, ageSeconds)) {
+        await deleteRunContent(app, ownerId, runId).catch((error: unknown) =>
+          log('run.content_not_deleted', { runId, ...describeError(error) }),
+        );
+      }
+    } catch (error) {
+      log('run.content_not_deleted', describeError(error));
+    }
+  };
+  let cleaning: Promise<void> = Promise.resolve();
+  let cleanUpTimer: NodeJS.Timeout | undefined;
+  const cleanUpLater = (): void => {
+    cleanUpTimer = setTimeout(() => {
+      cleaning = cleanUp(temporarySeconds).then(() => {
+        if (cleanUpTimer) cleanUpLater();
+      });
+    }, cleanUpMs);
+    cleanUpTimer.unref();
+  };
+
   return {
     start: (ownerId, { id: runId, timeoutSeconds }, request) => {
       if (active.has(runId)) return;
@@ -622,9 +660,14 @@ export const createRunner = ({ app, executor, log, graceMs = 5_000 }: RunnerOpti
         );
       }
       if (found.length > 0) log('runs.recovered', { count: found.length });
+      await cleanUp(0);
+      cleanUpLater();
     },
 
     shutDown: async () => {
+      clearTimeout(cleanUpTimer);
+      cleanUpTimer = undefined;
+      await cleaning;
       const runs = [...active.values()];
       for (const { stop } of runs) stop('shutdown');
       await Promise.all(runs.map(({ ended }) => ended));
