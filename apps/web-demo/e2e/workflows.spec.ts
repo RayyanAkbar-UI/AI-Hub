@@ -309,33 +309,64 @@ for (const locale of ['id', 'en'] as const) {
       await expect(page.locator('.cards li')).toHaveCount(1);
     });
 
-    test('keeps its words in the conversation after a deletion, and says so first', async ({
+    for (const isRunFirst of [true, false]) {
+      const order = isRunFirst ? 'run, then workflow' : 'workflow, then run';
+      test(`keeps its words in the conversation after a deletion, and says so first: ${order}`, async ({
+        page,
+      }) => {
+        const { t, button, input, accept, saveExample, check, status } = actions(page, locale);
+        const planted = 'Kedai kopi 4711';
+        await saveExample();
+        await input.fill(planted);
+        await check();
+        await accept(30).click();
+        await button(t('workflow.end')).click(RUN_TIMEOUT);
+        await expect(page.locator('.page-title')).toContainText(t('workflow.statusCancelled'));
+        const run = page.url();
+
+        const dialog = page.getByRole('dialog');
+        const deleteRun = async () => {
+          await page.goto(run);
+          await button(t('workflow.runDelete')).click();
+          await expect(dialog).toContainText(t('workflow.runDeleteBody'));
+          await dialog.getByRole('button', { name: t('workflow.runDelete') }).click();
+          await expect(status).toHaveText(t('workflow.runDeleted'));
+        };
+        const deleteWorkflow = async () => {
+          await page.goto('/#workflows');
+          await button(t('workflow.delete', { title: t('workflow.exampleName') })).click();
+          await expect(dialog).toContainText(t('workflow.deleteBody'));
+          await dialog.getByRole('button', { name: t('workflow.deleteConfirm') }).click();
+          await expect(status).toHaveText(t('workflow.deletedNotice'));
+        };
+        await (isRunFirst ? deleteRun() : deleteWorkflow());
+        await (isRunFirst ? deleteWorkflow() : deleteRun());
+
+        await page.goto('/#conversations');
+        await page.locator('main .conversation-list a').click();
+        await expect(page.locator('.message-user').first()).toContainText(planted);
+      });
+    }
+
+    test('that ended before its first task has no conversation, and can be deleted', async ({
       page,
     }) => {
-      const { t, button, input, accept, saveExample, check, status } = actions(page, locale);
-      const planted = 'Kedai kopi 4711';
-      await saveExample();
-      await input.fill(planted);
+      const { t, button, write, save, check, accept, status } = actions(page, locale);
+      await write('Berhenti', ['approval', 'ask']);
+      await save();
       await check();
-      await accept(30).click();
-      await button(t('workflow.end')).click(RUN_TIMEOUT);
+      await accept(5).click();
+      await button(t('workflow.end')).click();
       await expect(page.locator('.page-title')).toContainText(t('workflow.statusCancelled'));
-
-      const dialog = page.getByRole('dialog');
+      await expect(page.getByRole('link', { name: t('workflow.toConversation') })).toHaveCount(0);
       await button(t('workflow.runDelete')).click();
+      const dialog = page.getByRole('dialog');
       await expect(dialog).toContainText(t('workflow.runDeleteBody'));
       await dialog.getByRole('button', { name: t('workflow.runDelete') }).click();
       await expect(status).toHaveText(t('workflow.runDeleted'));
-
-      await page.goto('/#workflows');
-      await button(t('workflow.delete', { title: t('workflow.exampleName') })).click();
-      await expect(dialog).toContainText(t('workflow.deleteBody'));
-      await dialog.getByRole('button', { name: t('workflow.deleteConfirm') }).click();
-      await expect(status).toHaveText(t('workflow.deletedNotice'));
-
+      await expect(page.locator('.cards li')).toHaveCount(0);
       await page.goto('/#conversations');
-      await page.locator('main .conversation-list a').click();
-      await expect(page.locator('.message-user').first()).toContainText(planted);
+      await expect(page.locator('main .conversation-list a')).toHaveCount(0);
     });
 
     test('says before a conversation is deleted which runs go with it', async ({ page }) => {

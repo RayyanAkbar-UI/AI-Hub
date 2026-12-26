@@ -374,7 +374,7 @@ export const en = {
   'workflow.delete': 'Delete workflow: {title}',
   'workflow.deleteTitle': 'Delete this workflow?',
   'workflow.deleteBody':
-    'This workflow will be removed from your saved workflows. Its runs and their conversations stay, with the text of the steps. That text is only gone once you delete those conversations. This cannot be undone.',
+    'Only this saved workflow will be deleted, not its runs and their conversations. If the text of its steps is in them, it stays there until you delete them. This cannot be undone.',
   'workflow.deleteConfirm': 'Delete workflow',
   'workflow.deletedNotice': 'Workflow deleted.',
   'workflow.savedNotice': 'Workflow saved.',
@@ -534,7 +534,7 @@ export const en = {
   'workflow.runDelete': 'Delete this run',
   'workflow.runDeleteTitle': 'Delete this workflow run?',
   'workflow.runDeleteBody':
-    'This run will be deleted. The workflow and the conversation stay. The input and the text of the steps that ran are still in the conversation until you delete it. This cannot be undone.',
+    'Only this run will be deleted, not its workflow or conversation. If your input or the text of a step is in the conversation, it stays there until you delete the conversation. This cannot be undone.',
   'workflow.runDeleted': 'Workflow run deleted.',
   'workflow.bannerRunning': 'The workflow “{title}” is running.',
   'workflow.bannerWaiting': 'The workflow “{title}” is waiting for your decision.',
