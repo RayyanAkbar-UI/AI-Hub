@@ -1,21 +1,14 @@
-import type {
-  AnswerStage,
-  Citation,
-  DemoSample,
-  Locale,
-  OutputFormat,
-  TaskType,
-} from '@ai-hub/contracts';
+import type { AnswerStage, DemoSample, Locale, OutputFormat, TaskType } from '@ai-hub/contracts';
 
 export type ApprovalOutcome = 'approved' | 'denied' | 'expired';
 
-/** Text, or the source of the statement directly before it. */
-export type ScriptPart = string | { readonly citation: Citation };
-export type Script = readonly ScriptPart[];
 export type Localized<T> = Readonly<Record<Locale, T>>;
 
+export type ScriptedTask = Exclude<TaskType, 'research'>;
+
 export interface ScriptQuery {
-  readonly taskType: TaskType;
+  /** Research has no script. Its engine writes the report. */
+  readonly taskType: ScriptedTask;
   readonly sample?: DemoSample | undefined;
   readonly outputFormat?: OutputFormat | undefined;
   readonly locale: Locale;

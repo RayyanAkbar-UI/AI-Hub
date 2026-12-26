@@ -14,14 +14,14 @@ const request: TaskRequest = {
   clientRequestId: '10000000-0000-4000-8000-000000000001',
   modelId: 'mock-model-a',
   mode: 'mock',
-  taskType: 'research',
+  taskType: 'ask',
   prompt: 'x',
-  demoSample: 'coffee_habits',
+  demoSample: 'study_plan',
   attachmentIds: [],
   memoryScope: 'none',
   maxCharge: { kind: 'simulated', simulatedCredits: simulatedCredits(100) },
   maxOutputTokens: 100,
-  toolPolicy: { allowedCapabilities: ['search'], requireApproval: true },
+  toolPolicy: { allowedCapabilities: [], requireApproval: true },
   language: { uiLocale: 'id', responseLanguage: 'auto' },
 };
 

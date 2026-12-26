@@ -1,4 +1,4 @@
-import type { RunMode } from '@ai-hub/contracts';
+import { RESEARCH_LIMITS, type RunMode } from '@ai-hub/contracts';
 import { SILENCE_LIMIT_SECONDS, type TaskPlan } from './plan.ts';
 import { APPROVAL_LIMIT_MS, CLEANUP_LIMIT_MS, PAUSES_PER_STAGE } from './run-task.ts';
 
@@ -9,8 +9,8 @@ const FILE_LIMIT_MS = 30_000;
 
 /**
  * The time after which a whole task is stopped. It covers every answer with its cleanup, the
- * pauses between the steps of a tool, the time to describe and make a file, and the time a person
- * has to approve. The engine itself only limits the silence of one answer, so an answer that never
+ * pauses between the steps of a tool, the time to describe and make a file, the time to plan
+ * research and read its sources, and the time a person has to approve. The engine itself only limits the silence of one answer, so an answer that never
  * ends is stopped by this.
  */
 export const totalSeconds = (
@@ -23,5 +23,9 @@ export const totalSeconds = (
   const approvalMs = flow?.approval ? APPROVAL_LIMIT_MS : 0;
   const makesFile = flow?.stages.includes('building_file') ?? false;
   const fileMs = makesFile ? SILENCE_LIMIT_SECONDS[mode] * 1_000 + FILE_LIMIT_MS : 0;
-  return Math.ceil((answers.length * answerMs + pausesMs + approvalMs + fileMs) / 1_000);
+  const reads = flow?.stages.includes('reading_sources') ?? false;
+  const researchMs = reads ? (SILENCE_LIMIT_SECONDS[mode] + RESEARCH_LIMITS.seconds) * 1_000 : 0;
+  return Math.ceil(
+    (answers.length * answerMs + pausesMs + approvalMs + fileMs + researchMs) / 1_000,
+  );
 };

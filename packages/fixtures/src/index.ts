@@ -3,11 +3,19 @@ export {
   SCRIPT_LABEL,
   type ApprovalOutcome,
   type Localized,
-  type Script,
-  type ScriptPart,
+  type ScriptedTask,
   type ScriptQuery,
 } from './script.ts';
 export { samplePlanFor } from './plans.ts';
+export {
+  practiceLibrary,
+  sampleClaimsOf,
+  sampleQueriesFor,
+  type PageLibrary,
+  type PageReply,
+  type SampleClaim,
+} from './practice-pages.ts';
+export { researchReport, type ReportFacts } from './research-report.ts';
 export {
   contextSummary,
   findScript,

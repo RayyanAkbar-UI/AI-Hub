@@ -18,6 +18,7 @@ export {
   type EventBody,
   type RunTaskOptions,
 } from './run-task.ts';
+export { allowedAddress } from './research/address.ts';
 export { createTaskRecord, mainAnswer, type RecordedAnswer, type TaskRecord } from './record.ts';
 export { selectModels } from './select-models.ts';
 export { requireSuggested, suggestFor } from './suggest.ts';

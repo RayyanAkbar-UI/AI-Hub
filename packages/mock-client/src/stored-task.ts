@@ -127,6 +127,9 @@ export const eventsOf = (
         const citation = citations.find(({ id }) => id === part.citationId);
         return citation ? [{ kind: 'citation.added', payload: { citation } }] : [];
       }
+      if (part.type === 'source_check') {
+        return [{ kind: 'source.checked', payload: { source: part.source } }];
+      }
       if (part.type === 'artifact_ref') {
         const artifact = findSample(part.artifactId);
         return artifact ? [{ kind: 'artifact.ready', payload: { artifact } }] : [];
@@ -162,14 +165,16 @@ export const missingEvents = (
   /** By answer, the text that was sent and is not compared yet. */
   const texts = new Map<Uuid, string>();
   const ends = new Map<Uuid, EventBody['kind']>();
-  const known = new Set<Uuid>();
+  /** IDs, and the addresses of sources. */
+  const known = new Set<string>();
   for (const { kind, payload } of sent) {
     if (kind === 'text.delta') {
       texts.set(payload.messageId, (texts.get(payload.messageId) ?? '') + payload.text);
     } else if (kind === 'answer.started') known.add(payload.messageId);
     else if (kind === 'answer.completed' || kind === 'answer.failed') {
       ends.set(payload.messageId, kind);
-    } else if (kind === 'citation.added') known.add(payload.citation.id);
+    } else if (kind === 'source.checked') known.add(payload.source.url);
+    else if (kind === 'citation.added') known.add(payload.citation.id);
     else if (kind === 'artifact.ready') known.add(payload.artifact.id);
   }
   return stored.flatMap((event): EventBody[] => {
@@ -186,6 +191,7 @@ export const missingEvents = (
       return [{ kind, payload: { messageId, text: text.slice(own.length) } }];
     }
     if (kind === 'answer.started') return known.has(payload.messageId) ? [] : [event];
+    if (kind === 'source.checked') return known.has(payload.source.url) ? [] : [event];
     if (kind === 'citation.added') return known.has(payload.citation.id) ? [] : [event];
     if (kind === 'artifact.ready') return known.has(payload.artifact.id) ? [] : [event];
     if (kind === 'answer.completed' || kind === 'answer.failed') {
