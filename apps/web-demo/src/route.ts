@@ -16,6 +16,9 @@ export type TaskView = (typeof TASK_VIEWS)[number];
 /** Views that only the page for the local server has. */
 export type ExtraView = 'credits' | 'account';
 
+const WORKFLOW_PAGES = ['new', 'example', 'edit', 'start', 'run'] as const;
+export type WorkflowPage = 'list' | (typeof WORKFLOW_PAGES)[number];
+
 /**
  * `conversation` is a stored one, `new`, or null if the address names none. Then the chat view
  * shows the latest conversation and the other views start a new one.
@@ -29,7 +32,13 @@ export type Route =
       readonly project: Uuid | null;
     }
   | { readonly view: 'conversations' | 'settings' | ExtraView }
-  | { readonly view: 'projects'; readonly project: Uuid | null };
+  | { readonly view: 'projects'; readonly project: Uuid | null }
+  | {
+      readonly view: 'workflows';
+      readonly page: WorkflowPage;
+      /** The workflow or its run. Null on the pages that need none. */
+      readonly id: Uuid | null;
+    };
 
 const HOME: Route = { view: 'chat', conversation: null, project: null };
 
@@ -40,12 +49,21 @@ export const parseRoute = (hash: string, extraViews: readonly ExtraView[] = []):
   const extraView = extraViews.find((known) => known === view);
   if (extraView) return { view: extraView };
   if (view === 'projects') return { view, project: first || null };
+  if (view === 'workflows') {
+    const page = WORKFLOW_PAGES.find((known) => known === first);
+    if (page === 'new' || page === 'example') return { view, page, id: null };
+    return page && second ? { view, page, id: second } : { view, page: 'list', id: null };
+  }
   const taskView = TASK_VIEWS.find((known) => known === view);
   if (!taskView) return HOME;
   return { view: taskView, conversation: first || null, project: second || null };
 };
 
 export const routeHref = (route: Route): string => {
+  if ('page' in route) {
+    if (route.page === 'list') return '#workflows';
+    return `#workflows/${route.page}${route.id === null ? '' : `/${route.id}`}`;
+  }
   if (!('project' in route)) return `#${route.view}`;
   if (!('conversation' in route)) return route.project ? `#projects/${route.project}` : '#projects';
   const parts = [route.view, route.conversation, route.project].filter((part) => part !== null);

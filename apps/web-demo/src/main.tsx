@@ -77,7 +77,7 @@ const start = async (root: HTMLElement): Promise<void> => {
   createRoot(root).render(
     <StrictMode>
       <PreferencesProvider stores={stores}>
-        <App client={client} />
+        <App client={client} costOf={client.costOf} />
       </PreferencesProvider>
     </StrictMode>,
   );

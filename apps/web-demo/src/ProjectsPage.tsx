@@ -256,6 +256,7 @@ export const ProjectsPage = ({
         ) : (
           <ConversationList
             conversations={conversations}
+            runs={state.workflowRuns}
             currentId={null}
             onDelete={(conversation) => void workspace.deleteConversation(conversation)}
           />

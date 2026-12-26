@@ -34,6 +34,7 @@ import './server.css';
 import { closeWhileSignedOut, SelectionPanel } from './selection.tsx';
 import { createGateStores, SETTINGS } from './server-stores.ts';
 import { SERVER_TEXTS } from './server-texts.ts';
+import { costFrom } from './use-workflows.ts';
 
 const useReadable = <T,>(source: Readable<T>): T =>
   useSyncExternalStore(source.subscribe, source.get, source.get);
@@ -171,7 +172,8 @@ const Workspace = ({
     }),
     [service, pages, isLost, isPaused, deletions, available, takesFocus],
   );
-  return <App client={client} extension={extension} />;
+  const costOf = useMemo(() => costFrom(client.creditsOf), [client]);
+  return <App client={client} costOf={costOf} extension={extension} />;
 };
 
 const Texts = ({

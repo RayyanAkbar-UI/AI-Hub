@@ -92,6 +92,9 @@ export const VIEWS = [
   '#automation',
   '#conversations',
   '#projects',
+  '#workflows',
+  '#workflows/new',
+  '#workflows/example',
   '#settings',
 ] as const;
 

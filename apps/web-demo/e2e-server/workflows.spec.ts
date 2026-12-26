@@ -1,0 +1,163 @@
+import { createTranslator } from '@ai-hub/i18n';
+import type { Page } from '@playwright/test';
+import { enter, expect, expectAccessible, notice, signIn, signOut, test } from './fixtures.ts';
+
+const RUN_TIMEOUT = { timeout: 20_000 };
+
+for (const locale of ['id', 'en'] as const) {
+  const t = createTranslator(locale);
+  const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+  const state = (page: Page) => page.locator('.page-title');
+  const progress = (page: Page, done: number, total: number) =>
+    expect(page.getByText(t('workflow.progress', { done, total }))).toBeVisible(RUN_TIMEOUT);
+
+  /** Saves a workflow of questions with these texts, and accepts its cost. */
+  const start = async (page: Page, title: string, texts: readonly string[]): Promise<void> => {
+    await page.goto('/#workflows/new');
+    await page.getByRole('textbox', { name: t('workflow.name') }).fill(title);
+    for (const [index, text] of texts.entries()) {
+      if (index > 0) await button(page, t('workflow.addStep')).click();
+      const step = page.locator('.workflow-step').nth(index);
+      await step.getByRole('textbox', { name: t('workflow.stepTitle') }).fill(`L${index + 1}`);
+      await step.getByRole('textbox', { name: t('workflow.partText', { number: 1 }) }).fill(text);
+    }
+    await button(page, t('workflow.save')).click();
+    await button(page, t('workflow.check')).click();
+    await button(page, t('workflow.accept', { credits: 5 * texts.length })).click();
+    await expect(page).toHaveURL(/#workflows\/run\//);
+  };
+
+  test.describe(`workflows on the server page, ${locale}`, () => {
+    test('runs the prepared example and creates a real file', async ({ page, server }) => {
+      await enter(page, server, { locale });
+      await page.goto('/#workflows/example');
+      await button(page, t('workflow.save')).click();
+      await page.getByRole('textbox', { name: t('workflow.input') }).fill('Kedai kopi keliling');
+      await button(page, t('workflow.check')).click();
+      await button(page, t('workflow.accept', { credits: 30 })).click();
+      await expect(page.getByText(t('workflow.decisionTitle'))).toBeVisible(RUN_TIMEOUT);
+      await expectAccessible(page, 'a run that waits');
+      await button(page, t('workflow.continue')).click();
+      await progress(page, 4, 4);
+      await expect(page.getByText(t('workflow.spent', { used: 30, accepted: 30 }))).toBeVisible();
+      await expect(page.locator('.artifact')).toContainText('.docx');
+      await expect(page.locator('.credits')).toContainText('70');
+    });
+
+    test('goes on after a reload, and for the same person after a sign-out', async ({
+      page,
+      server,
+    }) => {
+      const person = await enter(page, server, { locale });
+      await start(page, 'Tiga', ['Satu', 'Dua', 'Tiga']);
+      await page.reload();
+      await progress(page, 1, 3);
+      await signOut(page, locale);
+      await enter(page, server, { locale });
+      await page.goto('/#workflows');
+      await expect(page.getByText(t('workflow.empty'))).toBeVisible();
+      await signOut(page, locale);
+      await signIn(page, person, locale);
+      await page.goto('/#workflows');
+      await page.locator('.cards a').click();
+      await progress(page, 3, 3);
+      await expect(page.getByText(t('workflow.spent', { used: 15, accepted: 15 }))).toBeVisible();
+      await expect(page.locator('.credits')).toContainText('85');
+      await expect(page.locator('.message-assistant')).toHaveCount(3);
+    });
+
+    test('says what a stopped step has cost, and ends the rest', async ({ page, server }) => {
+      await enter(page, server, { locale });
+      await start(page, 'Henti', ['hang', 'Dua']);
+      await expect(page.getByRole('link', { name: t('workflow.toConversation') })).toBeVisible();
+      await button(page, t('workflow.stop')).click();
+      await expect(state(page)).toContainText(t('workflow.statusCancelled'), RUN_TIMEOUT);
+      await expect(page.getByText(t('workflow.statusSkipped'))).toBeVisible();
+      await expect(page.getByText(t('workflow.stepUsedUnknown'))).toHaveCount(0);
+      await expect(page.getByText(t('workflow.spentUnknown', { credits: 5 }))).toHaveCount(0);
+    });
+
+    test('counts an unknown cost as the highest one', async ({ page, server }) => {
+      await enter(page, server, { locale });
+      await start(page, 'Tidak pasti', ['no-usage', 'Dua']);
+      await expect(state(page)).toContainText(t('workflow.statusFailed'), RUN_TIMEOUT);
+      await expect(page.getByText(t('workflow.failedUnknown'))).toBeVisible();
+      await expect(page.getByText(t('workflow.stepUsedUnknown'))).toBeVisible();
+      await expect(page.getByText(t('workflow.spentUnknown', { credits: 5 }))).toBeVisible();
+      await expectAccessible(page, 'a run that failed');
+    });
+
+    test('offers to go on after the service had trouble', async ({ page, server }) => {
+      await enter(page, server, { locale });
+      const trouble = async (route: { fulfill: (answer: object) => Promise<void> }) =>
+        route.fulfill({
+          status: 429,
+          json: {
+            code: 'RATE_LIMITED',
+            humanMessage: 'Too many requests',
+            requestId: crypto.randomUUID(),
+            retryable: true,
+            details: {},
+          },
+        });
+      await page.goto('/#workflows');
+      await page.route('**/api/v1/runs', (route) =>
+        route.request().method() === 'POST' ? trouble(route) : route.continue(),
+      );
+      await start(page, 'Gangguan', ['Satu']);
+      await expect(page.getByRole('alert')).toHaveText(t('workflow.interrupted'), RUN_TIMEOUT);
+      await expect(state(page)).toContainText(t('workflow.statusInterrupted'));
+      await expectAccessible(page, 'a run that was interrupted');
+      await page.goto('/#settings');
+      await expect(page.locator('.workflow-banner')).toContainText(
+        t('workflow.bannerInterrupted', { title: 'Gangguan' }),
+      );
+      await page.unroute('**/api/v1/runs');
+      await page.getByRole('link', { name: t('workflow.bannerOpen') }).click();
+      await button(page, t('workflow.resume')).click();
+      await progress(page, 1, 1);
+      await expect(page.locator('.credits')).toContainText('95');
+      await page.getByRole('link', { name: t('workflow.toConversation') }).click();
+      await expect(page.locator('.message-user')).toHaveCount(1);
+    });
+
+    test('a second tab shows the run, takes over and is never paid twice', async ({
+      page,
+      context,
+      server,
+    }) => {
+      await enter(page, server, { locale });
+      await start(page, 'Dua tab', ['Satu', 'Dua', 'Tiga']);
+      const other = await context.newPage();
+      await other.goto(page.url());
+      await expect(other.getByRole('heading', { level: 1 })).toHaveText('Dua tab');
+      await page.close();
+      await progress(other, 3, 3);
+      await expect(other.locator('.credits')).toContainText('85');
+      await expect(other.locator('.message-assistant')).toHaveCount(3);
+    });
+
+    test('says that a workflow is stored here only, and deletes it with the data', async ({
+      page,
+      server,
+    }) => {
+      await enter(page, server, { locale });
+      await start(page, 'Lokal', ['Satu']);
+      await progress(page, 1, 1);
+      await page.goto('/#settings');
+      await button(page, t('server.resetAction')).click();
+      await expect(page.getByRole('dialog')).toContainText(t('server.resetBody'));
+      await page
+        .getByRole('dialog')
+        .getByRole('button', { name: t('reset.confirm') })
+        .click();
+      // The language goes back to the default as well.
+      await expect(notice(page)).toHaveText(createTranslator('id')('server.resetDone'));
+      await page.goto('/#workflows');
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+        createTranslator('id')('nav.workflows'),
+      );
+      await expect(page.locator('.cards li')).toHaveCount(0);
+    });
+  });
+}

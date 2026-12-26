@@ -79,7 +79,7 @@ const classOf = (stage: AnswerStage | null | undefined): string =>
   stage === 'review' ? 'message message-assistant message-review' : 'message message-assistant';
 
 /** Saved text is shown as it was written. Only the labels around it are localized. */
-const MessageCard = ({
+export const MessageCard = ({
   message,
   state,
   modelName,

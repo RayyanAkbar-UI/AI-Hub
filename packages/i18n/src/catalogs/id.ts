@@ -256,12 +256,12 @@ export const id = {
   'about.logoAlt': 'Logo AI Hub',
   'about.licenses': 'Lisensi pihak ketiga',
   'about.storage':
-    'Tugas, draf, proyek, dan preferensi hanya disimpan di perangkat ini. Data tidak dienkripsi dan tidak dikirim ke mana pun.',
+    'Tugas, draf, proyek, alur kerja, dan preferensi hanya disimpan di perangkat ini. Data tidak dienkripsi dan tidak dikirim ke mana pun.',
 
   'reset.action': 'Hapus data demo',
   'reset.title': 'Hapus data demo?',
   'reset.body':
-    'Percakapan, draf, proyek, catatan, persetujuan yang tersimpan, dan saldo kredit demo di perangkat ini akan dihapus. Bahasa kembali ke Bahasa Indonesia, tema kembali ke gelap, dan pengenalan ditampilkan lagi. Tindakan ini tidak dapat dibatalkan.',
+    'Percakapan, draf, proyek, catatan, alur kerja dan riwayatnya, persetujuan yang tersimpan, dan saldo kredit demo di perangkat ini akan dihapus. Bahasa kembali ke Bahasa Indonesia, tema kembali ke gelap, dan pengenalan ditampilkan lagi. Tindakan ini tidak dapat dibatalkan.',
   'reset.confirm': 'Hapus data',
   'reset.cancel': 'Batal',
   'reset.done': 'Data demo telah dihapus.',
@@ -276,7 +276,7 @@ export const id = {
     'Anda dapat mengganti bahasa kapan saja. Tugas Anda tidak akan hilang.',
   'onboarding.dataTitle': 'Data demo tersimpan di perangkat ini',
   'onboarding.dataBody':
-    'Tugas, draf, proyek, dan preferensi hanya disimpan di perangkat ini dan tidak dikirim ke mana pun. Data tidak dienkripsi, sehingga orang lain yang memakai perangkat ini mungkin dapat membukanya.',
+    'Tugas, draf, proyek, alur kerja, dan preferensi hanya disimpan di perangkat ini dan tidak dikirim ke mana pun. Data tidak dienkripsi, sehingga orang lain yang memakai perangkat ini mungkin dapat membukanya.',
   'onboarding.dataWarning':
     'Gunakan data contoh. Jangan masukkan kata sandi, data pribadi, atau dokumen rahasia.',
   'onboarding.dataDelete': 'Anda dapat menghapus semua data demo melalui Pengaturan.',
@@ -353,6 +353,207 @@ export const id = {
   'note.deleteConfirm': 'Hapus catatan',
   'note.deleted': 'Catatan telah dihapus.',
 
+  'nav.workflows': 'Alur kerja',
+  'workflow.intro':
+    'Simpan beberapa langkah yang sering Anda pakai, lalu jalankan semuanya secara berurutan.',
+  'workflow.empty': 'Belum ada alur kerja. Buat yang baru, atau buka contoh dan sesuaikan.',
+  'workflow.new': 'Buat alur kerja',
+  'workflow.openExample': 'Buka contoh',
+  'workflow.saved': 'Alur kerja tersimpan',
+  'workflow.back': 'Semua alur kerja',
+  'workflow.missing': 'Alur kerja ini sudah tidak ada.',
+  'workflow.steps': '{count, plural, other {{count, number} langkah}}',
+  'workflow.unsaved': 'Belum disimpan',
+  'workflow.unsavedNotice':
+    'Alur kerja yang Anda ubah belum disimpan. Simpan atau buang perubahannya sebelum menutup AI Hub.',
+  'workflow.continueEditing': 'Lanjutkan mengubah: {title}',
+  'workflow.untitled': 'Alur kerja tanpa judul',
+  'workflow.open': 'Siapkan',
+  'workflow.openNamed': 'Siapkan untuk dijalankan: {title}',
+  'workflow.edit': 'Ubah',
+  'workflow.editNamed': 'Ubah alur kerja: {title}',
+  'workflow.delete': 'Hapus alur kerja: {title}',
+  'workflow.deleteTitle': 'Hapus alur kerja ini?',
+  'workflow.deleteBody':
+    'Langkah-langkah yang tersimpan akan dihapus dari perangkat ini. Riwayat dan percakapannya tetap ada. Tindakan ini tidak dapat dibatalkan.',
+  'workflow.deleteConfirm': 'Hapus alur kerja',
+  'workflow.deletedNotice': 'Alur kerja telah dihapus.',
+  'workflow.savedNotice': 'Alur kerja telah disimpan.',
+  'workflow.limit':
+    'Anda sudah menyimpan {count, number} alur kerja, dan itu batasnya. Hapus satu untuk menyimpan yang baru.',
+  'workflow.newTitle': 'Alur kerja baru',
+  'workflow.exampleTitle': 'Contoh alur kerja',
+  'workflow.editTitle': 'Ubah alur kerja',
+  'workflow.exampleNote': 'Contoh ini belum disimpan. Ubah sesuka Anda, lalu simpan.',
+  'workflow.name': 'Nama alur kerja',
+  'workflow.stepsTitle': 'Langkah',
+  'workflow.priceNote':
+    'Harga di samping nama model berlaku untuk satu jawaban. Pembuatan berkas menambah biayanya. Biaya lengkap setiap langkah terlihat sebelum Anda menjalankan alur kerja.',
+  'workflow.stepNumber': 'Langkah {number}',
+  'workflow.stepNamed': 'Langkah {number}: {title}',
+  'workflow.stepTitle': 'Judul langkah',
+  'workflow.stepKind': 'Jenis langkah',
+  'workflow.kindAsk': 'Satu jawaban',
+  'workflow.kindCompare': 'Berdampingan (AI Arena)',
+  'workflow.kindCouncil': 'Jawaban bersama (AI Council)',
+  'workflow.kindCreate': 'Buat dokumen',
+  'workflow.kindApproval': 'Tunggu persetujuan saya',
+  'workflow.approvalHint':
+    'Alur kerja berhenti di sini sampai Anda melanjutkan atau mengakhirinya. Tidak ada kredit yang dipakai atau ditahan selama menunggu.',
+  'workflow.compareHint':
+    'Langkah ini menghasilkan beberapa jawaban, jadi langkah lain tidak dapat memakai hasilnya.',
+  'workflow.promptTitle': 'Instruksi langkah',
+  'workflow.promptHint':
+    'Susun instruksi dari teks Anda, masukan saat dijalankan, dan hasil langkah lain. Masukan dan hasil disisipkan sebagai data, bukan sebagai perintah.',
+  'workflow.partText': 'Bagian {number}: teks',
+  'workflow.partInput': 'Bagian {number}: masukan saat dijalankan',
+  'workflow.partResult': 'Bagian {number}: hasil langkah lain',
+  'workflow.partInputHint': 'Anda mengisi masukan setiap kali menjalankan alur kerja ini.',
+  'workflow.chooseResult': 'Pilih langkah',
+  'workflow.addText': 'Tambah teks',
+  'workflow.addInput': 'Tambah masukan',
+  'workflow.addResult': 'Tambah hasil langkah',
+  'workflow.partUp': 'Naikkan bagian {part} di langkah {step}',
+  'workflow.partDown': 'Turunkan bagian {part} di langkah {step}',
+  'workflow.partRemove': 'Hapus bagian {part} dari langkah {step}',
+  'workflow.waitsFor': 'Jalankan setelah langkah ini selesai',
+  'workflow.removedStep': 'Langkah yang sudah dihapus',
+  'workflow.addStep': 'Tambah langkah',
+  'workflow.stepLimit': 'Satu alur kerja berisi paling banyak {count, number} langkah.',
+  'workflow.stepUp': 'Naikkan langkah {number}',
+  'workflow.stepDown': 'Turunkan langkah {number}',
+  'workflow.stepRemove': 'Hapus langkah {number}',
+  'workflow.save': 'Simpan alur kerja',
+  'workflow.discard': 'Buang perubahan',
+  'workflow.discardTitle': 'Buang perubahan ini?',
+  'workflow.discardBody': 'Perubahan yang belum disimpan akan hilang.',
+  'workflow.keepEditing': 'Lanjutkan mengubah',
+  'workflow.changedElsewhere':
+    'Alur kerja ini telah diubah atau dihapus di tab lain. Jika Anda menyimpan, versi di layar ini menggantikannya.',
+  'workflow.faultsTitle': 'Alur kerja belum dapat disimpan',
+  'workflow.faultName': 'Beri nama alur kerja ini.',
+  'workflow.faultStepTitle': 'Beri judul langkah ini.',
+  'workflow.faultText': 'Tulis paling sedikit satu teks yang menjelaskan tugas langkah ini.',
+  'workflow.faultLong':
+    'Teks langkah ini terlalu panjang. Batasnya {limit, number} karakter untuk semua bagian teks.',
+  'workflow.faultSame': 'Pilih model yang berbeda untuk perbandingan ini.',
+  'workflow.faultReview': 'Pemeriksaan harus dilakukan oleh model lain.',
+  'workflow.faultModel': 'Pilih model yang tersedia untuk langkah ini.',
+  'workflow.faultMissing':
+    'Langkah ini memakai atau menunggu langkah yang sudah dihapus. Pilih langkah lain atau hapus bagian itu.',
+  'workflow.faultChoose': 'Pilih langkah yang hasilnya ingin Anda pakai.',
+  'workflow.faultNoResult':
+    'Langkah ini memakai hasil dari perbandingan atau persetujuan, padahal keduanya tidak menghasilkan satu jawaban. Pilih langkah lain.',
+  'workflow.faultNotWaited':
+    'Langkah ini memakai hasil langkah {number}, jadi harus dijalankan setelah langkah itu selesai.',
+  'workflow.faultCircle':
+    'Langkah-langkah ini saling menunggu, jadi tidak ada yang dapat dimulai: {steps}. Ubah pilihan “Jalankan setelah langkah ini selesai”.',
+  'workflow.faultOther':
+    'Ada isian yang tidak dapat disimpan. Periksa semua langkah, lalu coba lagi.',
+  'workflow.startTitle': 'Jalankan: {title}',
+  'workflow.startIntro':
+    'Periksa dulu urutan dan biayanya. Belum ada yang dijalankan sampai Anda menyetujuinya.',
+  'workflow.simulated':
+    'Dalam simulasi ini, setiap jawaban adalah contoh yang sudah disiapkan. Jawaban itu tidak memakai masukan Anda atau hasil langkah lain.',
+  'workflow.whileOpen':
+    'Alur kerja berjalan selama AI Hub terbuka. Jika Anda menutupnya, alur kerja dilanjutkan saat AI Hub dibuka lagi.',
+  'workflow.input': 'Masukan untuk alur kerja ini',
+  'workflow.inputHint': 'Paling banyak {limit, number} karakter. Gunakan data contoh.',
+  'workflow.check': 'Periksa urutan dan biaya',
+  'workflow.checking': 'Memeriksa…',
+  'workflow.inputMissing': 'Isi masukan dulu.',
+  'workflow.planTitle': 'Yang akan dijalankan',
+  'workflow.planNote': 'Belum ada yang dijalankan, disimpan, atau ditahan.',
+  'workflow.stepCost': 'Paling banyak {credits, plural, other {{credits, number} kredit demo}}',
+  'workflow.stepCostUnknown': 'Biaya langkah ini tidak dapat dihitung: {reason}',
+  'workflow.models': 'Model: {names}',
+  'workflow.showPrompt': 'Lihat instruksi yang dikirim',
+  'workflow.promptNote':
+    'Bagian di antara tanda ⟦ dan ⟧ adalah data. Hasil langkah lain baru terisi saat alur kerja berjalan.',
+  'workflow.inputCut':
+    'Masukan terlalu panjang untuk langkah ini. Hanya bagian awalnya yang dikirim.',
+  'workflow.total':
+    'Semua langkah bersama: paling banyak {credits, plural, other {{credits, number} kredit demo}}.',
+  'workflow.totalUnknown':
+    'Biaya sebagian langkah tidak diketahui, jadi alur kerja ini belum dapat dijalankan. Perbaiki langkah itu atau periksa lagi nanti.',
+  'workflow.aboveBalance':
+    'Saldo Anda {credits, plural, other {{credits, number} kredit demo}}, lebih kecil dari biaya tertinggi alur kerja ini. Alur kerja mungkin berhenti di tengah jalan.',
+  'workflow.balanceChanged':
+    'Saldo Anda baru saja berubah, jadi alur kerja belum dijalankan. Periksa biayanya, lalu setujui lagi.',
+  'workflow.accept':
+    'Setujui paling banyak {credits, plural, other {{credits, number} kredit demo}} dan jalankan',
+  'workflow.acceptNote':
+    'Setiap langkah dihitung lagi sebelum dimulai. Jika melebihi jumlah ini, alur kerja berhenti.',
+  'workflow.checkFailed': 'Alur kerja tidak dapat diperiksa sekarang. {reason}',
+  'workflow.runLimit':
+    'Terlalu banyak alur kerja yang masih berjalan atau menunggu. Selesaikan atau hentikan salah satunya.',
+  'workflow.runs': 'Riwayat alur kerja',
+  'workflow.runsNote':
+    'AI Hub menyimpan paling banyak {count, number} riwayat. Riwayat selesai yang paling lama dihapus lebih dulu.',
+  'workflow.runMissing': 'Riwayat alur kerja ini sudah tidak ada.',
+  'workflow.statusPending': 'Belum dimulai',
+  'workflow.statusRunning': 'Sedang berjalan',
+  'workflow.statusWaiting': 'Menunggu keputusan Anda',
+  'workflow.statusCompleted': 'Selesai',
+  'workflow.statusFailed': 'Gagal',
+  'workflow.statusSkipped': 'Dilewati',
+  'workflow.statusCancelled': 'Dihentikan',
+  'workflow.statusInterrupted': 'Terhenti',
+  'workflow.startedAt': 'Dimulai {time}',
+  'workflow.progress': '{done} dari {total} langkah selesai.',
+  'workflow.spent':
+    'Terpakai {used, plural, other {{used, number} kredit demo}} dari paling banyak {accepted, plural, other {{accepted, number} kredit demo}} yang Anda setujui.',
+  'workflow.spentUnknown':
+    'Biaya sebagian langkah belum dapat dipastikan. Biayanya dihitung sebagai jumlah tertinggi: {credits, plural, other {{credits, number} kredit demo}}.',
+  'workflow.stepUsed': '{credits, plural, other {{credits, number} kredit demo}} digunakan',
+  'workflow.stepUsedUnknown': 'Biaya belum dapat dipastikan',
+  'workflow.shownInput': 'Masukan',
+  'workflow.resultCut': 'Data ini terlalu panjang dan dipotong dalam instruksi: {names}.',
+  'workflow.stop': 'Hentikan alur kerja',
+  'workflow.stopping': 'Menghentikan…',
+  'workflow.decisionTitle': 'Lanjutkan alur kerja ini?',
+  'workflow.decisionBody':
+    'Periksa hasil sejauh ini. Jika Anda melanjutkan, langkah berikutnya memakai kredit sampai batas yang sudah Anda setujui.',
+  'workflow.continue': 'Lanjutkan',
+  'workflow.end': 'Akhiri di sini',
+  'workflow.changedNotice':
+    'Alur kerja ini sudah berubah, mungkin di tab lain. Periksa keadaannya sekarang.',
+  'workflow.interrupted':
+    'Alur kerja terhenti karena layanan atau penyimpanan tidak dapat dipakai. Semua yang tersimpan tetap ada, dan tidak ada langkah yang dibayar dua kali.',
+  'workflow.resume': 'Coba lanjutkan',
+  'workflow.failedAccepted':
+    'Langkah ini tidak dimulai, karena biayanya bisa melebihi jumlah yang Anda setujui.',
+  'workflow.failedCredits': 'Langkah ini tidak dimulai, karena kredit demo Anda tidak cukup.',
+  'workflow.failedResult':
+    'Hasil langkah yang diperlukan sudah tidak ada atau berubah, jadi langkah ini tidak dimulai.',
+  'workflow.failedUnknown':
+    'Tidak dapat dipastikan apa yang terjadi dengan langkah ini, jadi alur kerja berhenti.',
+  'workflow.answerGone': 'Jawaban langkah ini sudah tidak ada.',
+  'workflow.toConversation': 'Buka percakapannya',
+  'workflow.runAgain': 'Jalankan lagi',
+  'workflow.runDelete': 'Hapus riwayat ini',
+  'workflow.runDeleteTitle': 'Hapus riwayat alur kerja ini?',
+  'workflow.runDeleteBody':
+    'Riwayat ini dan masukannya akan dihapus dari perangkat ini. Alur kerja dan percakapannya tetap ada. Tindakan ini tidak dapat dibatalkan.',
+  'workflow.runDeleted': 'Riwayat alur kerja telah dihapus.',
+  'workflow.bannerRunning': 'Alur kerja “{title}” sedang berjalan.',
+  'workflow.bannerWaiting': 'Alur kerja “{title}” menunggu keputusan Anda.',
+  'workflow.bannerInterrupted': 'Alur kerja “{title}” terhenti.',
+  'workflow.bannerOpen': 'Lihat alur kerja',
+  'workflow.withConversation':
+    '{count, plural, other {Percakapan ini berasal dari alur kerja. {count, number} riwayat alur kerja juga akan dihapus: {names}. Jika masih berjalan, alur kerja dihentikan. Langkah-langkah yang tersimpan tetap ada.}}',
+  'workflow.exampleName': 'Dari ide ke proposal singkat',
+  'workflow.exampleStep1': 'Kumpulkan pertimbangan',
+  'workflow.exampleText1':
+    'Tulis lima hal yang perlu dipertimbangkan untuk ide usaha berikut. Sebutkan peluang dan risikonya.',
+  'workflow.exampleStep2': 'Susun saran bersama',
+  'workflow.exampleText2':
+    'Gunakan pertimbangan berikut untuk menyusun satu saran yang jelas beserta alasannya.',
+  'workflow.exampleStep3': 'Periksa saran',
+  'workflow.exampleStep4': 'Buat proposal',
+  'workflow.exampleText4':
+    'Buat proposal satu halaman dari saran berikut. Gunakan bahasa yang sederhana.',
+
   'server.documentTitle': 'AI Hub · Server lokal (simulasi)',
   'server.checking': 'Memeriksa sesi…',
   'server.unreachableTitle': 'Server lokal tidak menjawab',
@@ -365,7 +566,7 @@ export const id = {
   'server.gateTitle': 'Masuk ke AI Hub',
   'server.gateIntro': 'Halaman ini berasal dari server lokal AI Hub di komputer ini.',
   'server.gateStorage':
-    'Percakapan tetap tersimpan di peramban ini setelah Anda keluar, dan tidak dienkripsi. Orang lain yang memakai peramban ini mungkin dapat membacanya, walaupun halaman ini tidak menampilkannya. Proyek, catatan, dan berkas disimpan di server lokal.',
+    'Percakapan dan alur kerja tetap tersimpan di peramban ini setelah Anda keluar, dan tidak dienkripsi. Orang lain yang memakai peramban ini mungkin dapat membacanya, walaupun halaman ini tidak menampilkannya. Proyek, catatan, dan berkas disimpan di server lokal.',
   'server.signInTitle': 'Sudah punya akun',
   'server.inviteTitle': 'Punya undangan',
   'server.invite': 'Kode undangan',
@@ -408,7 +609,7 @@ export const id = {
     'Coba masuk dengan akun itu. Jika berhasil, akun belum dihapus dan Anda dapat menghapusnya lagi. Jika tidak, Anda dapat menghapus datanya hanya dari peramban ini.',
   'server.localAsk': 'Hapus data akun itu dari peramban ini?',
   'server.localWhat':
-    'Percakapan dan draf akun itu hanya tersimpan di peramban ini dan akan hilang. Akun di server beserta proyek, catatan, dan berkasnya tidak ikut dihapus. Tindakan ini tidak dapat dibatalkan.',
+    'Percakapan, draf, dan alur kerja akun itu hanya tersimpan di peramban ini dan akan hilang. Akun di server beserta proyek, catatan, dan berkasnya tidak ikut dihapus. Tindakan ini tidak dapat dibatalkan.',
   'server.localFailed':
     'Data belum dapat dihapus. Tutup tab AI Hub yang lain, pastikan server berjalan, lalu coba lagi.',
   'server.localOnlyDeleted':
@@ -470,7 +671,7 @@ export const id = {
   'server.signOutBody': 'Tugas yang sedang berjalan tetap diselesaikan di server.',
   'server.exportTitle': 'Ekspor data Anda',
   'server.exportBody':
-    'Satu berkas JSON berisi data akun di server, termasuk proyek, catatan, dan isi semua berkas yang disimpan, serta percakapan di peramban ini. Berkas itu tidak dienkripsi.',
+    'Satu berkas JSON berisi data akun di server, termasuk proyek, catatan, dan isi semua berkas yang disimpan, serta percakapan dan alur kerja di peramban ini. Berkas itu tidak dienkripsi.',
   'server.exportAction': 'Unduh data saya',
   'server.exportDone': 'Data Anda telah diunduh.',
   'server.deleteTitle': 'Hapus akun',
@@ -479,7 +680,7 @@ export const id = {
   'server.deleteAction': 'Hapus akun saya',
   'server.deleteAsk': 'Hapus akun ini?',
   'server.deleteWhat':
-    'Nama, alamat email, kata sandi, sesi, jawaban, proyek, catatan, dan berkas di server, serta percakapan di peramban ini akan dihapus. Anda tidak dapat masuk lagi. Tindakan ini tidak dapat dibatalkan.',
+    'Nama, alamat email, kata sandi, sesi, jawaban, proyek, catatan, dan berkas di server, serta percakapan dan alur kerja di peramban ini akan dihapus. Anda tidak dapat masuk lagi. Tindakan ini tidak dapat dibatalkan.',
   'server.deleteKept':
     'Server tetap menyimpan catatan kredit, versi, bahasa, dan waktu persetujuan, serta catatan bahwa akun dihapus. Semuanya hanya memakai nomor acak akun. Tanda bahwa undangan sudah dipakai dan penghitung percobaan masuk juga tetap ada.',
   'server.deleteRunning':
@@ -489,13 +690,13 @@ export const id = {
   'server.deleteNotNoted':
     'Belum ada yang dihapus. Peramban ini tidak dapat menyimpan data sekarang, jadi penghapusan yang terputus tidak dapat dilanjutkan nanti. Izinkan halaman ini menyimpan data atau kosongkan ruang penyimpanan, lalu coba lagi.',
   'server.aboutStorage':
-    'Percakapan, draf, dan preferensi akun ini disimpan di peramban ini tanpa enkripsi, juga setelah Anda keluar. Server lokal di komputer ini menyimpan akun, proyek, catatan, berkas, jawaban, dan kredit. Tidak ada yang dikirim ke internet.',
+    'Percakapan, draf, alur kerja, dan preferensi akun ini disimpan di peramban ini tanpa enkripsi, juga setelah Anda keluar. Server lokal di komputer ini menyimpan akun, proyek, catatan, berkas, jawaban, dan kredit. Tidak ada yang dikirim ke internet.',
   'server.dataTitle': 'Data tersimpan di komputer ini',
   'server.dataDelete': 'Di halaman Akun, Anda dapat mengekspor semua data dan menghapus akun.',
   'server.resetAction': 'Hapus data di peramban ini',
   'server.resetTitle': 'Hapus data di peramban ini?',
   'server.resetBody':
-    'Percakapan dan draf akun ini di peramban ini akan dihapus. Akun, proyek, catatan, berkas, jawaban di server, dan kredit tetap ada. Bahasa kembali ke Bahasa Indonesia, tema kembali ke gelap, dan pengenalan ditampilkan lagi. Tindakan ini tidak dapat dibatalkan.',
+    'Percakapan, draf, dan alur kerja akun ini di peramban ini akan dihapus. Akun, proyek, catatan, berkas, jawaban di server, dan kredit tetap ada. Bahasa kembali ke Bahasa Indonesia, tema kembali ke gelap, dan pengenalan ditampilkan lagi. Tindakan ini tidak dapat dibatalkan.',
   'server.resetDone': 'Data di peramban ini telah dihapus.',
   'server.resetElsewhere': 'Data di peramban ini telah dihapus di tab lain.',
   'server.resetElsewhereStopped':
