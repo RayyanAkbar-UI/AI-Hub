@@ -1,4 +1,11 @@
-import type { AnswerStage, DemoSample, Locale, OutputFormat, TaskType } from '@ai-hub/contracts';
+import type {
+  AnswerStage,
+  DemoSample,
+  Locale,
+  MediaOptions,
+  OutputFormat,
+  TaskType,
+} from '@ai-hub/contracts';
 
 export type ApprovalOutcome = 'approved' | 'denied' | 'expired';
 
@@ -11,6 +18,7 @@ export interface ScriptQuery {
   readonly taskType: ScriptedTask;
   readonly sample?: DemoSample | undefined;
   readonly outputFormat?: OutputFormat | undefined;
+  readonly media?: MediaOptions | undefined;
   readonly locale: Locale;
   readonly modelId: string;
   readonly stage: AnswerStage | null;

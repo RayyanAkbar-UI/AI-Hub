@@ -249,6 +249,15 @@ export const en = {
   'document.missingCharacters': 'Some characters cannot be shown in this PDF.',
   'document.chartLabel': 'Category',
   'document.speakerNotes': 'Speaker notes',
+  'media.imageTitle': 'Simulated image {number, number}',
+  'media.audioTitle': 'Simulated audio',
+  'media.videoTitle': 'Sample video',
+  'media.imageFacts':
+    'Image {number, number} of {count, number}, {width, number} × {height, number} pixels.',
+  'media.audioFacts':
+    'Length: {seconds, plural, one {{seconds, number} second} other {{seconds, number} seconds}}. It holds tones made with code.',
+  'media.videoFacts':
+    'A fixed sample of {seconds, plural, one {{seconds, number} second} other {{seconds, number} seconds}}, without sound.',
   'artifact.sample': 'Simulated sample',
   'artifact.origin': 'Origin: a sample file included with this demo.',
   'artifact.missing': 'The sample file was not found.',
@@ -906,6 +915,8 @@ export const en = {
   'created.title': 'Created files',
   'created.intro':
     'Creates a real Word, Excel, PowerPoint or PDF file. The content is always the same prepared sample and is not made from your instructions, notes or files.',
+  'created.mediaIntro':
+    'Makes images with code and stores them, or stores a copy of the sample video. The content is not made from your instructions and is not the result of an AI model.',
   'created.listIntro':
     'Files that your tasks have created are stored on the local server until you delete them.',
   'created.empty': 'No created files yet.',

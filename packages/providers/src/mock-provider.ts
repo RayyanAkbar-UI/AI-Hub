@@ -131,6 +131,7 @@ export const createMockProvider = (options: MockProviderOptions): MockProvider =
               taskType,
               sample: request.demoSample,
               outputFormat: request.outputFormat,
+              media: request.media,
               modelId: request.modelId,
             }),
             ...aboutGiven(call),

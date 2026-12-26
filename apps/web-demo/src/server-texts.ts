@@ -29,6 +29,7 @@ export const SERVER_TEXTS: Replacements = {
   // Here it always means that the consent on the screen was not the newest one.
   'error.forbidden': 'memory.changed',
   'view.documentsIntro': 'created.intro',
+  'view.studioIntro': 'created.mediaIntro',
   'stage.building_file': 'created.building',
   'view.conversationsIntro': 'server.conversationsIntro',
   'billing.lowBalance': 'server.notEnough',

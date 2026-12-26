@@ -1,12 +1,12 @@
 # ADR-025 — Voice, schedules and media in detail
 
 Date: 2026-12-26
-Status: proposed. Accepted only if Rayyan says so, with the merge of each step of P5-02
+Status: the parts about voice and schedules were accepted by Rayyan on 2026-12-26, with the merge of step A of P5-02 (PR 53), including two limits: only the last 10 missed times of a schedule are listed, and one case of a reused run ID stays unknown. The part about media is proposed with step B
 Owner: MEDIA (P5-02), reviewed by COORD and QA
 
 ## Problem
 
-ADR-023 fixes the rules for voice, schedules and media. This record says how step A of P5-02 follows them, and what ADR-023 leaves open. The part about media comes with step B. No screen uses any of this before P5-03.
+ADR-023 fixes the rules for voice, schedules and media. This record says how P5-02 follows them, and what ADR-023 leaves open. No screen offers any of this before P5-03.
 
 ## Decision: schedules
 
@@ -77,6 +77,43 @@ The Chromium 159 of the tests answered `downloadable` for Bahasa Indonesia and f
 
 Whether the page may offer this download, after a clear question to the person, is a decision of its own for Rayyan. Until then, the page can only say that it is not available and why.
 
+## Decision: media
+
+### What a task makes
+
+| Format | Local server | Demo |
+| --- | --- | --- |
+| Image | 1 to 4 PNG files, drawn by `workers/media`: 1024 × 1024, 1024 × 1536 or 1536 × 1024 pixels. Without a choice, one square image | The prepared poster |
+| Audio | One WAV file with tones, 16 bits, 16,000 samples a second, one channel, exactly as long as asked for | A prepared sound of 6 seconds |
+| Video | A copy of the prepared video of 6 seconds | The prepared video |
+
+- `workers/media` reads nothing that the person wrote, opens no connection and needs no package. The same request with the same time gives the same bytes.
+- **Every file says that it is simulated.** An image has the label in large letters in a band of its own, and in its metadata. A sound has three short beeps at its start, every 10 seconds and at its end, and the label in its metadata. The prepared video shows its label all the time and has it in its title.
+- Where a prepared file differs from what was asked for, the answer says so and says that the credits follow from the request. The page has to say it before the start as well (P5-03, step D).
+
+### Cost and progress
+
+| Format | Demo credits, besides the answer | Parts that the progress counts |
+| --- | --- | --- |
+| Image | 10 for each image | The images |
+| Video | 20 for each started 10 seconds | One, because the file is prepared |
+| Audio | 5 for each started 10 seconds | Each started 10 seconds |
+
+Without a length, 10 seconds count. So a task without options costs as much as before. Nobody passes a cost: `planMedia` calculates it from the request, for the estimate, the start and the stored task. The estimate has one amount for all media, because the contract has no field for a number. The page names number and length beside it.
+
+A part counts as finished when it is made. Before, the progress of a media task was four steps that meant nothing.
+
+### All files or none
+
+**A task stores all its files or none, and it costs nothing without the complete set.** If one of several images fails, if there is not enough room for all of them, or if the person stops the task before they are stored, there is no file and no charge, also not for the images that were already drawn. This follows ADR-018, which has the same rule for one file.
+
+- The files are kept in memory until the answer is complete. Then `storeArtifacts` writes all of them with their `artifact.ready` events in one transaction, under the lock of the account. So a stop, a failure or the end of the server leaves no part of a set.
+- The room is checked before the model is called, for the whole set before the answer, and again while storing.
+- If the connection to the database breaks while storing, the server looks for the events of all files, as in ADR-018.
+- As in ADR-018, this holds for simulated calls only. A real provider would want its money for each image, and then this rule has to be decided again.
+
+Everything else is as for other created files: owner, export, deletion, and a preview in words that says what the file is. The names come from fixed texts and never from the prompt.
+
 ## Rejected
 
 | Alternative | Reason |
@@ -87,6 +124,16 @@ Whether the page may offer this download, after a clear question to the person, 
 | Every tab records for itself | A new tab would end the question of an older one |
 | The recognition with the prefix `webkit` if the new one is missing | It cannot promise that the sound stays on the computer |
 
+## Rejected for media
+
+| Alternative | Reason |
+| --- | --- |
+| Keep and charge the images that worked | The person gets less than they agreed to pay for, and has to work out what was charged. With simulated images, a new start costs nothing. |
+| Store each image when it is ready | A stop would leave a part of a set, with or without a charge |
+| A package for PNG or WAV | Both are small formats, and Node has the compression |
+| A video of the wanted length | It needs an encoder, which would be a new package or program |
+| Spoken words as the sign in a sound | They need a voice, which would be a new package or a recording |
+
 ## Limits
 
 - One case of a used run ID stays unknown: a run that was made after the planned time, in another way than by this schedule, and then deleted. The runner makes a new random ID for every run, so only a faulty page could send it. The planned time still leads to one run at most.
@@ -95,6 +142,10 @@ Whether the page may offer this download, after a clear question to the person, 
 - Reading aloud and speech input were tested with a stand-in for the browser. No real voice and no real microphone was used, and nothing was tested on Windows.
 - `available()` ends the page in the headless shell of Playwright, but not in full Chromium. Browser tests of P5-03 need the full one or a stand-in.
 
+- The images are the same four simple pictures for every request, and every sound has the same melody. The length and the number are the only things that follow from the request.
+- Four of the largest images need less than 150 KB of space. A sound of 30 seconds needs just under 1 MB of space.
+- The page shows created images and sounds only as a download with a description in words, until P5-03 builds the preview.
+
 ## Rollback
 
-Revert the pull request. No screen uses the new parts before P5-03. Stored schedules stay readable, because their fields belong to contract 2.9.0.
+Revert the pull request of the step. No screen offers the new parts before P5-03. Stored schedules stay readable, because their fields belong to contract 2.9.0. Stored images and sounds stay readable as well, because they are ordinary created files.

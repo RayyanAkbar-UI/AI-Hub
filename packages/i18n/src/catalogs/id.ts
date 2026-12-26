@@ -247,6 +247,13 @@ export const id = {
   'document.missingCharacters': 'Sebagian karakter tidak dapat ditampilkan dalam PDF ini.',
   'document.chartLabel': 'Kategori',
   'document.speakerNotes': 'Catatan pembicara',
+  'media.imageTitle': 'Gambar simulasi {number, number}',
+  'media.audioTitle': 'Audio simulasi',
+  'media.videoTitle': 'Video contoh',
+  'media.imageFacts':
+    'Gambar {number, number} dari {count, number}, {width, number} × {height, number} piksel.',
+  'media.audioFacts': 'Durasi {seconds, number} detik. Berisi nada yang dibuat dengan kode.',
+  'media.videoFacts': 'Contoh tetap berdurasi {seconds, number} detik, tanpa suara.',
   'artifact.sample': 'Contoh simulasi',
   'artifact.origin': 'Asal: berkas contoh yang disertakan dalam demo ini.',
   'artifact.missing': 'Berkas contoh tidak ditemukan.',
@@ -909,6 +916,8 @@ export const id = {
   'created.title': 'Berkas yang dibuat',
   'created.intro':
     'Membuat berkas Word, Excel, PowerPoint, atau PDF sungguhan. Isinya selalu contoh yang sama dan tidak dibuat dari instruksi, catatan, atau berkas Anda.',
+  'created.mediaIntro':
+    'Membuat gambar dengan kode lalu menyimpannya, atau menyimpan salinan video contoh. Isinya tidak dibuat dari instruksi Anda dan bukan hasil model AI.',
   'created.listIntro':
     'Berkas yang dibuat oleh tugas Anda disimpan di server lokal sampai Anda menghapusnya.',
   'created.empty': 'Belum ada berkas yang dibuat.',

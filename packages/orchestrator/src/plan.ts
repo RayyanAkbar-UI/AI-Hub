@@ -17,6 +17,7 @@ import {
 import { FORM_DESTINATION } from '@ai-hub/fixtures';
 import { mockPriceOf, type AnswerPrice, type ModelSelection } from '@ai-hub/providers';
 import { addCharges, creditsOf, noCharge, simulatedCharge } from './charge.ts';
+import { planMedia } from './media.ts';
 
 export interface PlannedAnswer {
   readonly modelId: string;
@@ -63,8 +64,6 @@ export const SILENCE_LIMIT_SECONDS: Readonly<Record<RunMode, number>> = {
   live: 30,
 };
 
-const RENDERING = ['rendering', 'rendering', 'rendering', 'rendering'] as const;
-
 const FLOWS: Partial<Record<TaskType, ToolFlow>> = {
   create: {
     capability: 'tools',
@@ -105,7 +104,7 @@ const FLOWS: Partial<Record<TaskType, ToolFlow>> = {
 };
 
 /** The part of a request that says what its models must be able to do. */
-export type TaskKind = Pick<TaskRequest, 'taskType' | 'outputFormat'>;
+export type TaskKind = Pick<TaskRequest, 'taskType' | 'outputFormat' | 'media'>;
 
 const refuse = (humanMessage: string): AiHubError =>
   new AiHubError({
@@ -116,12 +115,10 @@ const refuse = (humanMessage: string): AiHubError =>
     details: {},
   });
 
-const flowOf = ({ taskType, outputFormat }: TaskKind): ToolFlow | null => {
-  if (taskType !== 'studio') return FLOWS[taskType] ?? null;
-  if (outputFormat === 'audio') throw refuse('Audio is not available yet');
-  return outputFormat === 'video'
-    ? { capability: 'video_output', stages: RENDERING, credits: simulatedCredits(20) }
-    : { capability: 'image_output', stages: RENDERING, credits: simulatedCredits(10) };
+const flowOf = (request: TaskKind): ToolFlow | null => {
+  if (request.taskType !== 'studio') return FLOWS[request.taskType] ?? null;
+  const { capability, parts, credits } = planMedia(request);
+  return { capability, stages: Array.from({ length: parts }, () => 'rendering'), credits };
 };
 
 const answersOf = ({
@@ -176,8 +173,6 @@ const simulatedPriceOf: PriceOf = (modelId) => {
 export const planTask = (request: TaskRequest, priceOf: PriceOf = simulatedPriceOf): TaskPlan => {
   const { mode, taskType } = request;
   const flow = flowOf(request);
-  // In the contract since 2.9.0 and not built yet. Nobody gets a task that ignores it.
-  if (request.media) throw refuse('Options for media are not available yet');
   // The tool steps are simulated. A council and a review need instructions that only a script has.
   if (mode !== 'mock' && (flow || taskType === 'council' || request.reviewModelId !== undefined)) {
     throw refuse(`"${taskType}" exists only in mock mode`);

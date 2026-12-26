@@ -11,7 +11,7 @@ Prepared results, sample files and sample sources of the demo, in Bahasa Indones
 
 ## Origin and license of the sample files
 
-All text, numbers and drawings were written for AI Hub. The code in `scripts/` draws the poster and the video. No stock material, photo, sound or model output is used.
+All text, numbers and drawings were written for AI Hub. The code in `scripts/` draws the poster and the video. `workers/media` makes the tones. No stock material, photo, recording or model output is used.
 
 | Files, each in both languages                            | Made with                    | Third-party parts inside                                                                      |
 | -------------------------------------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------- |
@@ -21,6 +21,7 @@ All text, numbers and drawings were written for AI Hub. The code in `scripts/` d
 | Sales report, PDF                                        | Chromium                     | Subsets of Inter and Space Grotesk (OFL-1.1)                                                  |
 | Event poster, PNG 1080 × 1350                            | Chromium, ffmpeg             | Letters drawn from the same fonts                                                             |
 | Event video, WebM (VP9), 6 seconds, 1280 × 720, no sound | Chromium, ffmpeg             | Letters drawn from the same fonts                                                             |
+| Tones, WAV, 6 seconds                                    | `scripts/audio.ts`           | None                                                                                          |
 | Previews, WebP                                           | LibreOffice, Poppler, ffmpeg | Letters drawn from the fonts of the file, or from Liberation Sans in place of Arial (OFL-1.1) |
 
 AI Hub's own content has no open-source license (ADR-005).
@@ -34,6 +35,7 @@ This is needed only to change a file. It is not part of the build or of CI. The 
 ```
 python3 scripts/office.py OUTPUT
 node scripts/media.ts OUTPUT
+node scripts/audio.ts OUTPUT
 node scripts/write-modules.ts OUTPUT
 ```
 

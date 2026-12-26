@@ -557,21 +557,28 @@ export interface NewArtifact {
   readonly preview: ArtifactPreview;
 }
 
+type SizedFile = Pick<NewArtifact, 'content' | 'preview'>;
+
+const sumOf = (sizes: readonly number[]): number => sizes.reduce((sum, size) => sum + size, 0);
+/** A file counts together with its preview. */
+const storedSizeOf = ({ content, preview }: SizedFile): number =>
+  content.length + Buffer.byteLength(JSON.stringify(preview));
+
 /**
  * Whether a file would fit now, or one byte if there is no file yet. Only a hint, so that no work
  * is done in vain: `storeArtifact` decides.
  */
-export const requireRoomFor = (
+export const requireRoomFor = (app: Pool, ownerId: Uuid, file?: SizedFile): Promise<void> =>
+  requireRoomForAll(app, ownerId, file ? [file] : []);
+
+/** The same for files that are stored together. */
+export const requireRoomForAll = (
   app: Pool,
   ownerId: Uuid,
-  file?: Pick<NewArtifact, 'content' | 'preview'>,
+  files: readonly SizedFile[],
 ): Promise<void> =>
   asAccount(app, ownerId, (client) =>
-    requireRoom(
-      client,
-      ownerId,
-      file ? file.content.length + Buffer.byteLength(JSON.stringify(file.preview)) : 1,
-    ),
+    requireRoom(client, ownerId, Math.max(1, sumOf(files.map(storedSizeOf)))),
   );
 
 /**
@@ -595,20 +602,40 @@ export const findArtifactEvent = (
     return rows[0]?.event;
   });
 
+type DescribeStored = (
+  stored: StoredArtifact,
+) => Parameters<typeof insertNextEvent<'artifact.ready'>>[3];
+
 /**
  * Stores a file that a run created together with its preview and its event, or none of them. The
  * hash and the size come from the bytes. Undefined if the run has ended, was stopped or lost its
  * context.
  */
-export const storeArtifact = (
+export const storeArtifact = async (
   app: Pool,
   ownerId: Uuid,
   runId: Uuid,
   file: NewArtifact,
-  describe: (stored: StoredArtifact) => Parameters<typeof insertNextEvent<'artifact.ready'>>[3],
-): Promise<{ readonly artifact: StoredArtifact; readonly seq: number } | undefined> =>
+  describe: DescribeStored,
+): Promise<{ readonly artifact: StoredArtifact; readonly seq: number } | undefined> => {
+  const stored = await storeArtifacts(app, ownerId, runId, [file], describe);
+  return stored && { artifact: single(stored.artifacts), seq: stored.seq };
+};
+
+/**
+ * Stores several files of a run as `storeArtifact` does: all of them, or none if one does not fit.
+ * `seq` is the number of the last event.
+ */
+export const storeArtifacts = (
+  app: Pool,
+  ownerId: Uuid,
+  runId: Uuid,
+  files: readonly NewArtifact[],
+  describe: DescribeStored,
+): Promise<{ readonly artifacts: StoredArtifact[]; readonly seq: number } | undefined> =>
   asAccount(app, ownerId, async (client) => {
-    // The same order as a deletion, and one file after the other because of the limit.
+    if (files.length === 0) throw new RangeError('There is no file to store');
+    // The same order as a deletion, and one task after the other because of the limit.
     await client.query('SELECT FROM accounts WHERE id = $1 FOR NO KEY UPDATE', [ownerId]);
     const { rows: runs } = await client.query<{ is_open: boolean }>(
       `SELECT finished_at IS NULL AND NOT cancel_requested AS is_open FROM runs
@@ -616,18 +643,25 @@ export const storeArtifact = (
       [ownerId, runId],
     );
     if (!single(runs).is_open) return undefined;
-    const { id, displayName, mime, extension, content } = file;
-    if (await findItem(client, ownerId, id)) throw new StorageError('same_key_other_content');
-    const preview = JSON.stringify(file.preview);
-    await requireRoom(client, ownerId, content.length + Buffer.byteLength(preview));
-    const hash = sha256(content);
-    const { rows } = await client.query<StoredArtifact>(
-      `INSERT INTO artifacts (owner_id, id, run_id, display_name, mime, extension, sha256,
-         size_bytes, content, preview)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING ${ARTIFACT}`,
-      [ownerId, id, runId, displayName, mime, extension, hash, content.length, content, preview],
-    );
-    const artifact = single(rows);
-    const { seq } = await insertNextEvent(client, ownerId, runId, describe(artifact));
-    return { artifact, seq };
+    for (const { id } of files) {
+      if (await findItem(client, ownerId, id)) throw new StorageError('same_key_other_content');
+    }
+    await requireRoom(client, ownerId, sumOf(files.map(storedSizeOf)));
+    const artifacts: StoredArtifact[] = [];
+    let seq = 0;
+    for (const file of files) {
+      const { id, displayName, mime, extension, content } = file;
+      const preview = JSON.stringify(file.preview);
+      const hash = sha256(content);
+      const { rows } = await client.query<StoredArtifact>(
+        `INSERT INTO artifacts (owner_id, id, run_id, display_name, mime, extension, sha256,
+           size_bytes, content, preview)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING ${ARTIFACT}`,
+        [ownerId, id, runId, displayName, mime, extension, hash, content.length, content, preview],
+      );
+      const artifact = single(rows);
+      ({ seq } = await insertNextEvent(client, ownerId, runId, describe(artifact)));
+      artifacts.push(artifact);
+    }
+    return { artifacts, seq };
   });
