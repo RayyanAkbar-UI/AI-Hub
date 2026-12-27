@@ -27,6 +27,19 @@ Prepared 2026-12-23. Official Claude workflow documentation and Tauri signing gu
 | G6/G8 | COORD | Indonesia privacy/commerce, terms, cancellation, tax, data obligations, signing needs | qualified review + current official regulation and vendor terms |
 | G8 | BACK | payment sandbox, signed webhook docs, costs, refunds, tax and production approval | https://docs.midtrans.com/ |
 
+## Results of P6-02 (2026-12-27)
+
+Read by CORE on 2026-12-27, some as stored copies from 2026-11-01 on. Prices, wording, addresses and the day of each copy: [prices and terms](../packages/providers/docs/PRICES-AND-TERMS.md). Expiry: 30 days after the day of each copy. Accounts created, keys requested, forms sent, calls made: none.
+
+| Provider | Verified | Not verified, so it stays off |
+|---|---|---|
+| OpenAI | exact names, token prices, use in an app for others, Indonesia, no training, 30 days, spending cap with a delay | tax, fee for credits |
+| Anthropic | exact names, token prices, Indonesia, no training, 30 days, spending cap | tax, use in an assistant for others, delay of the cap |
+| Google Gemini | exact names, prices for text, images, video and audio, 11% VAT for Google Cloud customers in Indonesia | current terms, use in this kind of app, fee for credits; pages about regions, retention and caps only as copies that have expired; any Veo model |
+| OpenRouter | fee for credits, choice of the provider behind it, limit for each key | tax, use in an assistant for others, regions, training, retention, full prices |
+
+Status: **disabled for every provider.** Follow-up: a person compares every number with the page shortly before any real use, and tax and terms need a qualified review.
+
 ## Required evidence entry
 Date/time; owner; capability/provider exact ID; official URL and relevant clause; region/account eligibility verified; pricing input/output/reasoning/cache/tool/media rates and unit; FX and tax/fees; retention/training policy; public API/terms authorization for intended customer use; actual test environment and evidence; confidence and expiry; approval or disabled status; follow-up. If evidence unavailable, feature remains disabled. Revalidate shortly before live beta and whenever price/model/terms change.
 
