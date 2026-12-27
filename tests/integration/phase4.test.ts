@@ -12,6 +12,8 @@ import {
   type RoutePreference,
   type RunEvent,
   type TaskRequest,
+  ErrorSchema,
+  type Uuid,
 } from '@ai-hub/contracts';
 import { mockModels } from '@ai-hub/fixtures';
 import { suggestFor } from '@ai-hub/orchestrator';
@@ -503,33 +505,51 @@ describe.skipIf(!canRunPostgres)('Phase 4 on the server', { timeout: 120_000 }, 
     let refused = 0;
     let accepted = 0;
     for (let round = 0; round < 3; round += 1) {
-      const jobs = await Promise.all(
-        kinds.map(async (parts, index) => {
-          const request = taskRequest(`Halo ${QUESTION}`, parts);
-          const { epoch } = person.account;
-          const { estimateId } = await quote(person, request);
-          const body = { request, estimateId, epoch };
-          // Two tabs send the same request.
-          const answers = await Promise.all([
-            person.send('POST', '/runs', body),
-            person.send('POST', '/runs', body),
-          ]);
-          const found = await Promise.all(
-            answers.map(async (answer) =>
-              answer.ok ? JobSchema.parse(await answer.json()).id : undefined,
-            ),
-          );
-          const [first, second] = found;
-          const id = first ?? second;
-          if (id === undefined) refused += 1;
-          else {
-            accepted += 1;
-            if (first !== undefined && second !== undefined) expect(first).toBe(second);
-            if (index % 4 === round) await person.json('POST', `/runs/${id}/cancel`);
-          }
-          return id;
-        }),
-      );
+      // The limit for starts in a minute must not end them before the credits do.
+      await owner.query('DELETE FROM auth.rate_limits');
+      const startTwice = async (parts: Partial<TaskRequest>, index: number) => {
+        const request = taskRequest(`Halo ${QUESTION}`, parts);
+        const { epoch } = person.account;
+        const { estimateId } = await quote(person, request);
+        const body = { request, estimateId, epoch };
+        // Two tabs send the same request.
+        const answers = await Promise.all([
+          person.send('POST', '/runs', body),
+          person.send('POST', '/runs', body),
+        ]);
+        const reasons: unknown[] = [];
+        const found = await Promise.all(
+          answers.map(async (answer) => {
+            if (answer.ok) return JobSchema.parse(await answer.json()).id;
+            const { code, details } = ErrorSchema.parse(await answer.json());
+            expect(code).toBe('QUOTA_EXCEEDED');
+            reasons.push(details.reason);
+            return undefined;
+          }),
+        );
+        const [first, second] = found;
+        const id = first ?? second;
+        if (id === undefined) {
+          // For the credits, and not because of too many unfinished tasks.
+          expect(reasons).toEqual([undefined, undefined]);
+          refused += 1;
+        } else {
+          accepted += 1;
+          if (first !== undefined && second !== undefined) expect(first).toBe(second);
+          if (index % 4 === round) await person.json('POST', `/runs/${id}/cancel`);
+          await person.events(id);
+        }
+        jobs.push(id);
+      };
+      // As many at the same time as one person may have, and the next one as soon as one ends.
+      const waiting = [...kinds.entries()];
+      const jobs: (Uuid | undefined)[] = [];
+      const line = async () => {
+        for (let next = waiting.shift(); next; next = waiting.shift()) {
+          await startTwice(next[1], next[0]);
+        }
+      };
+      await Promise.all([line(), line(), line()]);
       await finished();
       await expectBooked();
       const { available, reserved } = await balanceOf(person);
