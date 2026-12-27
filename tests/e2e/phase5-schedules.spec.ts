@@ -71,6 +71,7 @@ for (const locale of ['id', 'en'] as const) {
     await page.clock.install({ time: START });
     await page.goto('/#settings');
     await page
+      .getByRole('banner')
       .getByRole('radio', { name: locale === 'id' ? 'Bahasa Indonesia' : 'English' })
       .check();
     await page.goto('/#workflows/new');

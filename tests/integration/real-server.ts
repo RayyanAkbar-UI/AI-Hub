@@ -100,21 +100,29 @@ export const createRealServer = async ({ prefix = [] as readonly string[] } = {}
     return Object.assign(person, { account, email: body.email, password: body.password });
   };
   const admin = await redeem(invite ?? '');
+  const newInvite = async (credits: number): Promise<string> => {
+    const created = await admin.json<CreatedInvite>('POST', '/admin/beta/invites', {
+      credits,
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    });
+    return created.invite;
+  };
 
   return {
     owner,
+    origin,
+    /** For a person who creates the account on the page. */
+    invite: async (credits = 500) => {
+      // One computer reaches the limit of sign-ins after ten people.
+      await owner.query('DELETE FROM auth.rate_limits');
+      return newInvite(credits);
+    },
     /** Everything that the server has written, also to its error output. */
     output,
     temporary,
     cluster,
     secret: env.AI_HUB_SESSION_SECRET,
-    addPerson: async (credits = 500): Promise<RealPerson> => {
-      const created = await admin.json<CreatedInvite>('POST', '/admin/beta/invites', {
-        credits,
-        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-      });
-      return redeem(created.invite);
-    },
+    addPerson: async (credits = 500): Promise<RealPerson> => redeem(await newInvite(credits)),
     /** Resolves with the exit code and the signal once the process has ended. */
     end: async (signal: 'SIGKILL' | 'SIGTERM' | 'SIGINT') => {
       running.child.kill(signal);
