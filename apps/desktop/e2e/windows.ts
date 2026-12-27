@@ -115,7 +115,12 @@ export const start = async (): Promise<App> => {
   const browser = await chromium.connectOverCDP(address, { noDefaults: true });
   const [context] = browser.contexts();
   if (!context) throw new Error('WebView2 has no context');
-  await expect.poll(() => appPages(context).length).toBe(1);
+  try {
+    await expect.poll(() => appPages(context).length).toBe(1);
+  } catch (error) {
+    await diagnoseMissingPage(address);
+    throw error;
+  }
   const [page] = appPages(context);
   if (!page) throw new Error('The app shows no page');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
@@ -202,6 +207,23 @@ const diagnoseOpenApp = async (): Promise<void> => {
     console.log(`App: ${problem(error)}`);
   }
   console.log(`Pages, unsaved marks: ${await describePage().catch(problem)}`);
+};
+
+/**
+ * Prints what WebView2 itself lists. If the page is there, only the test did not get it. If not,
+ * the window of the app is empty. Changes nothing, and never hides the first error.
+ */
+const diagnoseMissingPage = async (address: string): Promise<void> => {
+  const targets = await fetch(`${address}/json/list`)
+    .then((answer) => answer.json() as Promise<{ type: string; url: string }[]>)
+    .then((found) => found.map(({ type, url }) => `${type} ${url}`).join(', ') || 'none')
+    .catch(() => 'no answer');
+  console.log(`No page of the app. WebView2 lists: ${targets}`);
+  try {
+    console.log(`${describeOpenApp()}\n${describeProcesses()}`);
+  } catch {
+    console.log('App: no diagnosis');
+  }
 };
 
 /** The WebView2 processes write the last data and end shortly after the window. */
