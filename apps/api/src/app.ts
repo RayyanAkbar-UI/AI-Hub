@@ -50,7 +50,6 @@ import {
   listHeld,
   listInvites,
   listRuns,
-  listUnfinishedRuns,
   pauseRuns,
   readBudget,
   readCredits,
@@ -61,7 +60,6 @@ import {
   redeemInvite,
   reserveRequestId,
   reserveRun,
-  resumeRuns,
   revokeInvite,
   saveEstimate,
   saveInstruction,
@@ -103,7 +101,7 @@ export interface AppOptions {
   readonly auth: Auth;
   readonly executor: RunExecutor;
   readonly runner: Runner;
-  readonly maintenance: Pick<Maintenance, 'stopWithoutAccess'>;
+  readonly maintenance: Pick<Maintenance, 'stopWithoutAccess' | 'stopAll' | 'resumeAll'>;
   readonly log: Log;
   /** Host names of this server with its port. Only a page from the same one may use it. */
   readonly hosts: readonly string[];
@@ -742,20 +740,14 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
   routes.post('/admin/beta/pause', async (c) => {
     const { id } = await requireAdmin(c);
     const { isPaused } = await readBody(c, PauseRequestSchema);
-    await (isPaused ? pauseRuns : resumeRuns)(pool, id);
+    await (isPaused ? pauseRuns(pool, id) : maintenance.resumeAll(id));
     return answerBudget(c, id);
   });
 
   routes.post('/admin/beta/stop', async (c) => {
     const { id } = await requireAdmin(c);
-    // Stored first. So no task can begin after the list below was read.
-    await pauseRuns(pool, id);
-    const stopped = await Promise.allSettled(
-      (await listUnfinishedRuns(pool)).map(({ ownerId, runId }) => runner.cancel(ownerId, runId)),
-    );
-    // Not all may be stopped, so the administrator has to repeat it.
-    for (const result of stopped) if (result.status === 'rejected') throw result.reason;
-    return answerBudget(c, id);
+    const budget: BudgetStatus = await maintenance.stopAll(id);
+    return c.json(budget);
   });
 
   const answerHeld = async (c: Request, adminId: Uuid): Promise<Response> => {

@@ -551,6 +551,122 @@ describe.skipIf(!canRunPostgres)('the regular work of the server', { timeout: 60
     }
   });
 
+  /** From now on the database refuses to store the end of any task, however often it is tried. */
+  const breakEnds = async () => {
+    await owner.query(`
+      CREATE FUNCTION refuse_end() RETURNS trigger LANGUAGE plpgsql AS
+        $$ BEGIN RAISE EXCEPTION 'The test refuses this'; END $$;
+      CREATE TRIGGER refuse_end BEFORE UPDATE ON runs FOR EACH ROW
+        WHEN (OLD.finished_at IS NULL AND NEW.finished_at IS NOT NULL)
+        EXECUTE FUNCTION refuse_end()`);
+    return () => owner.query('DROP FUNCTION IF EXISTS refuse_end() CASCADE');
+  };
+  const FAILED = [500, 'SERVER_FAILED', undefined];
+
+  it.each(['stop', 'revocation'] as const)(
+    'reports a failed %s while the end of a task is not stored, and ends it when repeated',
+    async (kind) => {
+      const { admin } = server;
+      const [person, other] = [await server.addPerson(100), await server.addPerson(100)];
+      const { id } = await start(person, taskRequest('wait kopi'));
+      await untilStatus(person, id, 'running');
+      const path =
+        kind === 'stop'
+          ? '/admin/beta/stop'
+          : `/admin/beta/invites/${await inviteIdOf(owner, person)}/revoke`;
+      const unfinished = async () =>
+        (await owner.query('SELECT FROM runs WHERE id = $1 AND finished_at IS NULL', [id]))
+          .rowCount;
+      const before = (await budgetOf(admin)).held.count;
+      const repair = await breakEnds();
+      try {
+        const failed = await admin.send('POST', path);
+        expect(await refusalOf(failed)).toEqual(FAILED);
+        expect(await unfinished()).toBe(1);
+        // What was wanted is in force all the same.
+        if (kind === 'stop') {
+          expect((await budgetOf(admin)).pauseReason).toBe('administrator');
+          await expect(start(other, taskRequest('answer'))).rejects.toThrow('RUNS_PAUSED');
+        } else expect(await refusalOf(await person.send('GET', '/me'))).toEqual(NOT_SIGNED_IN);
+        // Repeating it helps only once the end can be stored.
+        expect(await refusalOf(await admin.send('POST', path))).toEqual(FAILED);
+      } finally {
+        await repair();
+      }
+      for (let round = 0; round < 2; round += 1) {
+        expect((await admin.send('POST', path)).status).toBe(200);
+        expect(await unfinished()).toBe(0);
+      }
+      // What the task had used was lost with the first try, so its credits stay held.
+      const budget = await budgetOf(admin);
+      expect(budget).toMatchObject({ integrity: 'consistent' });
+      expect(budget.held.count).toBe(before + 1);
+      const { reservations } = HeldReservationListSchema.parse(
+        await admin.json('GET', '/admin/beta/held'),
+      );
+      for (const held of reservations) {
+        await admin.json('POST', `/admin/beta/held/${held.id}/settle`, { usedCredits: 0 });
+      }
+      if (kind === 'stop') await setPause(admin, false);
+    },
+  );
+
+  it.each(['works', 'fails'] as const)(
+    'ends a pause only after a stop that is still going on, if the stop %s',
+    async (outcome) => {
+      const { admin } = server;
+      const [person, other] = [await server.addPerson(100), await server.addPerson(100)];
+      const { id } = await start(person, taskRequest('wait kopi'));
+      await untilStatus(person, id, 'running');
+      // The first reason of a pause has to survive the stop.
+      await owner.query("UPDATE service_state SET pause_reason = 'charge_above_reservation'");
+      const repair = outcome === 'fails' ? await breakEnds() : () => undefined;
+      // The stop cannot end this task until the test lets it.
+      const held = await server.holdRun(id);
+      const order: string[] = [];
+      try {
+        const stopping = admin.send('POST', '/admin/beta/stop').then((response) => {
+          order.push('stop');
+          return response;
+        });
+        await expect.poll(held.countWaiting).toBeGreaterThan(0);
+        const resuming = setPause(admin, false).then((response) => {
+          order.push('resume');
+          return response;
+        });
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        expect(order).toEqual([]);
+        expect((await budgetOf(admin)).pauseReason).toBe('charge_above_reservation');
+        await expect(start(other, taskRequest('answer'))).rejects.toThrow('RUNS_PAUSED');
+
+        await held.release();
+        const stopped = await stopping;
+        if (outcome === 'fails') expect(await refusalOf(stopped)).toEqual(FAILED);
+        else {
+          expect(BudgetStatusSchema.parse(await stopped.json())).toMatchObject({
+            pauseReason: 'charge_above_reservation',
+            reserved: 0,
+          });
+          expect((await jobOf(person, id)).status).toBe('cancelled');
+        }
+        const resumed = BudgetStatusSchema.parse(await (await resuming).json());
+        expect(resumed.pauseReason).toBeNull();
+        expect(order).toEqual(['stop', 'resume']);
+        // The end of the pause came after the stop, so this is a task of the time after it.
+        await repair();
+        const { id: next } = await start(other, taskRequest('answer'));
+        await untilStatus(other, next, 'completed');
+      } finally {
+        await held.release();
+        await repair();
+      }
+      await admin.json('POST', '/admin/beta/stop');
+      const { rowCount } = await owner.query('SELECT FROM runs WHERE finished_at IS NULL');
+      expect(rowCount).toBe(0);
+      await setPause(admin, false);
+    },
+  );
+
   it('forgets reserved request IDs after a day', async () => {
     const person = await server.addPerson();
     const body = { clientRequestId: randomUUID(), kind: 'temporary', epoch: person.account.epoch };

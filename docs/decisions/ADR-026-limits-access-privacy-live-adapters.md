@@ -113,7 +113,9 @@ What a price record looks like is not a shared contract. It stays inside `packag
 
 **Pause and stop**
 
-- A stop first stores the pause, then stops every unfinished task, and answers once all have ended. A task that was reserved before the pause and has not begun does not begin any more. If one of them cannot be stopped, the answer is an error and the administrator repeats it.
+- A stop first stores the pause, then stops every unfinished task, and answers with success only once the end of each of them is stored. The same is true for ending an access by hand. A task that was reserved before the pause and has not begun does not begin any more.
+- If the end of a task cannot be stored, the answer is `SERVER_FAILED`, which may be repeated. The pause, or the end of the access, is in force all the same. What the task had used is not known then, so its credits stay held.
+- **A stop and the end of a pause take turns.** Whoever wants to end a pause during a stop waits until the stop has answered, with success or with an error. So a stop never reports success while tasks may start again. The server keeps this order in its memory, because only one server works on a database. If it ends in the middle of a stop, the pause is stored, and the next start ends all tasks.
 - An administrator who ends a pause waits for reservations that are being stored, and new ones wait for the end of the check.
 
 **Reconciliation**
