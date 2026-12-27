@@ -1,4 +1,5 @@
 import {
+  AiHubError,
   isTerminalEvent,
   microIdr,
   ModelDescriptorSchema,
@@ -276,6 +277,42 @@ describe.each(NAMES)('a call to %s that fails', (name) => {
     expectHeld(await play(name, during), during, { cause: 'PROVIDER_FAILED' });
   });
 
+  // Not even an error of AI Hub itself may say that the call was free, or that it can be repeated.
+  it.each(['UNKNOWN_USAGE', 'RATE_LIMITED', 'MODE_DISABLED'] as const)(
+    'is held if the transport throws a typed %s, and passes nothing of it on',
+    async (code) => {
+      const error = new AiHubError({
+        code,
+        humanMessage: 'Private words of the transport',
+        requestId: '10000000-0000-4000-8000-00000000000f',
+        retryable: true,
+        details: { cause: 'Private cause', amountMicroIdr: 1 },
+      });
+      const stop = new AbortController();
+      const before = vi.fn<LiveTransport>(async () => {
+        throw error;
+      });
+      const during = makeTransport(async function* () {
+        yield await Promise.resolve(good().subarray(0, 900));
+        throw error;
+      });
+      const stopped = makeTransport(async function* () {
+        yield good().subarray(0, 900);
+        setTimeout(() => stop.abort(error), 5);
+        await forever();
+      });
+      for (const [transport, cause] of [
+        [before, 'PROVIDER_FAILED'],
+        [during, 'PROVIDER_FAILED'],
+        [stopped, 'stopped'],
+      ] as const) {
+        const events = await play(name, transport, { signal: stop.signal });
+        expectHeld(events, transport, { cause });
+        expect(JSON.stringify(events)).not.toMatch(/Private|00000000000f/);
+      }
+    },
+  );
+
   it('is held after silence, before and during the answer', async () => {
     const before = vi.fn<LiveTransport>(() => forever());
     const limits = { silenceMs: 20 };
@@ -335,7 +372,7 @@ describe.each(NAMES)('a call to %s that fails', (name) => {
         await forever();
       });
       const events = await play(name, transport, { signal: stop.signal });
-      expectHeld(events, transport, { cause: 'PROVIDER_FAILED' });
+      expectHeld(events, transport, { cause: 'stopped' });
       expect(transport.mock.calls[0]?.[1].aborted).toBe(true);
     }
   });
@@ -605,7 +642,7 @@ describe.each(NAMES)('before a call to %s', (name) => {
     expect(transport).not.toHaveBeenCalled();
   });
 
-  it('compares the highest cost to the last unit, and holds a call that was dearer', async () => {
+  it('compares the highest cost with the agreed amount to the last unit', async () => {
     const answer = toStream(PROVIDERS[name].answer());
     const works = async (amount: number): Promise<boolean> => {
       const transport = makeTransport(answer);
@@ -623,17 +660,35 @@ describe.each(NAMES)('before a call to %s', (name) => {
     const { body } = await sentBy(name);
     const bytes = new TextEncoder().encode(JSON.stringify(body)).length;
     expect(high).toBe(100 * 50_000 + (bytes + 1_000) * 10_000);
+  });
 
-    const dear =
+  it('holds a report above what was sent or allowed, however much was agreed', async () => {
+    const { body } = await sentBy(name);
+    const mostInput = new TextEncoder().encode(JSON.stringify(body)).length + 1_000;
+    const report = (input: number, output: number) =>
       name === 'openai'
-        ? openAiAnswer({ usage: openAiUsage({ output_tokens: 900, total_tokens: 1_000 }) })
-        : anthropicAnswer({ usage: { output_tokens: 900 } });
-    const transport = makeTransport(toStream(dear));
-    const request = makeRequest({ maxCharge: real(high) });
-    expectHeld(await play(name, transport, { request }), transport, {
-      cause: 'above_highest_cost',
-      amountMicroIdr: 45_640_000,
-    });
+        ? openAiAnswer({
+            usage: openAiUsage({
+              input_tokens: input,
+              output_tokens: output,
+              total_tokens: input + output,
+            }),
+          })
+        : anthropicAnswer({
+            startUsage: { input_tokens: input - 40 },
+            usage: { output_tokens: output },
+          });
+    // At most 100 tokens of output were asked for, and Rp1,000 were agreed.
+    const exact = await playEvents(name, report(mostInput, 100));
+    expect(exact.events.at(-1)?.kind).toBe('run.completed');
+    for (const [input, output, cause] of [
+      [mostInput + 1, 100, 'above_input_limit'],
+      [mostInput, 101, 'above_output_limit'],
+      [mostInput + 1, 10, 'above_input_limit'],
+    ] as const) {
+      const { events, transport } = await playEvents(name, report(input, output));
+      expectHeld(events, transport, { cause });
+    }
   });
 
   it('checks the price again for each call, until the call can have ended', async () => {

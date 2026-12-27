@@ -23,9 +23,9 @@ Neither adapter asks for tools, storage of the answer or a write to a cache. Bot
 
 ## When something goes wrong
 
-After the request has been passed on, **every** failure ends with `UNKNOWN_USAGE`, so the credits stay held, and nobody repeats the call. `details.cause` says what happened. This includes every status except 200, silence, a stop by the person, a stream without an end, a second end, numbers that contradict each other, usage that is missing or that nobody knows, another model or another way of processing than asked for, and a tool that nobody asked for.
+After the request has been passed on, **every** failure ends with `UNKNOWN_USAGE`, so the credits stay held, and nobody repeats the call. `details.cause` says what happened. This includes every status except 200, silence, a stop by the person, a stream without an end, a second end, numbers that contradict each other, more input than the request can have or more output than it allowed, usage that is missing or that nobody knows, another model or another way of processing than asked for, and a tool that nobody asked for.
 
-An answer that was cut off, refused or empty also ends this way, because no event can say yet that an answer is not complete. If the provider reported its usage, `details.amountMicroIdr` has the exact cost for the administrator who books it. Texts of a provider's error are never shown or stored.
+An answer that was cut off, refused or empty also ends this way, because no event can say yet that an answer is not complete. If the provider reported its usage, `details.amountMicroIdr` has the exact cost for the administrator who books it. Texts of an error, from a provider or a transport, are never shown or stored.
 
 ## Needed before a first real call
 

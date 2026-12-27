@@ -7,7 +7,13 @@ import {
   type Uuid,
 } from '@ai-hub/contracts';
 import { createEvents, createFail, type ModelCall, type ModelProvider } from '../provider.ts';
-import { completePrice, highestCost, realCost, type TokenUsage } from './cost.ts';
+import {
+  completePrice,
+  highestCost,
+  realCost,
+  type CompletePrice,
+  type TokenUsage,
+} from './cost.ts';
 import { createPrompt, type Prompt } from './prompt.ts';
 import type { ExchangeRate, LiveProvider, PriceRecord } from './price-record.ts';
 import { readEvents, UnreadableStream, type StreamData } from './sse.ts';
@@ -89,6 +95,27 @@ const STATUS_CAUSES: Readonly<Record<number, ErrorCode>> = {
 
 class Late extends Error {}
 
+/** A failure after the request has left. Only this file makes one, so its parts can be trusted. */
+class CallFailure extends Error {
+  readonly reason: string;
+  /** If the provider reported what the call used. It helps the administrator who books it. */
+  readonly amountMicroIdr: number | null;
+  constructor(reason: string, amountMicroIdr: number | null = null) {
+    super(reason);
+    this.reason = reason;
+    this.amountMicroIdr = amountMicroIdr;
+  }
+}
+
+/** What was calculated before the call. Its report is measured by exactly this. */
+interface PreparedCall {
+  readonly price: CompletePrice;
+  readonly sent: LiveRequest;
+  readonly maxInputTokens: number;
+  readonly maxOutputTokens: number;
+  readonly highestMicroIdr: number;
+}
+
 export const createLiveProvider = (
   protocol: Protocol,
   options: LiveProviderOptions,
@@ -114,14 +141,25 @@ export const createLiveProvider = (
 
   /**
    * After a request has left, a failure never means that it was free. So nobody repeats the call, and
-   * the credits stay held. `amountMicroIdr` is there if the provider reported what the call used:
-   * it helps the administrator who books it.
+   * the credits stay held. Whatever was thrown, also an error of AI Hub itself, only its kind gets out:
+   * a transport could have put anything into it.
    */
-  const unknownUsage = (cause: string, amountMicroIdr?: number): AiHubError =>
-    fail('UNKNOWN_USAGE', `${protocol.name} may have billed a call that failed`, false, {
+  const unknownUsage = (error: unknown, isStopped: boolean): AiHubError => {
+    const isOwn = error instanceof CallFailure;
+    const cause = isOwn
+      ? error.reason
+      : isStopped
+        ? 'stopped'
+        : error instanceof Late
+          ? 'PROVIDER_TIMEOUT'
+          : error instanceof UnreadableStream
+            ? 'PROVIDER_INVALID_RESPONSE'
+            : 'PROVIDER_FAILED';
+    return fail('UNKNOWN_USAGE', `${protocol.name} may have billed a call that failed`, false, {
       cause,
-      ...(amountMicroIdr !== undefined && { amountMicroIdr }),
+      ...(isOwn && error.amountMicroIdr !== null && { amountMicroIdr: error.amountMicroIdr }),
     });
+  };
 
   /** Refuses what the model would otherwise miss without anyone noticing. */
   const requireSupported = (request: TaskRequest, call: ModelCall | undefined): void => {
@@ -142,7 +180,7 @@ export const createLiveProvider = (
     }
   };
 
-  const prepare = (request: TaskRequest, call: ModelCall | undefined) => {
+  const prepare = (request: TaskRequest, call: ModelCall | undefined): PreparedCall => {
     requireSupported(request, call);
     const price = findPrice(request.modelId);
     if (!price) throw refuse('CAPABILITY_UNAVAILABLE', 'The model has no complete price');
@@ -150,14 +188,16 @@ export const createLiveProvider = (
     const sent = protocol.createRequest(createPrompt(request, call), modelId, maxOutputTokens);
     // A token has at least one byte, so the bytes of the whole request are an upper bound.
     const bytes = new TextEncoder().encode(JSON.stringify(sent.body)).length;
-    const highest = highestCost(price, { maxInputTokens: bytes + FRAME_TOKENS, maxOutputTokens });
+    const maxInputTokens = bytes + FRAME_TOKENS;
+    const highest = highestCost(price, { maxInputTokens, maxOutputTokens });
     if (highest.state === 'refused') {
       throw refuse('INVALID_INPUT', `There is no highest cost for this call: ${highest.reason}`);
     }
     if (maxCharge.kind !== 'real' || highest.amountMicroIdr > maxCharge.amountMicroIdr) {
       throw refuse('QUOTA_EXCEEDED', 'The call could cost more than was agreed');
     }
-    return { price, sent };
+    const highestMicroIdr = highest.amountMicroIdr;
+    return { price, sent, maxInputTokens, maxOutputTokens, highestMicroIdr };
   };
 
   /** Ends at the latest when a time is over, even if the transport ignores its signal. */
@@ -207,7 +247,7 @@ export const createLiveProvider = (
       const response = await clock.within(options.transport(sent, clock.signal), limits.silenceMs);
       if (response.status !== 200) {
         // Its text could repeat the question, so it is never read.
-        throw unknownUsage(STATUS_CAUSES[response.status] ?? 'PROVIDER_FAILED');
+        throw new CallFailure(STATUS_CAUSES[response.status] ?? 'PROVIDER_FAILED');
       }
       const reader = protocol.createReader(String(sent.body['model']));
       events = readEvents(response.body, {
@@ -240,14 +280,6 @@ export const createLiveProvider = (
     }
   }
 
-  const causeOf = (error: unknown): AiHubError => {
-    if (error instanceof AiHubError) return error;
-    if (error instanceof Late) return unknownUsage('PROVIDER_TIMEOUT');
-    return unknownUsage(
-      error instanceof UnreadableStream ? 'PROVIDER_INVALID_RESPONSE' : 'PROVIDER_FAILED',
-    );
-  };
-
   async function* stream(
     request: TaskRequest,
     signal: AbortSignal,
@@ -258,11 +290,21 @@ export const createLiveProvider = (
     const isStopped = () => signal.aborted;
     if (isStopped()) return;
     yield event('run.started', { modelId: request.modelId, mode: 'live' });
+    let prepared: PreparedCall;
     try {
-      const { price, sent } = prepare(request, call);
+      prepared = prepare(request, call);
+    } catch (error) {
       // Nothing has left yet, so there is nothing to bill.
-      if (isStopped()) return;
-      const answer = readAnswer(sent, signal);
+      const own = error instanceof AiHubError ? error : fail('SERVER_FAILED', 'The check failed');
+      yield event('run.failed', { error: own.data });
+      return;
+    }
+    if (isStopped()) return;
+
+    // From here on, no error is passed on as it is.
+    try {
+      const { price } = prepared;
+      const answer = readAnswer(prepared.sent, signal);
       let hasText = false;
       let step = await answer.next();
       try {
@@ -276,22 +318,26 @@ export const createLiveProvider = (
       }
       const { finish, usage, providerRequestId } = step.value;
       const cost = realCost(price, usage);
-      if (cost.state === 'unknown') throw unknownUsage(`usage_${cost.reason}`);
-      const { amountMicroIdr } = cost;
-      if (request.maxCharge.kind !== 'real' || amountMicroIdr > request.maxCharge.amountMicroIdr) {
-        throw unknownUsage('above_highest_cost', amountMicroIdr);
+      if (!usage || cost.state === 'unknown') {
+        throw new CallFailure(`usage_${cost.state === 'unknown' ? cost.reason : 'missing'}`);
       }
+      // A report above what was sent or allowed contradicts it, however much was agreed. Its amount is
+      // not worth more than the rest of it, so it is left out.
+      if (promptOf(usage) > prepared.maxInputTokens) throw new CallFailure('above_input_limit');
+      if (usage.output > prepared.maxOutputTokens) throw new CallFailure('above_output_limit');
+      const { amountMicroIdr } = cost;
+      if (amountMicroIdr > prepared.highestMicroIdr) throw new CallFailure('above_highest_cost');
       // No event can say yet that an answer was cut off, so it must not look complete.
-      if (finish !== 'complete') throw unknownUsage(finish, amountMicroIdr);
-      if (!hasText) throw unknownUsage('no_text', amountMicroIdr);
+      if (finish !== 'complete') throw new CallFailure(finish, amountMicroIdr);
+      if (!hasText) throw new CallFailure('no_text', amountMicroIdr);
       yield event('usage.reported', {
         usage: {
           providerRequestId,
           reportedAt: now().toISOString(),
-          inputTokens: usage && promptOf(usage),
-          outputTokens: usage && usage.output,
-          reasoningTokens: usage && usage.reasoning,
-          cachedInputTokens: usage && usage.cachedInput,
+          inputTokens: promptOf(usage),
+          outputTokens: usage.output,
+          reasoningTokens: usage.reasoning,
+          cachedInputTokens: usage.cachedInput,
           toolCharge: null,
           totalCharge: { kind: 'real', currency: 'IDR', amountMicroIdr },
           priceVersion: price.version,
@@ -301,7 +347,7 @@ export const createLiveProvider = (
       yield event('run.completed', { messageId });
     } catch (error) {
       // Also after a stop: the provider may bill what it has written until then.
-      yield event('run.failed', { error: causeOf(error).data });
+      yield event('run.failed', { error: unknownUsage(error, isStopped()).data });
     }
   }
 
