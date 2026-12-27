@@ -26,7 +26,7 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
   let waiting: Job;
   let estimateId: Uuid;
   /** What the first person keeps on the server. */
-  let kept: Record<'project' | 'note' | 'file' | 'artifact' | 'instruction', Uuid>;
+  let kept: Record<'project' | 'note' | 'file' | 'artifact' | 'instruction' | 'feedback', Uuid>;
   /** A finished run of a temporary chat that still has its text. */
   let temporary: Job;
   const temporaryRequestId = randomUUID();
@@ -66,11 +66,12 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
     await server.stop();
   });
 
-  /** A project with a note, an uploaded and a created file. All of them hold the planted text. */
+  /** A project with a note, an uploaded and a created file, and feedback. All hold the planted text. */
   const keepSomething = async (person: Person): Promise<typeof kept> => {
     const { epoch } = person.account;
     const [project, note, file] = [randomUUID(), randomUUID(), randomUUID()] as const;
     const instruction: Uuid = randomUUID();
+    const feedback: Uuid = randomUUID();
     const planted = 'rahasia-orang-pertama-5150';
     await person.json('PUT', '/consents/project-memory', {
       granted: true,
@@ -79,6 +80,9 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
       memoryRevision: 0,
       epoch,
     });
+    const consent = { consentVersion: 'test-1', displayedLocale: 'id', epoch };
+    await person.json('PUT', '/consents/usage-statistics', { ...consent, granted: true });
+    await person.json('POST', '/feedback', { ...consent, id: feedback, rating: 1, text: planted });
     await person.json('POST', '/projects', { id: project, title: planted, epoch });
     const memoryRevision = 1;
     await person.json('PUT', `/projects/${project}/notes/${note}`, {
@@ -103,7 +107,7 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
     const { id } = await start(person, taskRequest(`file ${planted}`));
     await person.events(id);
     const { artifacts } = await person.json<Library>('GET', '/library');
-    return { project, note, file, instruction, artifact: artifacts[0]?.id ?? '' };
+    return { project, note, file, instruction, feedback, artifact: artifacts[0]?.id ?? '' };
   };
 
   /** Every route of the server that needs a person, called for the data of the first one. */
@@ -111,12 +115,13 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
     const request = taskRequest('answer');
     const { epoch } = first.account;
     const own = second.account.epoch;
-    const { project, note, file, artifact, instruction } = kept;
+    const { project, note, file, artifact, instruction, feedback } = kept;
     const text = { text: 'x', memoryRevision: 1 };
     const manner = { title: 'x', text: 'x', isDefault: true, memoryRevision: 1 };
     const upload = { id: randomUUID(), name: 'x.txt', contentBase64: 'eA==', memoryRevision: 1 };
     const suggestion = { preference: 'economy', mode: 'mock', taskType: 'ask', maxOutputTokens: 1 };
     const consent = { granted: false, consentVersion: 'test-1', displayedLocale: 'id' };
+    const opinion = { consentVersion: 'test-1', displayedLocale: 'id', rating: 5, text: 'x' };
     // Each one with the epoch of the first person, and where it names an item also with the own one.
     const changes = [epoch, own].flatMap((tried) => [
       ['DELETE', `/projects/${project}`, { epoch: tried }] as const,
@@ -127,6 +132,7 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
       ['DELETE', `/artifacts/${artifact}`, { epoch: tried }] as const,
       ['PUT', `/instructions/${instruction}`, { ...manner, epoch: tried }] as const,
       ['DELETE', `/instructions/${instruction}`, { epoch: tried }] as const,
+      ['DELETE', `/feedback/${feedback}`, { epoch: tried }] as const,
     ]);
     return [
       ['GET', '/library'],
@@ -135,6 +141,8 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
       ['GET', `/artifacts/${artifact}/preview`],
       ['POST', '/projects', { id: project, title: 'x', epoch }],
       ['PUT', '/consents/project-memory', { ...consent, memoryRevision: 1, epoch }],
+      ['PUT', '/consents/usage-statistics', { ...consent, epoch }],
+      ['POST', '/feedback', { ...opinion, id: feedback, epoch }],
       ...changes,
       ['GET', '/me'],
       ['GET', '/me/data'],
@@ -158,6 +166,8 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
       ['POST', `/runs/${waiting.id}/decision`, { toolCallId: randomUUID(), decision: 'approve' }],
       ['GET', `/runs/${temporary.id}/events`],
       ['DELETE', `/runs/${temporary.id}/content`],
+      ['GET', '/admin/beta/statistics'],
+      ['GET', '/admin/beta/feedback'],
       ['GET', '/admin/beta/budget'],
       ['POST', '/admin/beta/stop'],
       ['GET', '/admin/beta/held'],
@@ -200,6 +210,8 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
       'artifacts',
       'deleted_items',
       'memory_consents',
+      'statistics_consents',
+      'feedback',
     ];
     const found = await Promise.all(
       [...tables, ...library, 'ledger_entries', 'consents'].map((table) => {

@@ -11,11 +11,13 @@ import {
   redeemInvite,
   reserveRun,
   saveEstimate,
+  saveFeedback,
   saveInstruction,
   saveNote,
   saveUpload,
   setMemoryConsent,
   setRolePassword,
+  setStatisticsConsent,
   storeArtifact,
   type NewRun,
   type Pool,
@@ -144,7 +146,10 @@ export const startRun = async (
   return run;
 };
 
-/** Gives the person consent, instructions, a project with a note and a file, a created file and a deleted project. */
+/**
+ * Gives the person both consents, instructions, a project with a note and a file, a created file, a
+ * deleted project and feedback.
+ */
 export const fillLibrary = async (
   { app }: TestDatabase,
   { id: ownerId, epoch }: TestPerson,
@@ -153,6 +158,8 @@ export const fillLibrary = async (
   const own = { ownerId, epoch };
   const consent = { consentVersion: 'test-1', displayedLocale: 'id', granted: true } as const;
   await setMemoryConsent(app, { ...own, ...consent, memoryRevision: 0 });
+  await setStatisticsConsent(app, { ...own, ...consent });
+  await saveFeedback(app, { ...own, ...consent, id: randomUUID(), rating: 4, text: 'Test' });
   const [projectId, noteId, fileId, gone]: Uuid[] = Array.from({ length: 4 }, () => randomUUID());
   if (!projectId || !noteId || !fileId || !gone) throw new Error('Not possible');
   await createProject(app, { ...own, id: projectId, title: 'Test project' });

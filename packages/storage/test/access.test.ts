@@ -56,6 +56,7 @@ const OWNED: Readonly<Record<string, string>> = {
   consents: 'owner_id',
   deleted_items: 'owner_id',
   estimates: 'owner_id',
+  feedback: 'owner_id',
   files: 'owner_id',
   instructions: 'owner_id',
   ledger_entries: 'owner_id',
@@ -66,6 +67,7 @@ const OWNED: Readonly<Record<string, string>> = {
   reservations: 'owner_id',
   run_events: 'owner_id',
   runs: 'owner_id',
+  statistics_consents: 'owner_id',
 };
 const NOT_OWNED = [
   'budget_alerts',
@@ -75,6 +77,8 @@ const NOT_OWNED = [
   'schema_migrations',
   'service_state',
 ];
+/** No role of the server may touch them. `privacy.test.ts` has the tests of their functions. */
+const CLOSED = ['statistics_participants', 'usage_statistics'];
 
 describe.skipIf(!canRunPostgres)('access to the database', () => {
   let database: TestDatabase;
@@ -119,7 +123,7 @@ describe.skipIf(!canRunPostgres)('access to the database', () => {
       "SELECT relname, relrowsecurity FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace",
     );
     expect(rows.map(({ relname }) => relname).sort()).toEqual(
-      [...Object.keys(OWNED), ...NOT_OWNED].sort(),
+      [...Object.keys(OWNED), ...NOT_OWNED, ...CLOSED].sort(),
     );
     const open = rows.filter(({ relrowsecurity }) => !relrowsecurity);
     expect(open.map(({ relname }) => relname)).toEqual(['schema_migrations']);
@@ -224,6 +228,16 @@ describe.skipIf(!canRunPostgres)('access to the database', () => {
       await expect(asServer(victim, `SELECT * FROM auth.${table}`)).rejects.toEqual(
         pgError(NO_PRIVILEGE),
       );
+    }
+  });
+
+  it.each(CLOSED)('keeps %s from both roles of the server', async (table) => {
+    for (const pool of [database.app, database.auth]) {
+      for (const sql of [`SELECT FROM ${table}`, `DELETE FROM ${table}`]) {
+        await expect(pool.query(sql.replace(table, `public.${table}`))).rejects.toEqual(
+          pgError(NO_PRIVILEGE),
+        );
+      }
     }
   });
 

@@ -1,7 +1,10 @@
-import type { BudgetStatus, Uuid } from '@ai-hub/contracts';
+import { BETA_LIMITS, type BudgetStatus, type Uuid } from '@ai-hub/contracts';
 import {
+  deleteAccountData,
   forgetRequestIds,
+  forgetStatistics,
   isCheckDue,
+  listAccountsPastAccess,
   listRunsWithoutAccess,
   listUnfinishedRuns,
   pauseRuns,
@@ -23,7 +26,7 @@ export interface MaintenanceOptions {
 
 export interface Maintenance {
   /**
-   * Compares the ledger before the first request, and then does the regular work until `stop`.
+   * Compares the ledger and does the regular work before the first request, and again until `stop`.
    * Throws if the ledger cannot be compared, because the server must not take tasks then.
    */
   readonly start: () => Promise<void>;
@@ -84,9 +87,30 @@ export const createMaintenance = (options: MaintenanceOptions): Maintenance => {
     return turn;
   };
 
+  /**
+   * As if each person had asked for it. Each account is a transaction of its own, so a crash leaves
+   * it as it was or without its content, and one that fails does not keep the others.
+   */
+  const deleteExpiredContent = async (): Promise<void> => {
+    let count = 0;
+    for (const id of await listAccountsPastAccess(app, BETA_LIMITS.contentDays)) {
+      await deleteAccountData(app, id, 'expired').then(
+        () => {
+          count += 1;
+        },
+        (error: unknown) => log('maintenance.failed', describeError(error)),
+      );
+    }
+    if (count > 0) log('access.content_deleted', { count });
+  };
+
+  // What has to go is asked for each time instead of once a day. So nothing has to be remembered
+  // about the last time, and a crash cannot lose it.
   const steps: readonly (() => Promise<void>)[] = [
     stopWithoutAccess,
     () => forgetRequestIds(app, DAY_SECONDS),
+    () => forgetStatistics(app, BETA_LIMITS.statisticDays),
+    deleteExpiredContent,
     async () => {
       if (await isCheckDue(app, DAY_SECONDS)) await compareLedger();
     },
@@ -108,6 +132,7 @@ export const createMaintenance = (options: MaintenanceOptions): Maintenance => {
   return {
     start: async () => {
       await compareLedger();
+      await work();
       later();
     },
     stopWithoutAccess,

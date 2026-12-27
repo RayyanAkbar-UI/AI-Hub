@@ -14,12 +14,14 @@ import { insertNextEvent, requireMemory } from './context.ts';
 import {
   asAccount,
   HAS_ACCESS,
+  lockForChange,
   requireAccess,
   single,
   StorageError,
   type Client,
   type Pool,
 } from './database.ts';
+import { findItem, type ItemKind } from './items.ts';
 
 /** Decided in ADR-017. The limits for files are part of the contract. */
 export const MAX_PROJECTS = 100;
@@ -230,11 +232,7 @@ const change = (
   work: (client: Client) => Promise<void>,
 ): Promise<LibraryChange> =>
   asAccount(app, ownerId, async (client) => {
-    const { rows } = await client.query<{ epoch: Uuid }>(
-      "SELECT epoch FROM accounts WHERE id = $1 AND status = 'active' FOR NO KEY UPDATE",
-      [ownerId],
-    );
-    if (rows[0]?.epoch !== epoch) throw new StorageError('epoch_replaced');
+    await lockForChange(client, { ownerId, epoch });
     if (kind === 'adds') await requireAccess(client, ownerId);
     await work(client);
     // Also those of an earlier change whose answer was lost before anybody could stop them.
@@ -253,26 +251,6 @@ export interface Owned {
   /** The one the client knows. */
   readonly epoch: Uuid;
 }
-
-type ItemKind = 'project' | 'note' | 'file' | 'artifact' | 'instruction';
-
-/** Every ID belongs to one item of the person for ever, whatever its kind. */
-const findItem = async (
-  client: Client,
-  ownerId: Uuid,
-  id: Uuid,
-): Promise<{ readonly kind: ItemKind; readonly isDeleted: boolean } | undefined> => {
-  const { rows } = await client.query<{ kind: ItemKind; isDeleted: boolean }>(
-    `SELECT kind, true AS "isDeleted" FROM deleted_items WHERE owner_id = $1 AND id = $2
-     UNION ALL SELECT 'project', false FROM projects WHERE owner_id = $1 AND id = $2
-     UNION ALL SELECT 'note', false FROM notes WHERE owner_id = $1 AND id = $2
-     UNION ALL SELECT 'file', false FROM files WHERE owner_id = $1 AND id = $2
-     UNION ALL SELECT 'artifact', false FROM artifacts WHERE owner_id = $1 AND id = $2
-     UNION ALL SELECT 'instruction', false FROM instructions WHERE owner_id = $1 AND id = $2`,
-    [ownerId, id],
-  );
-  return rows[0];
-};
 
 const requireProject = async (client: Client, ownerId: Uuid, id: Uuid): Promise<void> => {
   const { rowCount } = await client.query('SELECT FROM projects WHERE owner_id = $1 AND id = $2', [
@@ -459,7 +437,7 @@ const revokeRuns = (
 export const deleteItem = (
   app: Pool,
   item: Owned & {
-    readonly kind: ItemKind;
+    readonly kind: Exclude<ItemKind, 'feedback'>;
     readonly id: Uuid;
     /** Only for a note, whose address names its project. */
     readonly projectId?: Uuid;

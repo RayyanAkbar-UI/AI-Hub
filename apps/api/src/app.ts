@@ -16,7 +16,9 @@ import {
   RunModeSchema,
   SaveInstructionRequestSchema,
   SaveNoteRequestSchema,
+  SendFeedbackRequestSchema,
   SetMemoryConsentRequestSchema,
+  SetStatisticsConsentRequestSchema,
   SettleHeldRequestSchema,
   SignInRequestSchema,
   SuggestModelRequestSchema,
@@ -29,11 +31,13 @@ import {
   type CreatedInvite,
   type CreditStatement,
   type Estimate,
+  type FeedbackList,
   type HeldReservationList,
   type InviteList,
   type Job,
   type LedgerEntry,
   type Library,
+  type StatisticsSummary,
   type TaskRequest,
   type Uuid,
 } from '@ai-hub/contracts';
@@ -41,15 +45,20 @@ import {
   createInvite,
   createProject,
   deleteAccountData,
+  deleteFeedback,
   deleteItem,
   deleteRunContent,
   findAccount,
   findRun,
   hashInvite,
   listConsents,
+  listFeedback,
   listHeld,
   listInvites,
+  listOwnFeedback,
+  listOwnStatistics,
   listRuns,
+  listStatisticsConsents,
   pauseRuns,
   readBudget,
   readCredits,
@@ -57,15 +66,18 @@ import {
   readLibrary,
   readLibraryContents,
   readPreview,
+  readStatistics,
   redeemInvite,
   reserveRequestId,
   reserveRun,
   revokeInvite,
   saveEstimate,
+  saveFeedback,
   saveInstruction,
   saveNote,
   saveUpload,
   setMemoryConsent,
+  setStatisticsConsent,
   settleHeld,
   StorageError,
   takeAttempt,
@@ -272,7 +284,7 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
     return account;
   };
 
-  /** For every change below /projects, /files, /artifacts, /instructions and /consents. */
+  /** For every change below /projects, /files, /artifacts, /instructions, /consents and /feedback. */
   const requireOwner = async (c: Request): Promise<Uuid> => {
     const { id } = await requireAccount(c);
     await limitAttempts(LIMITS.library, id);
@@ -300,7 +312,9 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
 
   const describeAccount = async (account: StoredAccount & SignedIn): Promise<Account> => {
     const consents = await listConsents(pool, account.id);
-    const consent = consents.findLast(({ revokedAt }) => revokedAt === null);
+    const isActive = ({ revokedAt }: StoredConsent): boolean => revokedAt === null;
+    const consent = consents.findLast(isActive);
+    const statistics = (await listStatisticsConsents(pool, account.id)).findLast(isActive);
     return {
       id: account.id,
       displayName: account.displayName,
@@ -310,6 +324,7 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
       consent: consent ? toConsent(consent) : null,
       credits: toBalance(await readCredits(pool, account.id, 0)),
       access: account.access,
+      statisticsConsent: statistics ? toConsent(statistics) : null,
     };
   };
 
@@ -454,6 +469,9 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
         artifact,
         contentBase64: contentBase64(artifact),
       })),
+      statisticsConsents: (await listStatisticsConsents(pool, account.id)).map(toConsent),
+      statistics: await listOwnStatistics(pool, account.id),
+      feedback: await listOwnFeedback(pool, account.id),
     };
     return c.json(data);
   });
@@ -514,6 +532,31 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
     const decision = await readBody(c, SetMemoryConsentRequestSchema);
     requireStorable(decision.consentVersion);
     return answerChange(c, ownerId, setMemoryConsent(pool, { ownerId, ...decision }));
+  });
+
+  routes.put('/consents/usage-statistics', async (c) => {
+    const account = await requireAccount(c);
+    await limitAttempts(LIMITS.library, account.id);
+    const decision = await readBody(c, SetStatisticsConsentRequestSchema);
+    requireStorable(decision.consentVersion);
+    await setStatisticsConsent(pool, { ownerId: account.id, ...decision });
+    return c.json(await describeAccount(account));
+  });
+
+  routes.post('/feedback', async (c) => {
+    const ownerId = await requireOwner(c);
+    const sent = await readBody(c, SendFeedbackRequestSchema);
+    requireStorable(sent.text, sent.consentVersion);
+    const { feedback, isNew } = await saveFeedback(pool, { ownerId, ...sent });
+    return c.json(feedback, isNew ? 201 : 200);
+  });
+
+  routes.delete('/feedback/:id', async (c) => {
+    const ownerId = await requireOwner(c);
+    const id = readId(c);
+    const { epoch } = await readBody(c, DeleteItemRequestSchema);
+    await deleteFeedback(pool, { ownerId, epoch, id });
+    return c.body(null, 204);
   });
 
   routes.delete('/files/:id', async (c) => {
@@ -763,6 +806,16 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
     const { usedCredits } = await readBody(c, SettleHeldRequestSchema);
     await settleHeld(pool, adminId, id, usedCredits);
     return answerHeld(c, adminId);
+  });
+
+  routes.get('/admin/beta/statistics', async (c) => {
+    const summary: StatisticsSummary = await readStatistics(pool, (await requireAdmin(c)).id);
+    return c.json(summary);
+  });
+
+  routes.get('/admin/beta/feedback', async (c) => {
+    const list: FeedbackList = { feedback: await listFeedback(pool, (await requireAdmin(c)).id) };
+    return c.json(list);
   });
 
   const answerInvites = async (c: Request, adminId: Uuid): Promise<Response> => {
