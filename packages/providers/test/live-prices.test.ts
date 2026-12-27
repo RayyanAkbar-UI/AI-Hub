@@ -687,7 +687,11 @@ describe('the folder src/live', () => {
       expect(text, file).not.toMatch(/api[_-]?key/i);
       const imports = [...text.matchAll(/from '([^']+)'/g)].map(([, name]) => name ?? '');
       expect(
-        imports.filter((name) => name !== '@ai-hub/contracts' && !name.startsWith('./')),
+        imports.filter(
+          // The second one only has the types and events that every adapter shares.
+          (name) =>
+            !['@ai-hub/contracts', '../provider.ts'].includes(name) && !name.startsWith('./'),
+        ),
         file,
       ).toEqual([]);
     }
@@ -709,6 +713,11 @@ describe('the folder src/live', () => {
       .filter((file) =>
         /['"/]live\/|from '[^']*\/live'/.test(readFileSync(join(root, file), 'utf8')),
       );
-    expect(users).toEqual(['packages/providers/test/live-prices.test.ts']);
+    expect(users.sort()).toEqual([
+      'packages/providers/test/invented-prices.ts',
+      'packages/providers/test/live-adapters.test.ts',
+      'packages/providers/test/live-prices.test.ts',
+      'packages/providers/test/live-stays-off.test.ts',
+    ]);
   });
 });
