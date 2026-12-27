@@ -1,7 +1,7 @@
 # ADR-026 — Spending limits, access, privacy and connections that stay off
 
 Date: 2026-12-27
-Status: proposed. Rayyan accepts it with the merge of P6-00.
+Status: accepted by Rayyan on 2026-12-27, with the merge of P6-00 (PR 64)
 Owner: Coordinator (P6-00), reviewed by QA
 
 ## Problem
