@@ -155,18 +155,25 @@ export const useWorkflows = (
     if (run) setInterrupted((current) => new Map(current).set(runId, run.revision));
   }, []);
 
-  const carryOn = useCallback(
-    (runId: Uuid, runEpoch: Uuid): void => {
-      const own = runner.current;
-      if (!own || active.current.has(runId)) return;
+  /** Waits for what `own` says about a run, once for each run. */
+  const watch = useCallback(
+    (own: WorkflowRunner, runId: Uuid, result: () => Promise<CarryResult>): void => {
+      if (runner.current !== own || active.current.has(runId)) return;
       active.current.add(runId);
-      void own.carryOn({ runId, epoch: runEpoch }).then((result) => {
+      void result().then((end) => {
         if (runner.current !== own) return;
         active.current.delete(runId);
-        note(runId, result);
+        note(runId, end);
       });
     },
     [note],
+  );
+  const carryOn = useCallback(
+    (runId: Uuid, runEpoch: Uuid): void => {
+      const own = runner.current;
+      if (own) watch(own, runId, () => own.carryOn({ runId, epoch: runEpoch }));
+    },
+    [watch],
   );
 
   // New runs, runs from before this page was loaded, and runs of other tabs that may be closed.
@@ -268,17 +275,18 @@ export const useWorkflows = (
               outcome.refusal = 'workflow_balance';
               return;
             }
-            const run = await runner.current?.create({
+            const own = runner.current;
+            if (!own) return;
+            // This tab has the run before another tab can see it and carry it on.
+            const { run, result } = await own.start({
               workflow,
               input,
               maxCharge,
               ...(planned && { planned }),
               epoch: now,
             });
-            if (!run) return;
             outcome.runId = run.id;
-            // At once, before another tab sees the run and carries it on.
-            carryOn(run.id, now);
+            watch(own, run.id, () => result);
           },
           null,
           { INVALID_INPUT: planned ? refusalOf : 'workflow_run_limit' },
@@ -286,7 +294,7 @@ export const useWorkflows = (
         if (isDone && outcome.refusal) await change(async () => undefined, outcome.refusal);
         return outcome.runId;
       },
-      [client, change, readBalance, carryOn],
+      [client, change, readBalance, watch],
     ),
     decide: useCallback(
       async ({ id, revision }, stepId, decision) => {

@@ -103,3 +103,4 @@ Phase 6, approved by COORD on 2026-12-27. Not founder approvals.
 | Task | File | Approved change |
 |---|---|---|
 | P6-00 | `packages/server-client/src/client.ts`, `apps/web-demo/e2e-server` (`people-and-faults.spec.ts`, `tasks-under-control.spec.ts`) | Made by COORD: a file of a task that is still going on can be opened at once, and two tests no longer depend on the speed of the computer |
+| P6-00 | `packages/workflow/src/runner.ts` and its test, `apps/web-demo/src/use-workflows.ts`, `docs/decisions/ADR-022` | Made by COORD: a new workflow run stays in the tab that started it |
