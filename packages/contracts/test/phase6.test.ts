@@ -269,10 +269,12 @@ describe('privacy', () => {
     const own = { id: uuid(1), rating: 4, text: '', createdAt: at };
     expect(accepts(OwnFeedbackListSchema, { feedback: [own] })).toBe(true);
     expect(accepts(OwnFeedbackListSchema, { feedback: [item] })).toBe(false);
-    // Only the export names the explanation, and it always does.
+    // Only the export can name the explanation, and never one half of it.
     const exported = { ...own, consentVersion: 'feedback-1', displayedLocale: 'id' };
     expect(accepts(ExportedFeedbackSchema, exported)).toBe(true);
-    expect(accepts(ExportedFeedbackSchema, own)).toBe(false);
+    expect(accepts(ExportedFeedbackSchema, own)).toBe(true);
+    expect(accepts(ExportedFeedbackSchema, { ...own, consentVersion: 'feedback-1' })).toBe(false);
+    expect(accepts(ExportedFeedbackSchema, { ...own, displayedLocale: 'id' })).toBe(false);
     expect(accepts(OwnFeedbackListSchema, { feedback: [exported] })).toBe(false);
     expect(accepts(FeedbackListSchema, { feedback: [{ ...item, ownerId: uuid(2) }] })).toBe(false);
     expect(accepts(FeedbackListSchema, { feedback: [{ ...item, createdAt: at }] })).toBe(false);

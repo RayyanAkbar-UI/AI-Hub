@@ -1,5 +1,6 @@
 import {
   AccountExportSchema,
+  EXPORT_EXPLANATIONS,
   AccountSchema,
   AiHubError,
   type Account,
@@ -618,7 +619,9 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
       const client = requireClient();
       const server = await repeat(() =>
         withAccount(client.account, 'shared', () =>
-          http.send('GET', '/me/data', { schema: AccountExportSchema }),
+          http.send('GET', `/me/data?include=${EXPORT_EXPLANATIONS}`, {
+            schema: AccountExportSchema,
+          }),
         ),
       );
       const {

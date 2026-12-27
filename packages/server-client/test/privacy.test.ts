@@ -43,6 +43,25 @@ describe.skipIf(!canRunPostgres)(
         [accountId, daysAgo],
       );
 
+    it('exports feedback with its explanation, and also from a server of contract 2.10.0', async () => {
+      const { profile, tab, epoch } = await open();
+      const sent = await tab.session.privacy.sendFeedback(
+        { id: randomUUID(), rating: 4, text: 'Jelas' },
+        text,
+      );
+      const older = await profile.openTab({
+        // Such a server does not know the question, and answers as if it was not there.
+        through: (send) => (input, init) =>
+          send(typeof input === 'string' ? input.replace(/\?include=.*$/, '') : input, init),
+      });
+      for (const isOver of [false, true]) {
+        if (isOver) await endAccess(tab.client().account.id, 1);
+        expect((await tab.session.exportData()).server.feedback).toEqual([{ ...sent, ...text }]);
+        expect((await older.session.exportData()).server.feedback).toEqual([sent]);
+      }
+      expect(tab.client().account.epoch).toBe(epoch);
+    });
+
     it('switches statistics on and off, also if an answer is lost, in every tab', async () => {
       const { profile, tab } = await open();
       const other = await profile.openTab();

@@ -53,7 +53,7 @@ All adapters implement declared supported subset; unsupported returns typed erro
 | GET /feedback | what the person has sent and not deleted, the newest first; also after the end of the access (ADR-026) |
 | POST /feedback; DELETE /feedback/:id | voluntary rating/text, owner only; nothing is added to it. The first answer is 201 with the feedback, the same request again gets 200, and the same ID with another rating or text is refused with 409. Deleting answers 204 (ADR-026) |
 | PUT /consents/usage-statistics | opt-in; withdrawing deletes what was counted; answers like GET /me (ADR-026) |
-| GET/DELETE /me/data | data export / deletion workflow with verified user |
+| GET/DELETE /me/data | data export / deletion workflow with verified user. `GET /me/data?include=feedback-explanation` adds `consentVersion` and `displayedLocale` to each piece of feedback. Any other value, or the parameter twice, is refused with 400. |
 | POST /admin/beta/pause | admin only, audited; answers like GET /admin/beta/budget. A pause ends only if the ledger adds up (ADR-026) |
 | POST /admin/beta/invites | admin only, cap, hashed unique invite, expiry |
 | POST /admin/beta/invites/:id/revoke | admin only; ends the access, its sessions and its unfinished tasks, or makes an unused invite useless; answers like GET /admin/beta/invites (ADR-026) |

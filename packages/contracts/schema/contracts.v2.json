@@ -11211,9 +11211,7 @@
               "id",
               "rating",
               "text",
-              "createdAt",
-              "consentVersion",
-              "displayedLocale"
+              "createdAt"
             ],
             "additionalProperties": false
           }
@@ -23123,9 +23121,7 @@
               "id",
               "rating",
               "text",
-              "createdAt",
-              "consentVersion",
-              "displayedLocale"
+              "createdAt"
             ],
             "additionalProperties": false
           }

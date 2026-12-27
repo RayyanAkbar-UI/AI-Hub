@@ -297,11 +297,18 @@ export const SendFeedbackRequestSchema = z.strictObject({
 });
 export type SendFeedbackRequest = z.infer<typeof SendFeedbackRequestSchema>;
 
-/** In the export of the person, with the explanation that they read before they sent it. */
+/**
+ * In the export of the person. The explanation that they read before they sent it comes with it only
+ * if the page asks for that (see `EXPORT_EXPLANATIONS`), and a server of 2.10.0 does not know it.
+ */
 export const ExportedFeedbackSchema = FeedbackSchema.extend({
-  consentVersion: ConsentRecordSchema.shape.consentVersion,
-  displayedLocale: LocaleSchema,
-});
+  consentVersion: ConsentRecordSchema.shape.consentVersion.optional(),
+  displayedLocale: LocaleSchema.optional(),
+}).refine(
+  ({ consentVersion, displayedLocale }) =>
+    (consentVersion === undefined) === (displayedLocale === undefined),
+  { error: 'The version and the language of an explanation belong together' },
+);
 export type ExportedFeedback = z.infer<typeof ExportedFeedbackSchema>;
 
 /** GET /admin/beta/feedback, without the person. The newest one comes first. */

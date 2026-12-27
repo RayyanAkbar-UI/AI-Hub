@@ -3,6 +3,7 @@ import {
   AccountSchema,
   BETA_LIMITS,
   ErrorSchema,
+  EXPORT_EXPLANATIONS,
   FeedbackListSchema,
   FeedbackSchema,
   OwnFeedbackListSchema,
@@ -15,6 +16,7 @@ import { createPool, type Pool } from '@ai-hub/storage';
 import { canRunPostgres } from '@ai-hub/storage/test-cluster';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { createTestServer, start, taskRequest, type Person, type TestServer } from './support.ts';
 
 const HOURS = BETA_LIMITS.contentDays * 24;
@@ -278,8 +280,7 @@ describe.skipIf(!canRunPostgres)('privacy', { timeout: 60_000 }, () => {
     expect([again.status, await again.json()]).toEqual([200, feedback]);
     const other = await sendFeedback(person, id, { rating: 1 });
     expect(await refusalOf(other)).toEqual([409, 'INVALID_INPUT', undefined]);
-    // The export also names the explanation that the person read, and no other answer does.
-    expect((await exportOf(person)).feedback).toEqual([{ ...feedback, ...consent }]);
+    expect((await exportOf(person)).feedback).toEqual([feedback]);
 
     const listed = async () =>
       FeedbackListSchema.parse(await admin.json('GET', '/admin/beta/feedback')).feedback;
@@ -342,6 +343,45 @@ describe.skipIf(!canRunPostgres)('privacy', { timeout: 60_000 }, () => {
     const { epoch } = person.account;
     expect((await person.send('DELETE', `/feedback/${ids[1]}`, { epoch })).status).toBe(204);
     expect((await listOf(person)).map(({ id }) => id)).toEqual([ids[0]]);
+  });
+
+  it('keeps the export readable for a page of contract 2.10.0, also after the access has ended', async () => {
+    /** As 2.10.0 had it. It must not follow later changes of the contract. */
+    const FeedbackOf210 = z.strictObject({
+      id: z.uuid(),
+      rating: z.int().min(1).max(5),
+      text: z.string().trim().max(2_000),
+      createdAt: z.iso.datetime(),
+    });
+    const KEYS_OF_210 = [
+      ...['account', 'artifacts', 'consents', 'email', 'feedback', 'files', 'instructions'],
+      ...['ledger', 'memoryConsents', 'notes', 'projects', 'runs', 'statistics'],
+      'statisticsConsents',
+    ];
+    const person = await server.addPerson();
+    expect((await sendFeedback(person, randomUUID())).status).toBe(201);
+    for (const isOver of [false, true]) {
+      if (isOver) {
+        await owner.query(
+          "UPDATE accounts SET access_ends_at = now() - interval '1 hour' WHERE id = $1",
+          [person.account.id],
+        );
+      }
+      const old = await person.json<AccountExport>('GET', '/me/data');
+      expect(Object.keys(old).sort()).toEqual(KEYS_OF_210);
+      expect(z.array(FeedbackOf210).length(1).safeParse(old.feedback).error).toBeUndefined();
+      for (const query of [
+        'include=',
+        'include=something-else',
+        `include=${EXPORT_EXPLANATIONS}&include=${EXPORT_EXPLANATIONS}`,
+      ]) {
+        const refused = await person.send('GET', `/me/data?${query}`);
+        expect(await refusalOf(refused), query).toEqual([400, 'INVALID_INPUT', undefined]);
+      }
+      // A newer page asks for the explanation that the person read.
+      const asked = await person.json('GET', `/me/data?include=${EXPORT_EXPLANATIONS}`);
+      expect(AccountExportSchema.parse(asked).feedback).toMatchObject([consent]);
+    }
   });
 
   it('says why no more feedback can be sent', async () => {

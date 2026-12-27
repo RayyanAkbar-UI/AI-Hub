@@ -1,4 +1,5 @@
 import {
+  EXPORT_EXPLANATIONS,
   AiHubError,
   CreateEstimateRequestSchema,
   CreateInviteRequestSchema,
@@ -445,6 +446,9 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
 
   routes.get('/me/data', async (c) => {
     const account = await requireAccount(c);
+    const include = c.req.queries('include');
+    const withExplanations = include?.length === 1 && include[0] === EXPORT_EXPLANATIONS;
+    if (include && !withExplanations) throw new Refusal('INVALID_INPUT');
     const { entries } = await readCredits(pool, account.id);
     const { library, contentOf } = await readLibraryContents(pool, account.id);
     const { projects, notes, instructions, memoryConsents, files, artifacts } = toLibrary(
@@ -473,7 +477,9 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
       })),
       statisticsConsents: (await listStatisticsConsents(pool, account.id)).map(toConsent),
       statistics: await listOwnStatistics(pool, account.id),
-      feedback: await exportOwnFeedback(pool, account.id),
+      feedback: withExplanations
+        ? await exportOwnFeedback(pool, account.id)
+        : await listOwnFeedback(pool, account.id),
     };
     return c.json(data);
   });

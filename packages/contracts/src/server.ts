@@ -236,6 +236,12 @@ export const SetMemoryConsentRequestSchema = z.strictObject({
 });
 export type SetMemoryConsentRequest = z.infer<typeof SetMemoryConsentRequestSchema>;
 
+/**
+ * The value of `include` with which GET /me/data adds the explanation to each piece of feedback. A
+ * page of contract 2.10.0 refuses fields that it does not know, so the normal answer has none.
+ */
+export const EXPORT_EXPLANATIONS = 'feedback-explanation';
+
 /** GET /me/data: all content the server stores about the person. ADR-007 names what is left out. */
 export const AccountExportSchema = z.strictObject({
   account: AccountSchema,
@@ -258,7 +264,7 @@ export const AccountExportSchema = z.strictObject({
   /** Came with contract 2.10.0. Absent while the server does not store them. */
   statisticsConsents: z.array(ConsentRecordSchema).optional(),
   statistics: z.array(UsageStatisticSchema).optional(),
-  /** With the version and the language of the explanation since contract 2.11.0. */
+  /** With the explanation if the page asked for it. Came with contract 2.11.0. */
   feedback: z.array(ExportedFeedbackSchema).optional(),
 });
 export type AccountExport = z.infer<typeof AccountExportSchema>;
