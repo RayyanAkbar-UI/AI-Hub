@@ -216,6 +216,7 @@ describe.skipIf(!canRunPostgres)(
         'GET /models': ['/models'],
         'GET /credits': ['/credits'],
         'GET /library': ['/library'],
+        'GET /feedback': ['/feedback'],
         'GET /runs/:id': [`/runs/${waiting.id}`],
         'GET /files/:id/download': [`/files/${fileId}/download`],
         'GET /artifacts/:id/download': [`/artifacts/${artifactId}/download`],

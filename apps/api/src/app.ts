@@ -37,6 +37,7 @@ import {
   type Job,
   type LedgerEntry,
   type Library,
+  type OwnFeedbackList,
   type StatisticsSummary,
   type TaskRequest,
   type Uuid,
@@ -46,6 +47,7 @@ import {
   createProject,
   deleteAccountData,
   deleteFeedback,
+  exportOwnFeedback,
   deleteItem,
   deleteRunContent,
   findAccount,
@@ -471,7 +473,7 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
       })),
       statisticsConsents: (await listStatisticsConsents(pool, account.id)).map(toConsent),
       statistics: await listOwnStatistics(pool, account.id),
-      feedback: await listOwnFeedback(pool, account.id),
+      feedback: await exportOwnFeedback(pool, account.id),
     };
     return c.json(data);
   });
@@ -541,6 +543,12 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
     requireStorable(decision.consentVersion);
     await setStatisticsConsent(pool, { ownerId: account.id, ...decision });
     return c.json(await describeAccount(account));
+  });
+
+  routes.get('/feedback', async (c) => {
+    const { id } = await requireAccount(c);
+    const list: OwnFeedbackList = { feedback: (await listOwnFeedback(pool, id)).reverse() };
+    return c.json(list);
   });
 
   routes.post('/feedback', async (c) => {

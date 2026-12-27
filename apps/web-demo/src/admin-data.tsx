@@ -2,8 +2,10 @@ import type {
   BudgetStatus,
   CreatedInvite,
   CreateInviteRequest,
+  FeedbackList,
   HeldReservation,
   InviteSummary,
+  StatisticsSummary,
   Uuid,
 } from '@ai-hub/contracts';
 import { formatTimestamp } from '@ai-hub/i18n';
@@ -21,6 +23,8 @@ export interface Administration {
   readonly readInvites: () => Promise<readonly InviteSummary[]>;
   readonly createInvite: (input: CreateInviteRequest) => Promise<CreatedInvite>;
   readonly revoke: (id: Uuid) => Promise<readonly InviteSummary[]>;
+  readonly readStatistics: () => Promise<StatisticsSummary>;
+  readonly readFeedback: () => Promise<FeedbackList['feedback']>;
 }
 
 export interface Loaded<T> {

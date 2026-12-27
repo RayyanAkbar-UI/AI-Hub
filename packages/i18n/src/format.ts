@@ -22,6 +22,12 @@ export const formatMicroIdr = (locale: Locale, amount: MicroIdr): string => {
   }).format(decimal);
 };
 
+/** A calendar day without a time, such as `2026-12-27`. It is the same day in every time zone. */
+export const formatDay = (locale: Locale, day: string): string =>
+  new Intl.DateTimeFormat(FORMAT_LOCALE[locale], { dateStyle: 'medium', timeZone: 'UTC' }).format(
+    new Date(`${day}T00:00:00Z`),
+  );
+
 /** The time zone is always shown, because timestamps are stored in UTC. */
 export const formatTimestamp = (
   locale: Locale,

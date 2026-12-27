@@ -5,6 +5,7 @@ import {
   ErrorSchema,
   FeedbackListSchema,
   FeedbackSchema,
+  OwnFeedbackListSchema,
   StatisticsSummarySchema,
   type AccountExport,
   type Library,
@@ -277,7 +278,8 @@ describe.skipIf(!canRunPostgres)('privacy', { timeout: 60_000 }, () => {
     expect([again.status, await again.json()]).toEqual([200, feedback]);
     const other = await sendFeedback(person, id, { rating: 1 });
     expect(await refusalOf(other)).toEqual([409, 'INVALID_INPUT', undefined]);
-    expect((await exportOf(person)).feedback).toEqual([feedback]);
+    // The export also names the explanation that the person read, and no other answer does.
+    expect((await exportOf(person)).feedback).toEqual([{ ...feedback, ...consent }]);
 
     const listed = async () =>
       FeedbackListSchema.parse(await admin.json('GET', '/admin/beta/feedback')).feedback;
@@ -291,6 +293,55 @@ describe.skipIf(!canRunPostgres)('privacy', { timeout: 60_000 }, () => {
       expect((await person.send('DELETE', `/feedback/${id}`, { epoch })).status).toBe(204);
     }
     expect(await listed()).not.toContainEqual(expect.objectContaining({ id }));
+  });
+
+  it('answers a sign-in that meets the deletion of its account like one of an unknown account', async () => {
+    const { account, email, password } = await server.addPerson();
+    const signIn = (address: string) =>
+      server.browser().send('POST', '/auth/sign-in', { email: address, password });
+    const client = await owner.connect();
+    try {
+      // The password is still right, but the session has to wait for the end of the deletion.
+      await client.query('BEGIN');
+      await client.query('DELETE FROM auth."user" WHERE id = $1', [account.id]);
+      const answer = signIn(email);
+      await expect
+        .poll(
+          async () =>
+            (await owner.query("SELECT FROM pg_stat_activity WHERE wait_event_type = 'Lock'"))
+              .rowCount,
+        )
+        .toBe(1);
+      await client.query('COMMIT');
+      const [met, unknown] = [await answer, await signIn('nobody@example.test')];
+      expect(met.headers.getSetCookie()).toEqual([]);
+      const refusal = await refusalOf(met);
+      expect(refusal).toEqual([400, 'INVALID_INPUT', undefined]);
+      expect(refusal).toEqual(await refusalOf(unknown));
+    } finally {
+      client.release();
+    }
+  });
+
+  it('shows people their own feedback, the newest first, also after the access has ended', async () => {
+    const [person, stranger] = [await server.addPerson(), await server.addPerson()];
+    const listOf = async (one: Person) =>
+      OwnFeedbackListSchema.parse(await one.json('GET', '/feedback')).feedback;
+    expect(await listOf(person)).toEqual([]);
+    const ids = [randomUUID(), randomUUID()] as const;
+    for (const id of ids) expect((await sendFeedback(person, id)).status).toBe(201);
+    expect((await listOf(person)).map(({ id }) => id)).toEqual(ids.toReversed());
+    expect((await exportOf(person)).feedback?.map(({ id }) => id)).toEqual(ids);
+    expect(await listOf(stranger)).toEqual([]);
+    expect(await listOf(server.admin)).toEqual([]);
+
+    await owner.query(
+      "UPDATE accounts SET access_ends_at = now() - interval '1 hour' WHERE id = $1",
+      [person.account.id],
+    );
+    const { epoch } = person.account;
+    expect((await person.send('DELETE', `/feedback/${ids[1]}`, { epoch })).status).toBe(204);
+    expect((await listOf(person)).map(({ id }) => id)).toEqual([ids[0]]);
   });
 
   it('says why no more feedback can be sent', async () => {

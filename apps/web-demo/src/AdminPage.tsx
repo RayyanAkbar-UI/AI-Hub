@@ -12,6 +12,7 @@ import {
 } from './admin-data.tsx';
 import { AdminHeld } from './AdminHeld.tsx';
 import { AdminInvites } from './AdminInvites.tsx';
+import { AdminFeedback, AdminTotals } from './AdminVoluntary.tsx';
 import { ConfirmDialog } from './Modal.tsx';
 import { usePreferences } from './preferences.tsx';
 import { failureMessage, failureOf } from './reason-text.ts';
@@ -238,6 +239,8 @@ export const AdminPage = ({ administration }: { readonly administration: Adminis
   const budget = useLoaded(administration.readBudget);
   const held = useLoaded(administration.readHeld);
   const invites = useLoaded(administration.readInvites);
+  const totals = useLoaded(administration.readStatistics);
+  const feedback = useLoaded(administration.readFeedback);
   const reloadAmounts = (): void => {
     void budget.reload();
     void held.reload();
@@ -253,6 +256,8 @@ export const AdminPage = ({ administration }: { readonly administration: Adminis
           onClick={() => {
             reloadAmounts();
             void invites.reload();
+            void totals.reload();
+            void feedback.reload();
           }}
         >
           <RefreshCw size={16} aria-hidden="true" />
@@ -268,6 +273,8 @@ export const AdminPage = ({ administration }: { readonly administration: Adminis
         limit={budget.value?.limit ?? null}
         onChanged={reloadAmounts}
       />
+      <AdminTotals data={totals} />
+      <AdminFeedback data={feedback} />
     </>
   );
 };

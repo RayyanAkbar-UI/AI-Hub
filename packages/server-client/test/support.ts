@@ -80,6 +80,8 @@ export const createProfile = (server: TestServer) => {
   /** Accounts whose data this browser fails to delete. */
   const stuckStores = new Set<Uuid>();
   const tabs: Tab[] = [];
+  /** How far the clock of this computer is ahead of the server's. */
+  const clock = { aheadMs: 0 };
   let onDelete: ((epoch: Uuid) => void) | undefined;
   let requested: { readonly path: RegExp; readonly call: () => void } | undefined;
   let answered: typeof requested;
@@ -225,6 +227,7 @@ export const createProfile = (server: TestServer) => {
           return [...storage.keys()];
         },
       },
+      now: () => new Date(Date.now() + clock.aheadMs),
       // Faults are repeated at once, but the limit for a silent server is not reached.
       wait: (milliseconds, signal) =>
         new Promise((resolve) => {
@@ -260,6 +263,7 @@ export const createProfile = (server: TestServer) => {
     brokenStores,
     stuckStores,
     brokenStorage,
+    clock,
     fail: (path: RegExp, trouble: Trouble, times = 1): void => {
       faults.push({ path, trouble, remaining: times });
     },

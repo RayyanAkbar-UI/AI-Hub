@@ -688,7 +688,7 @@ export const id = {
     'Paling sedikit 12 karakter. Jangan gunakan kata sandi dari layanan lain. Kata sandi yang lupa tidak dapat dipulihkan.',
   'server.consentTitle': 'Data Anda di server ini',
   'server.consentBody':
-    'Server menyimpan nama samaran, alamat email contoh, persetujuan ini, proyek Anda, jawaban simulasi (teks jawaban obrolan sementara dihapus paling lambat 10 menit setelah tugas selesai, atau saat server dijalankan lagi), berkas yang dibuat oleh tugas, dan catatan kredit. Catatan proyek, berkas, dan instruksi khusus hanya disimpan setelah Anda menyetujuinya secara terpisah. Pertanyaan yang Anda tulis untuk sebuah tugas dikirim ke server untuk dijalankan, tetapi tidak disimpan di sana. Anda dapat mengekspor dan menghapus data Anda kapan saja.',
+    'Server menyimpan nama samaran, alamat email contoh, persetujuan ini, proyek Anda, jawaban simulasi (teks jawaban obrolan sementara dihapus paling lambat 10 menit setelah tugas selesai, atau saat server dijalankan lagi), berkas yang dibuat oleh tugas, dan catatan kredit. Catatan proyek, berkas, dan instruksi khusus hanya disimpan setelah Anda menyetujuinya secara terpisah. Statistik pemakaian hanya dicatat jika Anda mengizinkannya, dan masukan hanya disimpan jika Anda mengirimnya. Pertanyaan yang Anda tulis untuk sebuah tugas dikirim ke server untuk dijalankan, tetapi tidak disimpan di sana. Anda dapat mengekspor dan menghapus data Anda kapan saja. Server menghapus akun beserta isinya {after, number} hari setelah akses berakhir. Catatan kredit dan bukti persetujuan tetap disimpan dengan nomor acak akun.',
   'server.consentAgree': 'Saya setuju dan hanya akan memakai data contoh.',
   'server.redeem': 'Buat akun',
   'server.signIn': 'Masuk',
@@ -782,16 +782,16 @@ export const id = {
     'Tugas yang sedang berjalan tetap diselesaikan di server. Tugas yang dijeda berhenti {minutes, number} menit setelah jedanya dimulai jika tidak dilanjutkan. Tindakan yang menunggu persetujuan Anda tidak dilakukan jika Anda tidak menyetujuinya tepat waktu.',
   'server.exportTitle': 'Ekspor data Anda',
   'server.exportBody':
-    'Satu berkas JSON berisi data akun di server, termasuk proyek, catatan, instruksi khusus, dan isi semua berkas yang disimpan, serta percakapan, alur kerja, dan jadwal di peramban ini. Berkas itu tidak dienkripsi.',
+    'Satu berkas JSON berisi data akun di server, termasuk proyek, catatan, instruksi khusus, masukan, statistik pemakaian, dan isi semua berkas yang disimpan, serta percakapan, alur kerja, dan jadwal di peramban ini. Berkas itu tidak dienkripsi.',
   'server.exportAction': 'Unduh data saya',
   'server.exportDone': 'Data Anda telah diunduh.',
   'server.deleteTitle': 'Hapus akun',
   'server.deleteIntro':
-    'Akun dihapus dari server beserta proyek, catatan, dan berkasnya. Setelah server memastikannya, data akun ini dihapus dari peramban ini. Data di peramban lain tidak ikut terhapus.',
+    'Akun dihapus dari server beserta proyek, catatan, berkas, masukan, dan statistik pemakaiannya. Setelah server memastikannya, data akun ini dihapus dari peramban ini. Data di peramban lain tidak ikut terhapus.',
   'server.deleteAction': 'Hapus akun saya',
   'server.deleteAsk': 'Hapus akun ini?',
   'server.deleteWhat':
-    'Nama, alamat email, kata sandi, sesi, jawaban, proyek, catatan, berkas, dan instruksi khusus di server, serta percakapan, alur kerja, dan jadwal di peramban ini akan dihapus. Anda tidak dapat masuk lagi. Tindakan ini tidak dapat dibatalkan.',
+    'Nama, alamat email, kata sandi, sesi, jawaban, proyek, catatan, berkas, instruksi khusus, masukan, dan statistik pemakaian di server, serta percakapan, alur kerja, dan jadwal di peramban ini akan dihapus. Anda tidak dapat masuk lagi. Tindakan ini tidak dapat dibatalkan.',
   'server.deleteKept':
     'Server tetap menyimpan catatan kredit, versi, bahasa, dan waktu persetujuan, serta catatan bahwa akun dihapus. Semuanya hanya memakai nomor acak akun. Tanda bahwa undangan sudah dipakai dan penghitung percobaan masuk juga tetap ada.',
   'server.deleteRunning':
@@ -807,7 +807,7 @@ export const id = {
   'server.resetAction': 'Hapus data di peramban ini',
   'server.resetTitle': 'Hapus data di peramban ini?',
   'server.resetBody':
-    'Percakapan, draf, alur kerja, dan jadwal akun ini di peramban ini akan dihapus. Akun, proyek, catatan, berkas, instruksi khusus, jawaban di server, dan kredit tetap ada. Bahasa kembali ke Bahasa Indonesia, tema kembali ke gelap, dan pengenalan ditampilkan lagi. Tindakan ini tidak dapat dibatalkan.',
+    'Percakapan, draf, alur kerja, dan jadwal akun ini di peramban ini akan dihapus. Akun, proyek, catatan, berkas, instruksi khusus, masukan, statistik pemakaian, jawaban di server, dan kredit tetap ada. Bahasa kembali ke Bahasa Indonesia, tema kembali ke gelap, dan pengenalan ditampilkan lagi. Tindakan ini tidak dapat dibatalkan.',
   'server.resetDone': 'Data di peramban ini telah dihapus.',
   'server.resetElsewhere': 'Data di peramban ini telah dihapus di tab lain.',
   'server.resetElsewhereStopped':
@@ -1310,19 +1310,19 @@ export const id = {
   'access.daysLeft': '{days, plural, other {Tersisa {days, number} hari.}}',
   'access.lastDay': 'Tersisa kurang dari 24 jam.',
   'access.afterEnd':
-    'Setelah itu Anda tidak dapat lagi menjalankan tugas atau menambah isi di server. Sampai {time}, Anda masih dapat masuk untuk membaca, mengekspor, dan menghapus data Anda.',
+    'Setelah itu Anda tidak dapat lagi menjalankan tugas atau menambah isi di server. Sampai {time}, Anda masih dapat masuk untuk membaca, mengekspor, dan menghapus data Anda. Sesudahnya, server menghapus akun Anda beserta isinya.',
   'access.noEnd': 'Akses pengelola tidak memiliki batas waktu.',
   'access.expired': 'Akses Anda berakhir pada {time}.',
   'access.revoked': 'Akses Anda diakhiri oleh pengelola pada {time}.',
   'access.stillWorks':
-    'Anda tidak dapat lagi menjalankan tugas atau menambah isi di server. Sampai {time}, Anda masih dapat membaca, mengekspor, dan menghapus data Anda.',
+    'Anda tidak dapat lagi menjalankan tugas atau menambah isi di server. Sampai {time}, Anda masih dapat membaca, mengekspor, dan menghapus data Anda. Sesudahnya, server menghapus akun Anda beserta isinya.',
   'access.soon': 'Akses Anda berakhir pada {time}. Ekspor data yang ingin Anda simpan.',
   'access.toAccount': 'Buka halaman Akun',
   'access.noTask': 'Tugas baru tidak dapat dijalankan, karena akses Anda telah berakhir.',
   'access.noAdding':
     'Akses Anda telah berakhir, jadi tidak ada yang dapat ditambahkan di sini. Anda masih dapat membaca dan menghapus.',
   'access.length':
-    'Akses penguji berlaku {days, number} hari sejak akun dibuat. Setelah itu akun masih dapat dibuka selama {after, number} hari untuk membaca, mengekspor, dan menghapus data.',
+    'Akses penguji berlaku {days, number} hari sejak akun dibuat. Setelah itu akun masih dapat dibuka selama {after, number} hari untuk membaca, mengekspor, dan menghapus data. Kemudian server menghapus akun beserta isinya.',
   'reason.accessEnded':
     'Akses Anda telah berakhir. Anda masih dapat membaca, mengekspor, dan menghapus data Anda.',
   'reason.openRuns':
@@ -1337,7 +1337,7 @@ export const id = {
   'reason.contentDeleted': 'Teks jawaban ini sudah dihapus dari server.',
   'nav.admin': 'Pengelolaan',
   'admin.intro':
-    'Kelola batas kredit, jeda, dan undangan. Semua angka berasal dari server dan hanya simulasi. Halaman ini tidak menampilkan nama, alamat, pertanyaan, jawaban, atau berkas siapa pun.',
+    'Kelola batas kredit, jeda, dan undangan, serta baca masukan dan statistik. Semua angka berasal dari server dan hanya simulasi. Halaman ini tidak menampilkan nama, alamat, pertanyaan, jawaban, atau berkas siapa pun.',
   'admin.loading': 'Memuat data dari server…',
   'admin.loadFailed': 'Data ini tidak dapat dibaca dari server.',
   'admin.asOf': 'Data dari server pada {time}.',
@@ -1442,4 +1442,76 @@ export const id = {
     'Server belum memastikan hasilnya. Jika daftar sudah menunjukkan bahwa aksesnya berakhir, server menghentikan sisa tugasnya sendiri dalam waktu singkat. Jika belum, coba lagi.',
   'server.limitReached':
     'Kredit demo Anda tidak cukup untuk tugas ini, atau batas untuk semua orang telah tercapai. Pilih tugas yang lebih kecil atau lihat halaman Kredit.',
+  'statistics.title': 'Statistik pemakaian',
+  'statistics.ask': 'Bolehkah kami menghitung pemakaian Anda?',
+  'statistics.what':
+    'Untuk setiap tugas yang dimulai setelah Anda setuju, kami mencatat: hari, jenis tugas, mode, hasil akhirnya, lamanya, dan jumlah kredit. Catatan memakai nomor acak, bukan nama Anda.',
+  'statistics.not':
+    'Pertanyaan, jawaban, berkas, alamat, dan nama model tidak dicatat. Obrolan sementara tidak pernah dihitung.',
+  'statistics.who':
+    'Pengelola melihat berapa orang yang setuju dan jumlah pemakaian dari sedikitnya {count, number} orang, tidak pernah catatan satu orang. Karena pesertanya sedikit, perubahan jumlah kadang masih dapat memberi petunjuk tentang seseorang.',
+  'statistics.keep':
+    'Catatan dihapus setelah {days, number} hari, saat akun Anda dihapus, atau segera saat Anda mematikannya. Pilihan ini tidak memengaruhi hal lain.',
+  'statistics.yes': 'Ya, hitung pemakaian saya',
+  'statistics.no': 'Tidak',
+  'statistics.isOff': 'Pemakaian Anda tidak dihitung.',
+  'statistics.isOn': 'Pemakaian Anda dihitung sejak {time}.',
+  'statistics.stop': 'Matikan dan hapus catatan',
+  'statistics.onDone': 'Pemakaian Anda mulai dihitung.',
+  'statistics.admin': 'Pemakaian pengelola tidak pernah dihitung.',
+  'statistics.offDone': 'Statistik dimatikan dan semua catatan pemakaian Anda telah dihapus.',
+  'nav.feedback': 'Masukan',
+  'feedback.sendTitle': 'Kirim masukan',
+  'feedback.sent':
+    'Yang dikirim hanya nilai dan teks yang Anda tulis di sini, serta versi dan bahasa penjelasan ini. Percakapan, berkas, dan data teknis tidak disertakan.',
+  'feedback.reader':
+    'Pengelola membacanya dengan harinya, tanpa nama Anda. Jika tulisan Anda menunjukkan siapa Anda, pembaca dapat mengenali Anda.',
+  'feedback.careful': 'Jangan menulis data pribadi, kata sandi, atau hal rahasia.',
+  'feedback.keep': 'Masukan disimpan sampai Anda menghapusnya atau sampai isi akun Anda dihapus.',
+  'feedback.rating': 'Seberapa berguna AI Hub bagi Anda?',
+  'feedback.rate1': '1, tidak berguna',
+  'feedback.rate2': '2, kurang berguna',
+  'feedback.rate3': '3, cukup berguna',
+  'feedback.rate4': '4, berguna',
+  'feedback.rate5': '5, sangat berguna',
+  'feedback.text': 'Tulisan Anda (boleh dikosongkan)',
+  'feedback.length': '{used, number} dari {limit, number} karakter',
+  'feedback.noRating': 'Pilih nilai dulu.',
+  'feedback.tooLong': 'Teks terlalu panjang. Paling banyak {limit, number} karakter.',
+  'feedback.sendDone': 'Masukan Anda telah dikirim.',
+  'feedback.sendUnsure':
+    'Server tidak menjawab, jadi belum jelas apakah masukan ini sudah diterima. Kirim lagi: masukan yang sama tidak disimpan dua kali.',
+  'feedback.mineTitle': 'Masukan yang Anda kirim',
+  'feedback.mineNone': 'Tidak ada masukan yang tersimpan.',
+  'feedback.noWords': 'Tanpa tulisan',
+  'feedback.delete': 'Hapus masukan dari {time}',
+  'feedback.deleteAsk': 'Hapus masukan ini?',
+  'feedback.deleteWhat':
+    'Masukan ini dihapus dari server, juga untuk pengelola. Pengelola mungkin sudah membacanya. Tindakan ini tidak dapat dibatalkan.',
+  'feedback.deleteConfirm': 'Hapus masukan',
+  'feedback.deleteDone': 'Masukan telah dihapus.',
+  'admin.totalsTitle': 'Statistik pemakaian',
+  'admin.totalsPeople':
+    '{people, plural, =0 {Belum ada penguji yang setuju pemakaiannya dihitung.} other {{people, number} penguji setuju pemakaiannya dihitung.}}',
+  'admin.totalsRules':
+    'Hanya hari yang sudah selesai (menurut UTC) yang dihitung, paling lama {days, number} hari ke belakang. Kelompok dengan kurang dari {count, number} orang tidak ditampilkan.',
+  'admin.totalsHeld':
+    'Tugas dengan pemakaian yang tidak diketahui dihitung dengan 0 kredit, juga setelah pemakaiannya dibukukan.',
+  'admin.totalsHint':
+    'Angka ini tidak menyebut siapa pun, tetapi perubahannya dapat memberi petunjuk tentang seseorang.',
+  'admin.totalsNone': 'Belum ada kelompok yang dapat ditampilkan.',
+  'admin.totalsPersons': 'Orang',
+  'admin.totalsTasks': 'Tugas',
+  'admin.totalsCredits': 'Kredit',
+  'admin.totalsSeconds': 'Lama (nilai tengah)',
+  'admin.seconds': '{seconds, number} detik',
+  'admin.feedbackTitle': 'Masukan dari penguji',
+  'admin.feedbackIntro':
+    'Setiap masukan ditampilkan dengan harinya (UTC), tanpa nama. Jangan mencari tahu siapa yang menulisnya.',
+  'admin.feedbackNone': 'Belum ada masukan.',
+  'admin.feedbackItem': 'Nilai {rating, number} dari 5, {day}',
+  'access.browserKeeps':
+    'Percakapan, alur kerja, dan jadwal di peramban ini tidak ikut dihapus oleh server. Anda dapat menghapusnya sendiri.',
+  'server.localPast':
+    'Akses sebuah akun sudah lama berakhir, dan server seharusnya sudah menghapus akun itu setelah {time}. Percakapan dan data lain akun itu masih ada di peramban ini.',
 } as const;

@@ -17,6 +17,14 @@ export interface Auth {
 
 const SESSION_SECONDS = 24 * 60 * 60;
 
+/** The account was deleted after its password was checked and before the session was stored. */
+const isAccountGone = (error: unknown): boolean =>
+  error instanceof Error &&
+  'code' in error &&
+  error.code === '23503' &&
+  'constraint' in error &&
+  error.constraint === 'session_userId_fkey';
+
 /**
  * Only these three functions of Better Auth are used. Its own routes, such as registration, are
  * not connected to the server at all.
@@ -62,6 +70,7 @@ export const createAuth = (options: {
         return headers.getSetCookie();
       } catch (error) {
         if (error instanceof APIError && error.statusCode < 500) return undefined;
+        if (isAccountGone(error)) return undefined;
         throw error;
       }
     },

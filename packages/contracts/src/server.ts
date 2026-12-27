@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AccountAccessSchema, FeedbackSchema, UsageStatisticSchema } from './beta.ts';
+import { AccountAccessSchema, ExportedFeedbackSchema, UsageStatisticSchema } from './beta.ts';
 import {
   ArtifactSchema,
   ConsentRecordSchema,
@@ -258,7 +258,8 @@ export const AccountExportSchema = z.strictObject({
   /** Came with contract 2.10.0. Absent while the server does not store them. */
   statisticsConsents: z.array(ConsentRecordSchema).optional(),
   statistics: z.array(UsageStatisticSchema).optional(),
-  feedback: z.array(FeedbackSchema).optional(),
+  /** With the version and the language of the explanation since contract 2.11.0. */
+  feedback: z.array(ExportedFeedbackSchema).optional(),
 });
 export type AccountExport = z.infer<typeof AccountExportSchema>;
 

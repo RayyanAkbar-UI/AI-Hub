@@ -13,7 +13,7 @@ import {
 import '@ai-hub/ui/tokens.css';
 // After the tokens, because it maps their font names to the bundled files.
 import '@ai-hub/ui/fonts.css';
-import { Coins, ShieldCheck, TriangleAlert, UserRound } from 'lucide-react';
+import { Coins, MessageSquareText, ShieldCheck, TriangleAlert, UserRound } from 'lucide-react';
 import {
   StrictMode,
   useEffect,
@@ -31,6 +31,8 @@ import { AccessBanner, EndedContext } from './access.tsx';
 import { AccountPage } from './AccountPage.tsx';
 import { AdminPage } from './AdminPage.tsx';
 import { CreditsPage } from './CreditsPage.tsx';
+import { FeedbackPage } from './FeedbackPage.tsx';
+import { StatisticsConsent } from './StatisticsConsent.tsx';
 import { Gate, GateFrame } from './Gate.tsx';
 import './server.css';
 import { closeWhileSignedOut, SelectionPanel } from './selection.tsx';
@@ -142,6 +144,8 @@ const Workspace = ({
   const pending = useReadable(session.pending);
   const deletions = useReadable(client.deletions);
   const access = useAccess(session);
+  const statistics = useReadable(session.statisticsConsent);
+  const isAdmin = client.account.role === 'admin';
   const hasEnded = access !== null && access.state !== 'active';
   const service = useMemo(
     (): RunService => ({
@@ -177,9 +181,27 @@ const Workspace = ({
             isNotStorable={(error) => error instanceof DeletionNotNotedError}
             pending={pending}
             onDeleteLeftovers={session.deleteLeftovers}
+            statistics={
+              <StatisticsConsent
+                consent={statistics}
+                isAdmin={isAdmin}
+                onSet={session.privacy.setStatistics}
+              />
+            }
           />
         ),
       },
+      // Feedback goes to the administrator, who has no use for the own one.
+      ...(isAdmin
+        ? []
+        : [
+            {
+              view: 'feedback',
+              icon: MessageSquareText,
+              label: 'nav.feedback',
+              content: <FeedbackPage service={session.privacy} />,
+            } as const,
+          ]),
       // Everybody else gets the same answer at this address as at an unknown one.
       ...(client.administration && !hasEnded
         ? [
@@ -192,7 +214,7 @@ const Workspace = ({
           ]
         : []),
     ],
-    [session, client, access, hasEnded, pending],
+    [session, client, access, statistics, isAdmin, hasEnded, pending],
   );
   const isLost = connection === 'lost';
   const isPaused = statement?.isPaused ?? false;

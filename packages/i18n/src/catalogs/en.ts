@@ -685,7 +685,7 @@ export const en = {
     'At least 12 characters. Do not use a password from another service. A forgotten password cannot be recovered.',
   'server.consentTitle': 'Your data on this server',
   'server.consentBody':
-    'The server stores the made-up name, the sample email address, this consent, your projects, the simulated answers (the text of answers in a temporary chat is deleted at the latest 10 minutes after the task ends, or when the server starts again), the files that tasks create and the credit records. Project notes, files and custom instructions are stored only after you agree to that separately. The questions you write for a task are sent to the server to run them, but they are not stored there. You can export and delete your data at any time.',
+    'The server stores the made-up name, the sample email address, this consent, your projects, the simulated answers (the text of answers in a temporary chat is deleted at the latest 10 minutes after the task ends, or when the server starts again), the files that tasks create and the credit records. Project notes, files and custom instructions are stored only after you agree to that separately. Usage statistics are recorded only if you allow them, and feedback is stored only if you send it. The questions you write for a task are sent to the server to run them, but they are not stored there. You can export and delete your data at any time. The server deletes the account and its content {after, number} days after the access ends. Credit records and the proof of consent stay, with the random number of the account.',
   'server.consentAgree': 'I agree and will only use sample data.',
   'server.redeem': 'Create account',
   'server.signIn': 'Sign in',
@@ -782,16 +782,16 @@ export const en = {
     'Tasks that are running are still finished on the server. A paused task stops {minutes, number} minutes after its pause began if nobody continues it. An action that waits for your approval is not carried out if you do not approve it in time.',
   'server.exportTitle': 'Export your data',
   'server.exportBody':
-    'One JSON file with the account data on the server, including projects, notes, custom instructions and the content of all stored files, and the conversations, workflows and schedules in this browser. The file is not encrypted.',
+    'One JSON file with the account data on the server, including projects, notes, custom instructions, feedback, usage statistics and the content of all stored files, and the conversations, workflows and schedules in this browser. The file is not encrypted.',
   'server.exportAction': 'Download my data',
   'server.exportDone': 'Your data was downloaded.',
   'server.deleteTitle': 'Delete the account',
   'server.deleteIntro':
-    'The account is deleted from the server with its projects, notes and files. Once the server confirms it, its data is deleted from this browser. Data in other browsers is not deleted.',
+    'The account is deleted from the server with its projects, notes, files, feedback and usage statistics. Once the server confirms it, its data is deleted from this browser. Data in other browsers is not deleted.',
   'server.deleteAction': 'Delete my account',
   'server.deleteAsk': 'Delete this account?',
   'server.deleteWhat':
-    'The name, email address, password, sessions, answers, projects, notes, files and custom instructions on the server, and the conversations, workflows and schedules in this browser will be deleted. You cannot sign in again. This cannot be undone.',
+    'The name, email address, password, sessions, answers, projects, notes, files, custom instructions, feedback and usage statistics on the server, and the conversations, workflows and schedules in this browser will be deleted. You cannot sign in again. This cannot be undone.',
   'server.deleteKept':
     'The server keeps the credit records, the version, language and times of the consent, and a record that the account was deleted. They carry only the random number of the account. The mark that the invite was used and the counter of sign-in attempts also stay.',
   'server.deleteRunning':
@@ -807,7 +807,7 @@ export const en = {
   'server.resetAction': 'Delete data in this browser',
   'server.resetTitle': 'Delete the data in this browser?',
   'server.resetBody':
-    'The conversations, drafts, workflows and schedules of this account in this browser will be deleted. The account, projects, notes, files, custom instructions, answers on the server and credits stay. The language returns to Bahasa Indonesia, the theme returns to dark and the introduction is shown again. This cannot be undone.',
+    'The conversations, drafts, workflows and schedules of this account in this browser will be deleted. The account, projects, notes, files, custom instructions, feedback, usage statistics, answers on the server and credits stay. The language returns to Bahasa Indonesia, the theme returns to dark and the introduction is shown again. This cannot be undone.',
   'server.resetDone': 'The data in this browser was deleted.',
   'server.resetElsewhere': 'The data in this browser was deleted in another tab.',
   'server.resetElsewhereStopped':
@@ -1307,19 +1307,19 @@ export const en = {
     '{days, plural, one {{days, number} day left.} other {{days, number} days left.}}',
   'access.lastDay': 'Less than 24 hours left.',
   'access.afterEnd':
-    'After that you can no longer run tasks or add anything on the server. Until {time}, you can still sign in to read, export and delete your data.',
+    'After that you can no longer run tasks or add anything on the server. Until {time}, you can still sign in to read, export and delete your data. Then the server deletes your account and its content.',
   'access.noEnd': "An administrator's access has no end.",
   'access.expired': 'Your access ended on {time}.',
   'access.revoked': 'An administrator ended your access on {time}.',
   'access.stillWorks':
-    'You can no longer run tasks or add anything on the server. Until {time}, you can still read, export and delete your data.',
+    'You can no longer run tasks or add anything on the server. Until {time}, you can still read, export and delete your data. Then the server deletes your account and its content.',
   'access.soon': 'Your access ends on {time}. Export the data that you want to keep.',
   'access.toAccount': 'Open the Account page',
   'access.noTask': 'New tasks cannot run, because your access has ended.',
   'access.noAdding':
     'Your access has ended, so nothing can be added here. You can still read and delete.',
   'access.length':
-    "A tester's access lasts {days, number} days from the day the account is created. After that the account can still be opened for {after, number} days to read, export and delete data.",
+    "A tester's access lasts {days, number} days from the day the account is created. After that the account can still be opened for {after, number} days to read, export and delete data. Then the server deletes the account and its content.",
   'reason.accessEnded': 'Your access has ended. You can still read, export and delete your data.',
   'reason.openRuns':
     'You already have {count, number} unfinished tasks, and that is the limit. Wait for one of them or stop it, then try again.',
@@ -1334,7 +1334,7 @@ export const en = {
   'reason.contentDeleted': 'The text of this answer was already deleted from the server.',
   'nav.admin': 'Administration',
   'admin.intro':
-    'Manage the credit limit, the pause and invites. All numbers come from the server and are only simulated. This page does not show the name, address, questions, answers or files of anybody.',
+    'Manage the credit limit, the pause and invites, and read feedback and statistics. All numbers come from the server and are only simulated. This page does not show the name, address, questions, answers or files of anybody.',
   'admin.loading': 'Loading data from the server…',
   'admin.loadFailed': 'This data could not be read from the server.',
   'admin.asOf': 'Data from the server on {time}.',
@@ -1437,4 +1437,79 @@ export const en = {
     'The server has not confirmed the result. If the list already shows that the access has ended, the server stops the remaining tasks by itself in a short time. If not, try again.',
   'server.limitReached':
     'You do not have enough demo credits for this task, or the limit for everyone has been reached. Choose a smaller task or see the Credits page.',
+  'statistics.title': 'Usage statistics',
+  'statistics.ask': 'May we count your use?',
+  'statistics.what':
+    'For each task that starts after you agree, we record the day, the kind of task, the mode, how it ended, how long it took and the credits. The record uses a random number, not your name.',
+  'statistics.not':
+    'Questions, answers, files, addresses and the name of the model are not recorded. Temporary chats are never counted.',
+  'statistics.who':
+    'The administrator sees how many people agreed and totals of at least {count, number} people, never the records of one person. Because few people take part, a change in the totals can sometimes still give a hint about one person.',
+  'statistics.keep':
+    'The records are deleted after {days, number} days, when your account is deleted, or at once when you switch this off. The choice affects nothing else.',
+  'statistics.yes': 'Yes, count my use',
+  'statistics.no': 'No',
+  'statistics.isOff': 'Your use is not counted.',
+  'statistics.isOn': 'Your use has been counted since {time}.',
+  'statistics.stop': 'Switch off and delete the records',
+  'statistics.onDone': 'Your use is now being counted.',
+  'statistics.admin': "An administrator's use is never counted.",
+  'statistics.offDone':
+    'The statistics are switched off, and all records of your use were deleted.',
+  'nav.feedback': 'Feedback',
+  'feedback.sendTitle': 'Send feedback',
+  'feedback.sent':
+    'Only the rating and the text you write here are sent, with the version and language of this explanation. Conversations, files and technical data are not included.',
+  'feedback.reader':
+    'The administrator reads it with its day, without your name. If your words show who you are, the reader may recognize you.',
+  'feedback.careful': 'Do not write personal data, passwords or anything confidential.',
+  'feedback.keep':
+    'Feedback is kept until you delete it or until the content of your account is deleted.',
+  'feedback.rating': 'How useful is AI Hub to you?',
+  'feedback.rate1': '1, not useful',
+  'feedback.rate2': '2, not very useful',
+  'feedback.rate3': '3, fairly useful',
+  'feedback.rate4': '4, useful',
+  'feedback.rate5': '5, very useful',
+  'feedback.text': 'Your words (may be left empty)',
+  'feedback.length': '{used, number} of {limit, number} characters',
+  'feedback.noRating': 'Choose a rating first.',
+  'feedback.tooLong': 'The text is too long. At most {limit, number} characters.',
+  'feedback.sendDone': 'Your feedback was sent.',
+  'feedback.sendUnsure':
+    'The server did not answer, so it is not clear whether it received this feedback. Send it again: the same feedback is not stored twice.',
+  'feedback.mineTitle': 'Feedback that you sent',
+  'feedback.mineNone': 'No feedback is stored.',
+  'feedback.noWords': 'No words',
+  'feedback.delete': 'Delete the feedback from {time}',
+  'feedback.deleteAsk': 'Delete this feedback?',
+  'feedback.deleteWhat':
+    'This feedback is deleted from the server, also for the administrator, who may have read it already. This cannot be undone.',
+  'feedback.deleteConfirm': 'Delete the feedback',
+  'feedback.deleteDone': 'The feedback was deleted.',
+  'admin.totalsTitle': 'Usage statistics',
+  'admin.totalsPeople':
+    '{people, plural, =0 {No tester has agreed to be counted yet.} one {{people, number} tester has agreed to be counted.} other {{people, number} testers have agreed to be counted.}}',
+  'admin.totalsRules':
+    'Only days that are over (in UTC) are counted, at most {days, number} days back. Groups of fewer than {count, number} people are not shown.',
+  'admin.totalsHeld':
+    'A task whose usage is unknown counts with 0 credits, also after its usage was recorded.',
+  'admin.totalsHint':
+    'These numbers name nobody, but a change in them can give a hint about one person.',
+  'admin.totalsNone': 'There is no group that can be shown yet.',
+  'admin.totalsPersons': 'People',
+  'admin.totalsTasks': 'Tasks',
+  'admin.totalsCredits': 'Credits',
+  'admin.totalsSeconds': 'Duration (median)',
+  'admin.seconds':
+    '{seconds, plural, one {{seconds, number} second} other {{seconds, number} seconds}}',
+  'admin.feedbackTitle': 'Feedback from testers',
+  'admin.feedbackIntro':
+    'Each piece of feedback is shown with its day (UTC), without a name. Do not try to find out who wrote it.',
+  'admin.feedbackNone': 'There is no feedback yet.',
+  'admin.feedbackItem': 'Rating {rating, number} of 5, {day}',
+  'access.browserKeeps':
+    'The server does not delete the conversations, workflows and schedules in this browser. You can delete them yourself.',
+  'server.localPast':
+    'The access of an account ended long ago, and the server should have deleted that account after {time}. The conversations and other data of that account are still in this browser.',
 } as const satisfies MessageCatalog;

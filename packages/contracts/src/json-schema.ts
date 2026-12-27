@@ -27,6 +27,7 @@ import {
   FeedbackSchema,
   HeldReservationListSchema,
   InviteListSchema,
+  OwnFeedbackListSchema,
   ReserveRequestSchema,
   SendFeedbackRequestSchema,
   SetStatisticsConsentRequestSchema,
@@ -133,6 +134,7 @@ const schemas = {
   StatisticsSummary: StatisticsSummarySchema,
   Feedback: FeedbackSchema,
   SendFeedbackRequest: SendFeedbackRequestSchema,
+  OwnFeedbackList: OwnFeedbackListSchema,
   FeedbackList: FeedbackListSchema,
 };
 

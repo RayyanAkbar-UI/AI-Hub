@@ -281,6 +281,10 @@ export const FeedbackSchema = z.strictObject({
 });
 export type Feedback = z.infer<typeof FeedbackSchema>;
 
+/** GET /feedback: what the person has sent and not deleted. The newest one comes first. */
+export const OwnFeedbackListSchema = z.strictObject({ feedback: z.array(FeedbackSchema) });
+export type OwnFeedbackList = z.infer<typeof OwnFeedbackListSchema>;
+
 /** POST /feedback. The page chooses the ID, so a repeated call changes nothing. */
 export const SendFeedbackRequestSchema = z.strictObject({
   id: UuidSchema,
@@ -292,6 +296,13 @@ export const SendFeedbackRequestSchema = z.strictObject({
   epoch: UuidSchema,
 });
 export type SendFeedbackRequest = z.infer<typeof SendFeedbackRequestSchema>;
+
+/** In the export of the person, with the explanation that they read before they sent it. */
+export const ExportedFeedbackSchema = FeedbackSchema.extend({
+  consentVersion: ConsentRecordSchema.shape.consentVersion,
+  displayedLocale: LocaleSchema,
+});
+export type ExportedFeedback = z.infer<typeof ExportedFeedbackSchema>;
 
 /** GET /admin/beta/feedback, without the person. The newest one comes first. */
 export const FeedbackListSchema = z.strictObject({

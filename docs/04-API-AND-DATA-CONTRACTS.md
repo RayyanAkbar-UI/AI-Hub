@@ -50,6 +50,7 @@ All adapters implement declared supported subset; unsupported returns typed erro
 | DELETE /files/:id; DELETE /artifacts/:id | deletes the entry and its bytes together |
 | GET /credits | ledger balances, reservations, transaction history |
 | POST /requests | reserves a request ID with its kind before the browser stores the question: 204, or 409 `request_changed` if the ID belongs to the other kind (ADR-026) |
+| GET /feedback | what the person has sent and not deleted, the newest first; also after the end of the access (ADR-026) |
 | POST /feedback; DELETE /feedback/:id | voluntary rating/text, owner only; nothing is added to it. The first answer is 201 with the feedback, the same request again gets 200, and the same ID with another rating or text is refused with 409. Deleting answers 204 (ADR-026) |
 | PUT /consents/usage-statistics | opt-in; withdrawing deletes what was counted; answers like GET /me (ADR-026) |
 | GET/DELETE /me/data | data export / deletion workflow with verified user |
