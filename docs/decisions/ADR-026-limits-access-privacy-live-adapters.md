@@ -233,6 +233,12 @@ What a price record looks like is not a shared contract. It stays inside `packag
 - **QA-G6-04: ending an access can no longer form a circle with a pause and the start of a task.** Migration 0008 lets `revoke_invite` hold the accounts less firmly, so that the pause can name its administrator in `audit_events`. Other ends and every start still wait for it.
 - **The Windows app has version 0.2.0.** The workflow also builds the app of Phase 1 and tests the update over it. See ADR-011.
 
+### Closing change: after the independent check
+
+- **QA-G6-06: a task no longer stays open because the database was away when it ended.** The server keeps the end that it could not store, with what the task used, and the regular work stores it every 20 seconds until it succeeds. A stop by the person or the administrator uses the same end, so the credits are booked and not held. What the server knew is lost only if it ends itself in the meantime. Then its next start holds the credits, as before.
+- A task that was stored but never began, because the answer of the database was lost, is ended without a charge. The regular work has to see it twice, because a task is stored a moment before its work begins.
+- **QA-G6-08: amounts no longer break inside a word in narrow windows.** Below 720 pixels, names and values stand below each other, and the button of an invite stands under its text. A test looks for broken words on the administrator page.
+
 ## Order of the work
 
 | Task | Builds | After |

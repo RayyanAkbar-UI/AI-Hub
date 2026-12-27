@@ -3,6 +3,7 @@ import {
   AccountSchema,
   BETA_LIMITS,
   BudgetStatusSchema,
+  CreditStatementSchema,
   ErrorSchema,
   HeldReservationListSchema,
   InviteListSchema,
@@ -584,6 +585,46 @@ describe.skipIf(!canRunPostgres)('the regular work of the server', { timeout: 60
     return () => owner.query('DROP FUNCTION IF EXISTS refuse_end() CASCADE');
   };
   const FAILED = [500, 'SERVER_FAILED', undefined];
+  const balanceOf = async (person: Person) =>
+    CreditStatementSchema.parse(await person.json('GET', '/credits')).balance;
+
+  it('stores the end of a task that the database refused at first, with its charge', async () => {
+    const person = await server.addPerson(100);
+    const repair = await breakEnds();
+    let id = '';
+    try {
+      ({ id } = await start(person, taskRequest('answer')));
+      // All tries in a row have failed, and the regular work has begun to repeat them.
+      await expect
+        .poll(() => logged('run.not_stored').filter(({ runId }) => runId === id).length, {
+          timeout: 10_000,
+        })
+        .toBeGreaterThan(2);
+      expect((await jobOf(person, id)).status).toBe('running');
+      expect(await balanceOf(person)).toMatchObject({ reserved: 10, settled: 0 });
+    } finally {
+      await repair();
+    }
+    await untilStatus(person, id, 'completed');
+    expect(await balanceOf(person)).toMatchObject({ reserved: 0, settled: 4, available: 96 });
+    expect((await person.events(id)).at(-1)?.kind).toBe('run.completed');
+  });
+
+  it('ends a task that was stored but never began, without a charge', async () => {
+    const person = await server.addPerson(100);
+    server.breakNextCommit('reserve:', 'after');
+    await expect(start(person, taskRequest('answer'))).rejects.toThrow('SERVER_FAILED');
+    await expect
+      .poll(async () => {
+        const { rows } = await owner.query<{ status: string }>(
+          'SELECT status FROM runs WHERE owner_id = $1',
+          [person.account.id],
+        );
+        return rows;
+      })
+      .toEqual([{ status: 'failed' }]);
+    expect(await balanceOf(person)).toMatchObject({ reserved: 0, settled: 0, available: 100 });
+  });
 
   it.each(['stop', 'revocation'] as const)(
     'reports a failed %s while the end of a task is not stored, and ends it when repeated',
@@ -619,16 +660,10 @@ describe.skipIf(!canRunPostgres)('the regular work of the server', { timeout: 60
         expect((await admin.send('POST', path)).status).toBe(200);
         expect(await unfinished()).toBe(0);
       }
-      // What the task had used was lost with the first try, so its credits stay held.
+      // The server still knew what the task had used, so no credits stay held.
       const budget = await budgetOf(admin);
       expect(budget).toMatchObject({ integrity: 'consistent' });
-      expect(budget.held.count).toBe(before + 1);
-      const { reservations } = HeldReservationListSchema.parse(
-        await admin.json('GET', '/admin/beta/held'),
-      );
-      for (const held of reservations) {
-        await admin.json('POST', `/admin/beta/held/${held.id}/settle`, { usedCredits: 0 });
-      }
+      expect(budget.held.count).toBe(before);
       if (kind === 'stop') await setPause(admin, false);
     },
   );

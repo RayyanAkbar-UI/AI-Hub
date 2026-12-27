@@ -20,6 +20,27 @@ export const findClipped = (page: Page): Promise<string[]> =>
       .map((element) => element.outerHTML.slice(0, 120)),
   );
 
+/** Words that stand on more than one line. Codes and other very long words have to break. */
+export const findBrokenWords = (page: Page): Promise<string[]> =>
+  page.locator('main').evaluate((main) => {
+    const broken: string[] = [];
+    const texts = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+    for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+      const { parentElement } = text;
+      if (!parentElement?.checkVisibility()) continue;
+      if (parentElement.closest('.visually-hidden, .mono, option')) continue;
+      // A line may end after a hyphen or a slash.
+      for (const { 0: word, index } of (text.textContent ?? '').matchAll(/[^\s/-]+/g)) {
+        const range = document.createRange();
+        range.setStart(text, index);
+        range.setEnd(text, index + word.length);
+        const lines = new Set([...range.getClientRects()].map(({ top }) => Math.round(top)));
+        if (word.length <= 24 && lines.size > 1) broken.push(word);
+      }
+    }
+    return broken;
+  });
+
 /** Fills every kind of place that can hold a long text. */
 const fillWithLongTexts = async (page: Page, locale: 'id' | 'en'): Promise<string> => {
   await runTask(page, locale, 'Kata'.repeat(60));
