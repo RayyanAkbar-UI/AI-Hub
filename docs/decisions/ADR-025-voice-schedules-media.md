@@ -164,7 +164,6 @@ Everything else is as for other created files: owner, export, deletion, and a pr
 
 - The images are the same four simple pictures for every request, and every sound has the same melody. The length and the number are the only things that follow from the request.
 - Four of the largest images need less than 150 KB of space. A sound of 30 seconds needs just under 1 MB of space.
-- The page shows created images and sounds only as a download with a description in words, until P5-03 builds the preview.
 
 ## Rollback
 
