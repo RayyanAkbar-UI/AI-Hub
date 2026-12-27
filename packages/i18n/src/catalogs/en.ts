@@ -776,7 +776,8 @@ export const en = {
   'server.accountConsent': 'Consent',
   'server.accountConsentAt': 'Given on {time}',
   'server.accountConsentNone': 'None',
-  'server.signOutBody': 'Tasks that are running are still finished on the server.',
+  'server.signOutBody':
+    'Tasks that are running are still finished on the server. A paused task stops {minutes, number} minutes after its pause began if nobody continues it. An action that waits for your approval is not carried out if you do not approve it in time.',
   'server.exportTitle': 'Export your data',
   'server.exportBody':
     'One JSON file with the account data on the server, including projects, notes, custom instructions and the content of all stored files, and the conversations, workflows and schedules in this browser. The file is not encrypted.',

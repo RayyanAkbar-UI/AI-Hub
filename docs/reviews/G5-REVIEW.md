@@ -5,7 +5,7 @@
 - **Approved baseline:** `77d121b5cd928fb03f8682b8e80e49cbe43efab5` (Phase 4)
 - **Founder approval for this phase:** given on 2026-12-26 in the project, for simulated AI on one computer only
 - **Gate recommendation:** **CONDITIONAL**. What was built passes every criterion that could be tested here, and no finding of medium weight or above is open. Two low findings are open. Some parts that the plan marks for G5 were not built, see below. Excluded are also the environments in the last row of the criteria, real websites, and any use beyond simulated mode on one computer.
-- **Founder decision:** not made yet
+- **Founder decision:** **CONDITIONAL PASS**, by Rayyan on 2026-12-27, "Accept with these limits", for simulated use on one computer only. It closes QA-G5-01, QA-G5-02 and QA-G5-03. QA-G5-04 and QA-G5-05 are corrected in the change after this gate. It does not start Phase 6.
 
 ## Tasks
 
@@ -16,7 +16,7 @@
 | P5-02 voice, schedules, media tasks | Accepted | 53, 56 | `2b2f833`, `17f5c72` |
 | P5-03 screens for all of it | Accepted | 57, 58, 60, 61 | `d782a84`, `ce87c29`, `cf91f23`, `6e1fe53` |
 | Corrections of QA-G5-01 and QA-G5-02 | Merged | 59 | `6d8be0a` |
-| P5-04 this check | In review | this pull request | |
+| P5-04 this check | Accepted | 62 | `c039b70` |
 
 From the baseline to `6e1fe53`, 237 files changed. The pull requests describe the implementation.
 
@@ -99,11 +99,11 @@ The upgrade (G5-14), the system calls (G5-4) and the comparison of planned times
 
 | ID | Severity | Finding | Status |
 | --- | --- | --- | --- |
-| QA-G5-01 | Medium | The name of a button could come from a picture or a style, so that a forbidden action was not recognized. The practice site has no such button. | Fixed in PR 59. Checked again here at `6e1fe53`. Rayyan decides whether it is closed. |
-| QA-G5-02 | Low | A form that arrived late was reported as failed. | Fixed in PR 59, checked here. Rayyan decides whether it is closed. |
-| QA-G5-03 | Low | The schedule page said "No time has come yet" while a time waited. | Fixed in PR 61, checked here in both languages. Rayyan decides whether it is closed. |
-| QA-G5-04 | Low | Before a sign-out, the Account page says that running tasks are still completed on the server. A paused task ends after 10 minutes instead, and one that waits for a yes goes no further than that and sends nothing. | **Open.** Proposal: say so in the same sentence. |
-| QA-G5-05 | Low, accessibility | At the size of 400% zoom (320 x 256) while a task is paused, the status and the pause bar stay on top and take 180 pixels. A control that has the keyboard focus can lie fully under them. This breaks the rule that the focus must not be fully hidden (WCAG 2.2, 2.4.11). At 200% nothing is hidden. | **Open.** Proposal: do not keep them fixed in low windows. |
+| QA-G5-01 | Medium | The name of a button could come from a picture or a style, so that a forbidden action was not recognized. The practice site has no such button. | Fixed in PR 59. Checked again here at `6e1fe53`. Closed by Rayyan with G5. |
+| QA-G5-02 | Low | A form that arrived late was reported as failed. | Fixed in PR 59, checked here. Closed by Rayyan with G5. |
+| QA-G5-03 | Low | The schedule page said "No time has come yet" while a time waited. | Fixed in PR 61, checked here in both languages. Closed by Rayyan with G5. |
+| QA-G5-04 | Low | Before a sign-out, the Account page says that running tasks are still completed on the server. A paused task ends after 10 minutes instead, and one that waits for a yes goes no further than that and sends nothing. | Open at this gate. Corrected in the first change after it: the page says what happens to a paused task and to an action that waits for a yes, with a test in both languages. |
+| QA-G5-05 | Low, accessibility | At the size of 400% zoom (320 x 256) while a task is paused, the status and the pause bar stay on top and take 180 pixels. A control that has the keyboard focus can lie fully under them. This breaks the rule that the focus must not be fully hidden (WCAG 2.2, 2.4.11). At 200% nothing is hidden. | Open at this gate. Corrected in the first change after it: in windows lower than 420 pixels both move with the page. A keyboard walk at 320 x 256 and 360 x 225 in both languages fails without the correction. |
 
 Both open findings are to be corrected in the first change after G5, and before anybody else tests the app.
 

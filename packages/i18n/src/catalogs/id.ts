@@ -776,7 +776,8 @@ export const id = {
   'server.accountConsent': 'Persetujuan',
   'server.accountConsentAt': 'Diberikan pada {time}',
   'server.accountConsentNone': 'Tidak ada',
-  'server.signOutBody': 'Tugas yang sedang berjalan tetap diselesaikan di server.',
+  'server.signOutBody':
+    'Tugas yang sedang berjalan tetap diselesaikan di server. Tugas yang dijeda berhenti {minutes, number} menit setelah jedanya dimulai jika tidak dilanjutkan. Tindakan yang menunggu persetujuan Anda tidak dilakukan jika Anda tidak menyetujuinya tepat waktu.',
   'server.exportTitle': 'Ekspor data Anda',
   'server.exportBody':
     'Satu berkas JSON berisi data akun di server, termasuk proyek, catatan, instruksi khusus, dan isi semua berkas yang disimpan, serta percakapan, alur kerja, dan jadwal di peramban ini. Berkas itu tidak dienkripsi.',

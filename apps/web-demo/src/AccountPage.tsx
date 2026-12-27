@@ -1,4 +1,4 @@
-import { AiHubError, type Account } from '@ai-hub/contracts';
+import { AiHubError, BROWSER_LIMITS, type Account } from '@ai-hub/contracts';
 import { ERROR_MESSAGE_KEYS, formatTimestamp } from '@ai-hub/i18n';
 import { CircleAlert, Download, LogOut, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
@@ -107,7 +107,7 @@ export const AccountPage = ({
           </dd>
         </dl>
         <p>{t('server.gateStorage')}</p>
-        <p>{t('server.signOutBody')}</p>
+        <p>{t('server.signOutBody', { minutes: BROWSER_LIMITS.pauseSeconds / 60 })}</p>
         {resultOf('sign_out')}
         <div className="button-row">
           <button

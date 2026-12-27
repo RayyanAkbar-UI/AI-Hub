@@ -8,11 +8,16 @@ import { createEngine } from '../../api/src/engine.ts';
 import { createFakeBrowser, createTestServer, type TestServer } from '../../api/test/support.ts';
 import { findClipped } from '../e2e/layout-checks.ts';
 import {
+  chooseLanguage,
   enter,
   expect,
   expectAccessible,
   notice,
+  newPerson,
   PAGE_DIRECTORY,
+  redeem,
+  signIn,
+  signOut,
   startTask,
   test as base,
 } from './fixtures.ts';
@@ -300,6 +305,54 @@ for (const locale of ['id', 'en'] as const) {
       await press(second, t('run.stop'));
       await expect(notice(second)).toContainText(t('server.runStopped'));
     });
+
+    // QA-G5-05: 400% zoom of a window of 1280 x 1024 pixels, and of 1440 x 900.
+    for (const size of [
+      { width: 320, height: 256 },
+      { width: 360, height: 225 },
+    ]) {
+      test(`a pause hides no control in focus at ${size.width} x ${size.height}`, async ({
+        page,
+        gate,
+      }) => {
+        const reading = gate.holdAt('read');
+        await begin(page);
+        await reading.reached;
+        await press(page, t('pause.action'));
+        reading.release();
+        await expect(notice(page)).toHaveText(t('pause.on'));
+        await page.setViewportSize(size);
+        const visited = new Set<string>();
+        for (const key of ['Tab', 'Shift+Tab']) {
+          for (let presses = 0; presses < 40; presses += 1) {
+            await page.keyboard.press(key);
+            const focused = await page.evaluate(() => {
+              const element = document.activeElement;
+              if (!element || element === document.body) return undefined;
+              const { left, right, top, bottom } = element.getBoundingClientRect();
+              const isSeen = [0.1, 0.5, 0.9].some((part) =>
+                [0.1, 0.5, 0.9].some((side) => {
+                  const x = left + (right - left) * side;
+                  const y = top + (bottom - top) * part;
+                  const found = document.elementFromPoint(x, y);
+                  return found !== null && (element.contains(found) || found.contains(element));
+                }),
+              );
+              return { name: element.outerHTML.slice(0, 200), isSeen };
+            });
+            if (!focused) continue;
+            expect(focused).toEqual({ ...focused, isSeen: true });
+            visited.add(focused.name);
+          }
+        }
+        // The walk went through the page, and the pause can still be ended with the keyboard.
+        expect(visited.size).toBeGreaterThan(8);
+        await bar(page)
+          .getByRole('button', { name: t('run.stop') })
+          .press('Enter');
+        await expect(notice(page)).toContainText(t('server.runStopped'));
+      });
+    }
 
     test('a stop in a pause keeps the screenshots and says so', async ({ page, gate }) => {
       const picture = gate.holdAt('screenshot');
@@ -605,6 +658,37 @@ for (const locale of ['id', 'en'] as const) {
       await expect(notice(page)).toContainText(t('server.runCompleted'));
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
     });
+  });
+
+  // QA-G5-04: what the Account page says before a sign-out.
+  test(`a paused task waits through a sign-out as the page says, ${locale}`, async ({
+    page,
+    server,
+    gate,
+  }) => {
+    const person = await newPerson(server);
+    await page.goto('/');
+    if (locale !== 'id') await chooseLanguage(page, locale);
+    await redeem(page, person, locale);
+    const reading = gate.holdAt('read');
+    await begin(page);
+    await reading.reached;
+    await press(page, t('pause.action'));
+    reading.release();
+    await expect(notice(page)).toHaveText(t('pause.on'));
+    await page.goto('/#account');
+    const told = page.getByText(t('server.signOutBody', { minutes: 10 }));
+    await expect(told).toBeVisible();
+    await expect(told).toContainText(locale === 'id' ? '10 menit' : '10 minutes');
+    await signOut(page, locale);
+    await signIn(page, person, locale);
+    await expect(notice(page)).toHaveText(t('pause.on'));
+    await press(page, t('pause.resume'));
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: t('approval.deny') })
+      .click();
+    await expect(notice(page)).toContainText(t('server.runCompleted'));
   });
 
   test(`a computer without a browser says so before the start, ${locale}`, async ({ browser }) => {
