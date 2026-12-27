@@ -12,11 +12,12 @@ import {
   listUnfinishedRuns,
   markDispatched,
   readCredits,
-  readSpend,
+  pauseRuns,
+  readBudget,
   requestCancel,
   reserveRun,
+  resumeRuns,
   resolveUsage,
-  setPaused,
   type NewRun,
   type RunResult,
 } from '../src/index.ts';
@@ -78,14 +79,14 @@ describe.skipIf(!canRunPostgres)('simulated ledger on PostgreSQL', () => {
     it('never exceed the credits of one person', async () => {
       const person = await addPerson(database, 100);
       const runs = await Promise.all(
-        Array.from({ length: 30 }, () => prepareRun(database, person, 9)),
+        Array.from({ length: 30 }, () => prepareRun(database, person, 40)),
       );
       const { fulfilled, refusals } = await outcomes(
         runs.map((run) => reserveRun(database.app, run)),
       );
-      expect(fulfilled).toBe(11);
-      expect(refusals).toEqual(Array.from({ length: 19 }, () => 'person_limit'));
-      expect(await balance(person)).toMatchObject({ reserved: 99, available: 1 });
+      expect(fulfilled).toBe(2);
+      expect(refusals).toEqual(Array.from({ length: 28 }, () => 'person_limit'));
+      expect(await balance(person)).toMatchObject({ reserved: 80, available: 20 });
     });
 
     it('never exceed the limit of the period, whoever they come from', async () => {
@@ -118,21 +119,21 @@ describe.skipIf(!canRunPostgres)('simulated ledger on PostgreSQL', () => {
     });
 
     it('reserve, finish and cancel for several people without a deadlock', async () => {
-      const people = await Promise.all(Array.from({ length: 3 }, () => addPerson(database, 60)));
+      const people = await Promise.all(Array.from({ length: 10 }, () => addPerson(database, 60)));
       const runs = await Promise.all(
         Array.from({ length: 30 }, (_, index) =>
-          prepareRun(database, people[index % 3] ?? admin, 5),
+          prepareRun(database, people[index % 10] ?? admin, 5),
         ),
       );
       const { refusals } = await outcomes(
         runs.map(async (run, index) => {
           await reserveRun(database.app, run);
-          await finish(run, index % 2 === 0 ? completed(3) : cancelled);
+          await finish(run, Math.floor(index / 10) % 2 === 0 ? completed(3) : cancelled);
         }),
       );
       expect(refusals).toEqual([]);
       for (const person of people) {
-        expect(await balance(person)).toMatchObject({ reserved: 0, settled: 15 });
+        expect(await balance(person)).toMatchObject({ reserved: 0, settled: 6 });
       }
     });
   });
@@ -282,7 +283,7 @@ describe.skipIf(!canRunPostgres)('simulated ledger on PostgreSQL', () => {
       expect(await balance(person)).toMatchObject({ reserved: 10, settled: 0 });
       const next = await prepareRun(database, person, 1);
       await expect(reserveRun(database.app, next)).rejects.toEqual(refusal('paused'));
-      await setPaused(database.app, admin.id, false);
+      await resumeRuns(database.app, admin.id);
       expect(await reserveRun(database.app, next)).toMatchObject({ isNew: true });
     });
 
@@ -399,12 +400,14 @@ describe.skipIf(!canRunPostgres)('simulated ledger on PostgreSQL', () => {
       const reserved = await startRun(database, person, 10);
       const repeated = await reserveRun(database.app, reserved);
       const waiting = await prepareRun(database, other, 1);
-      await setPaused(database.app, admin.id, true);
+      await pauseRuns(database.app, admin.id);
       await expect(reserveRun(database.app, waiting)).rejects.toEqual(refusal('paused'));
       expect(await reserveRun(database.app, reserved)).toEqual(repeated);
       expect((await finish(reserved, completed(10))).run.status).toBe('completed');
-      expect(await readSpend(database.app, admin.id)).toMatchObject({ isPaused: true });
-      await setPaused(database.app, admin.id, false);
+      expect(await readBudget(database.app, admin.id)).toMatchObject({
+        pauseReason: 'administrator',
+      });
+      await resumeRuns(database.app, admin.id);
     });
 
     it('lets nothing through once it is stored', async () => {
@@ -413,13 +416,13 @@ describe.skipIf(!canRunPostgres)('simulated ledger on PostgreSQL', () => {
         Array.from({ length: 20 }, () => prepareRun(database, person, 1)),
       );
       const attempts = outcomes(runs.map((run) => reserveRun(database.app, run)));
-      await setPaused(database.app, admin.id, true);
+      await pauseRuns(database.app, admin.id);
       const { reserved } = await balance(person);
       await attempts;
       const last = await prepareRun(database, person, 1);
       await expect(reserveRun(database.app, last)).rejects.toEqual(refusal('paused'));
       expect((await balance(person)).reserved).toBe(reserved);
-      await setPaused(database.app, admin.id, false);
+      await resumeRuns(database.app, admin.id);
     });
 
     it('waits for a reservation that has already passed the check', async () => {
@@ -436,21 +439,19 @@ describe.skipIf(!canRunPostgres)('simulated ledger on PostgreSQL', () => {
       );
       const reservation = reserveRun(database.app, run);
       await expect.poll(() => countWaiting(database)).toBe(1);
-      const pause = setPaused(database.app, admin.id, true);
+      const pause = pauseRuns(database.app, admin.id);
       await expect.poll(() => countWaiting(database)).toBe(2);
       await blocker.query('ROLLBACK');
       blocker.release();
       expect((await reservation).isNew).toBe(true);
       await pause;
-      await setPaused(database.app, admin.id, false);
+      await resumeRuns(database.app, admin.id);
     });
 
     it('is refused to a person who is not an administrator', async () => {
       const person = await addPerson(database, 1);
-      await expect(setPaused(database.app, person.id, true)).rejects.toEqual(
-        refusal('not_an_admin'),
-      );
-      await expect(readSpend(database.app, person.id)).rejects.toEqual(refusal('not_an_admin'));
+      await expect(pauseRuns(database.app, person.id)).rejects.toEqual(refusal('not_an_admin'));
+      await expect(readBudget(database.app, person.id)).rejects.toEqual(refusal('not_an_admin'));
     });
   });
 

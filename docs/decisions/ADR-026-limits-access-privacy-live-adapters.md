@@ -97,6 +97,54 @@ This record fixes the shared contract 2.10.0 and the rules. Rayyan approved simu
 
 What a price record looks like is not a shared contract. It stays inside `packages/providers`, because no page and no route needs it.
 
+## As built in P6-01
+
+### Step A: limits, held credits, reconciliation, access, request IDs
+
+**Answers and refusals**
+
+- `POST /admin/beta/pause` and `/stop` answer with `BudgetStatus`, `/held/:id/settle` with the held reservations that are left, `/invites/:id/revoke` with all invites, and `POST /requests` with 204 and no body.
+- The fixed words for `details.reason` are listed in [docs/04](../04-API-AND-DATA-CONTRACTS.md). New are `access_ended`, `open_runs`, `ledger_mismatch` and `last_administrator`.
+
+**Limits and warnings**
+
+- The lock on the allowance of the person lets only one start of this person count the unfinished tasks at a time. The lock on the period does the same for the limit and for the warnings. A warning is a row for its period and level, and a line in the log without a person.
+- The limit is also closed to the roles of the server in the database itself: neither may change the limit or the dates of a period, an amount of a reservation, or a recorded check.
+
+**Pause and stop**
+
+- A stop first stores the pause, then stops every unfinished task, and answers once all have ended. A task that was reserved before the pause and has not begun does not begin any more. If one of them cannot be stopped, the answer is an error and the administrator repeats it.
+- An administrator who ends a pause waits for reservations that are being stored, and new ones wait for the end of the check.
+
+**Reconciliation**
+
+- It runs before the server answers its first request, and again when the last check is older than a day. If the comparison itself is not possible, the server does not start.
+- Reading the budget only reads. If the stored amounts cannot be right although nothing is paused, it runs the comparison at once, which pauses, and answers after that.
+- The result of a check is stored for ever, also of one that keeps a pause from ending.
+
+**Access**
+
+- Everything that starts or adds something decides about the access inside its own transaction, after its last lock. So a start that waited while the access ended is refused.
+- **Unfinished tasks of an access that has expired are stopped within about 20 seconds**, by regular work of the server. This is the only thing with a delay. Ending an access by hand stops them before the answer. In both cases a task that has not begun does not begin, a decision or the end of a pause is refused, and no more file is stored.
+- After the end a person can sign in, read, export, stop their own task, withdraw a consent and delete. A test goes through the list of all routes and tries each of them while the access is active, after it has expired and after it was ended, so a new route cannot be forgotten. Only ending an access by hand ends the sessions, and the person can sign in again.
+- An account from before migration 0006 gets 30 days from the migration.
+- The access has its planned day of deletion since step A. The deletion itself comes with step B.
+- **The last administrator can still delete the own account.** Nobody can be forced to keep one. A pause, its reason and everything else stay as they are, and `setup:database` on the computer of the server then gives an invite for a new administrator. This is the only way to end a pause without an administrator.
+
+**Held credits**
+
+- They are booked in the name of the person, whose balance they change, and the audit entry names the administrator. The administrator learns neither the person nor the task. Zero books them as not used. This closes the limit of [ADR-013](ADR-013-local-server.md) that no route settles them. It works also after the person has deleted the account.
+
+**Request IDs**
+
+- The page asks before it stores a question, for both kinds. The start of a task claims the ID again. Two different kinds at the same moment wait for each other in the database, and the second one is refused.
+- A task remembers the kind of its ID for ever, also after the reserved ID is forgotten. So only an ID that no task has used becomes free after a day.
+
+**Not covered**
+
+- A page that reserves an ID and stays closed for more than a day before it sends the question finds the ID free again. The start still refuses the other kind if a task has used it.
+- The comparison finds amounts that do not fit the entries. It cannot find an entry that was wrong when it was written, or a database that was changed so that everything fits again.
+
 ## Order of the work
 
 | Task | Builds | After |

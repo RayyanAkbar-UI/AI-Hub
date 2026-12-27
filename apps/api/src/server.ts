@@ -6,6 +6,7 @@ import { createAuth } from './auth.ts';
 import { HOST, type ServerConfig } from './config.ts';
 import type { RunExecutor } from './executor.ts';
 import type { Log } from './log.ts';
+import { createMaintenance } from './maintenance.ts';
 import { readPage } from './page.ts';
 import { createRunner } from './runner.ts';
 
@@ -22,6 +23,7 @@ export interface ServerOptions {
   readonly temporarySeconds?: number;
   readonly cleanUpMs?: number;
   readonly pauseSeconds?: number;
+  readonly maintenanceMs?: number;
 }
 
 export interface RunningServer {
@@ -69,6 +71,14 @@ export const startServer = async (options: ServerOptions): Promise<RunningServer
     });
     await runner.recover();
     closing.push(() => runner.shutDown());
+    const maintenance = createMaintenance({
+      app,
+      runner,
+      log,
+      ...(options.maintenanceMs !== undefined && { intervalMs: options.maintenanceMs }),
+    });
+    await maintenance.start();
+    closing.push(() => maintenance.stop());
 
     const hosts: string[] = [];
     const hono = createApp({
@@ -77,6 +87,7 @@ export const startServer = async (options: ServerOptions): Promise<RunningServer
       auth: createAuth({ pool: authPool, secret: config.sessionSecret, origin: `http://${HOST}` }),
       executor,
       runner,
+      maintenance,
       log,
       hosts,
       page,

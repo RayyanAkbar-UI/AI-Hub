@@ -225,7 +225,7 @@ for (const locale of ['id', 'en'] as const) {
     test('stores nothing if the server cannot check a request', async ({ page, server }) => {
       await enter(page, server, { locale });
       await page.goto('/#chat/new');
-      const pattern = '**/api/v1/requests/*';
+      const pattern = '**/api/v1/requests';
       await page.route(pattern, (route) => route.abort());
       await startTask(page, locale, 'Halo');
       await expect(notice(page)).toHaveText(t('server.noAnswer'), { timeout: 20_000 });

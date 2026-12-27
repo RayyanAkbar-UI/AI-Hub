@@ -40,7 +40,13 @@ export type LogEvent =
   | 'run.content_not_deleted'
   /** Has the code of what went wrong. The person sees UNKNOWN_USAGE. */
   | 'run.usage_unknown'
-  | 'run.charge_above_reservation';
+  | 'run.charge_above_reservation'
+  /** Has the percent of the limit as `count`. Once for each period and level. */
+  | 'budget.alert'
+  /** `count` counters differ from the ledger. New runs are paused, and nothing is repaired. */
+  | 'ledger.mismatch'
+  /** Regular work failed. It is tried again soon. */
+  | 'maintenance.failed';
 
 export type Log = (event: LogEvent, fields?: LogFields) => void;
 

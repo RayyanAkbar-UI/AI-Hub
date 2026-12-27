@@ -11,7 +11,15 @@ import {
 import { createHash } from 'node:crypto';
 import type { StoredConsent } from './accounts.ts';
 import { insertNextEvent, requireMemory } from './context.ts';
-import { asAccount, single, StorageError, type Client, type Pool } from './database.ts';
+import {
+  asAccount,
+  HAS_ACCESS,
+  requireAccess,
+  single,
+  StorageError,
+  type Client,
+  type Pool,
+} from './database.ts';
 
 /** Decided in ADR-017. The limits for files are part of the contract. */
 export const MAX_PROJECTS = 100;
@@ -217,6 +225,8 @@ export const readPreview = (app: Pool, ownerId: Uuid, id: Uuid): Promise<Artifac
 const change = (
   app: Pool,
   { ownerId, epoch }: Owned,
+  /** Only adding needs an access that has not ended. */
+  kind: 'adds' | 'deletes',
   work: (client: Client) => Promise<void>,
 ): Promise<LibraryChange> =>
   asAccount(app, ownerId, async (client) => {
@@ -225,6 +235,7 @@ const change = (
       [ownerId],
     );
     if (rows[0]?.epoch !== epoch) throw new StorageError('epoch_replaced');
+    if (kind === 'adds') await requireAccess(client, ownerId);
     await work(client);
     // Also those of an earlier change whose answer was lost before anybody could stop them.
     const { rows: revoked } = await client.query<{ id: Uuid }>(
@@ -281,7 +292,7 @@ export const createProject = (
   app: Pool,
   project: Owned & { readonly id: Uuid; readonly title: string },
 ): Promise<LibraryChange> =>
-  change(app, project, async (client) => {
+  change(app, project, 'adds', async (client) => {
     const { ownerId, id, title } = project;
     const known = await findItem(client, ownerId, id);
     if (known?.isDeleted) throw new StorageError('id_refused');
@@ -312,7 +323,7 @@ export const saveNote = (
     readonly memoryRevision: number;
   },
 ): Promise<LibraryChange> =>
-  change(app, note, async (client) => {
+  change(app, note, 'adds', async (client) => {
     const { ownerId, id, projectId, text } = note;
     await requireMemory(client, ownerId, note.memoryRevision);
     await requireProject(client, ownerId, projectId);
@@ -353,7 +364,7 @@ export const saveInstruction = (
     readonly memoryRevision: number;
   },
 ): Promise<LibraryChange> =>
-  change(app, instruction, async (client) => {
+  change(app, instruction, 'adds', async (client) => {
     const { ownerId, id, title, text, isDefault } = instruction;
     await requireMemory(client, ownerId, instruction.memoryRevision);
     const known = await findItem(client, ownerId, id);
@@ -396,7 +407,7 @@ export const saveUpload = (
     readonly memoryRevision: number;
   },
 ): Promise<LibraryChange> =>
-  change(app, file, async (client) => {
+  change(app, file, 'adds', async (client) => {
     const { ownerId, id, projectId, displayName, kind, content } = file;
     await requireMemory(client, ownerId, file.memoryRevision);
     await requireProject(client, ownerId, projectId);
@@ -454,7 +465,7 @@ export const deleteItem = (
     readonly projectId?: Uuid;
   },
 ): Promise<LibraryChange> =>
-  change(app, item, async (client) => {
+  change(app, item, 'deletes', async (client) => {
     const { ownerId, id, kind, projectId } = item;
     const known = await findItem(client, ownerId, id);
     if (known?.kind !== kind) throw new StorageError('not_found');
@@ -504,7 +515,7 @@ export const setMemoryConsent = (
     readonly memoryRevision: number;
   },
 ): Promise<LibraryChange> =>
-  change(app, decision, async (client) => {
+  change(app, decision, decision.granted ? 'adds' : 'deletes', async (client) => {
     const { ownerId, granted, consentVersion, displayedLocale } = decision;
     const { rows } = await client.query<{ revision: number; version: string | null }>(
       `SELECT memory_revision AS revision, (
@@ -609,7 +620,7 @@ type DescribeStored = (
 /**
  * Stores a file that a run created together with its preview and its event, or none of them. The
  * hash and the size come from the bytes. Undefined if the run has ended, was stopped or lost its
- * context.
+ * context, or if the access of the person has ended.
  */
 export const storeArtifact = async (
   app: Pool,
@@ -643,6 +654,11 @@ export const storeArtifacts = (
       [ownerId, runId],
     );
     if (!single(runs).is_open) return undefined;
+    const { rowCount: active } = await client.query(
+      `SELECT FROM accounts WHERE id = $1 AND ${HAS_ACCESS}`,
+      [ownerId],
+    );
+    if (active !== 1) return undefined;
     for (const { id } of files) {
       if (await findItem(client, ownerId, id)) throw new StorageError('same_key_other_content');
     }

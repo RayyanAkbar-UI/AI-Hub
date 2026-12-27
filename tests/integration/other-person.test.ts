@@ -30,6 +30,8 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
   /** A finished run of a temporary chat that still has its text. */
   let temporary: Job;
   const temporaryRequestId = randomUUID();
+  /** The one that the first person has used. */
+  let inviteId: Uuid;
 
   beforeAll(async () => {
     server = await createTestServer();
@@ -47,6 +49,10 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
       }),
     );
     await first.events(temporary.id);
+    const { rows } = await owner.query<{ id: Uuid }>('SELECT id FROM invites WHERE used_by = $1', [
+      first.account.id,
+    ]);
+    inviteId = rows[0]?.id ?? '';
     const { epoch } = first.account;
     const request = taskRequest('answer');
     kept = await keepSomething(first);
@@ -138,7 +144,10 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
       ['POST', '/estimates', { request, epoch }],
       ['POST', '/runs', { request, estimateId, epoch }],
       ['POST', '/runs', { request, estimateId, epoch: second.account.epoch }],
-      ['GET', `/requests/${temporaryRequestId}`],
+      ...[epoch, own].map((tried) => {
+        const body = { clientRequestId: temporaryRequestId, kind: 'normal', epoch: tried };
+        return ['POST', '/requests', body] as const;
+      }),
       ['GET', `/runs/${run.id}`],
       ['GET', `/runs/${run.id}/events`],
       ['GET', `/runs/${waiting.id}`],
@@ -149,7 +158,12 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
       ['POST', `/runs/${waiting.id}/decision`, { toolCallId: randomUUID(), decision: 'approve' }],
       ['GET', `/runs/${temporary.id}/events`],
       ['DELETE', `/runs/${temporary.id}/content`],
-      ['GET', '/admin/beta/spend'],
+      ['GET', '/admin/beta/budget'],
+      ['POST', '/admin/beta/stop'],
+      ['GET', '/admin/beta/held'],
+      ['POST', `/admin/beta/held/${run.reservationId}/settle`, { usedCredits: 1 }],
+      ['GET', '/admin/beta/invites'],
+      ['POST', `/admin/beta/invites/${inviteId}/revoke`],
       ['POST', '/admin/beta/pause', { isPaused: true }],
       ['POST', '/admin/beta/invites', { credits: 1, expiresAt: new Date().toISOString() }],
     ];
@@ -169,7 +183,15 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
     btoa('rahasia-orang-pertama-5150'),
   ];
   const rowsOfFirst = async (): Promise<string> => {
-    const tables = ['accounts', 'allowances', 'estimates', 'runs', 'run_events', 'reservations'];
+    const tables = [
+      'accounts',
+      'allowances',
+      'estimates',
+      'runs',
+      'run_events',
+      'reservations',
+      'request_ids',
+    ];
     const library = [
       'projects',
       'notes',
@@ -206,10 +228,12 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
         '/models/suggestion',
         '/credits',
         '/library',
-        // As for an ID that nobody uses.
-        `/requests/${temporaryRequestId}`,
       ].includes(path);
-      expect(response.ok, `${method} ${path}: ${response.status}`).toBe(isOwnData);
+      // As for an ID that nobody uses.
+      const isOwnId =
+        path === '/requests' &&
+        (body as { epoch?: Uuid } | undefined)?.epoch === second.account.epoch;
+      expect(response.ok, `${method} ${path}: ${response.status}`).toBe(isOwnData || isOwnId);
     }
     expect(await rowsOfFirst()).toBe(before);
   };

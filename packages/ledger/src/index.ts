@@ -41,16 +41,20 @@ export type UsageOutcome =
 export const availableCredits = ({ limit, reserved, settled }: CreditAccount): SimulatedCredits =>
   subtractSimulatedCredits(limit, addSimulatedCredits(reserved, settled));
 
-export type ReserveRefusal = 'paused' | 'person_limit' | 'period_limit';
+export type ReserveRefusal = 'paused' | 'open_runs' | 'person_limit' | 'period_limit';
 
-/** Undefined if the whole amount fits both limits. */
+/** Undefined if the whole amount fits both limits and the person may have one more task. */
 export const refuseReservation = (input: {
   readonly isPaused: boolean;
+  /** Unfinished tasks of the person, without this one. */
+  readonly openRuns: number;
+  readonly maxOpenRuns: number;
   readonly period: CreditAccount;
   readonly person: CreditAccount;
   readonly amount: SimulatedCredits;
 }): ReserveRefusal | undefined => {
   if (input.isPaused) return 'paused';
+  if (input.openRuns >= input.maxOpenRuns) return 'open_runs';
   if (input.amount > availableCredits(input.person)) return 'person_limit';
   if (input.amount > availableCredits(input.period)) return 'period_limit';
   return undefined;

@@ -154,7 +154,12 @@ describe.skipIf(!canRunPostgres)('a temporary run', { timeout: 30_000 }, () => {
     const { isTemporary: _kind, ...request } = body.request;
     const { epoch } = body;
     const refuse = async () => {
-      const asked = await person.send('GET', `/requests/${request.clientRequestId}`);
+      const { clientRequestId } = request;
+      const asked = await person.send('POST', '/requests', {
+        clientRequestId,
+        kind: 'normal',
+        epoch,
+      });
       expect(await refusalOf(asked)).toEqual(CHANGED);
       const own = await person.json<Estimate>('POST', '/estimates', { request, epoch });
       for (const estimateId of [body.estimateId, own.estimateId]) {
@@ -194,7 +199,12 @@ describe.skipIf(!canRunPostgres)('a temporary run', { timeout: 30_000 }, () => {
     const { body } = await begin(stranger, temporary('answer orang lain'));
     const { body: normal } = await begin(person, taskRequest('answer lagi'));
     for (const { clientRequestId } of [taskRequest('x'), normal.request, body.request]) {
-      const answer = await person.send('GET', `/requests/${clientRequestId}`);
+      const { epoch } = person.account;
+      const answer = await person.send('POST', '/requests', {
+        clientRequestId,
+        kind: 'normal',
+        epoch,
+      });
       expect([answer.status, await answer.text()]).toEqual([204, '']);
     }
   });

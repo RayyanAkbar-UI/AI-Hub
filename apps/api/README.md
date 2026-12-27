@@ -47,6 +47,24 @@ A "create" task makes a real Word, Excel, PowerPoint or PDF file, always with th
 
 Custom instructions follow the rules of notes. The text of a temporary run is deleted when the page asks for it, 10 minutes after its end at the latest, and when the server starts. What it cost stays. [ADR-020](../../docs/decisions/ADR-020-suggestions-and-reviews.md) has the rules.
 
+## Limits, access and administration
+
+The setup command sets the limit of the period. Nothing else can raise it. The server compares all amounts with the entries of the ledger when it starts and once a day, and pauses new tasks if anything differs. An invite gives a tester 30 days. After that the person can still sign in, read, export and delete.
+
+An administrator uses these routes, with the session cookie of the page. There is no screen for them yet.
+
+| Route                                        | Purpose                                                             |
+| -------------------------------------------- | ------------------------------------------------------------------- |
+| `GET /api/v1/admin/beta/budget`              | Limit, used, reserved and held credits, warnings, reason of a pause |
+| `POST /api/v1/admin/beta/pause`              | Starts or ends a pause: `{ "isPaused": true }`                      |
+| `POST /api/v1/admin/beta/stop`               | Pauses, and stops every unfinished task                             |
+| `GET /api/v1/admin/beta/held`                | Credits whose use nobody knows                                      |
+| `POST /api/v1/admin/beta/held/:id/settle`    | Books what was used: `{ "usedCredits": 0 }`                         |
+| `GET`, `POST /api/v1/admin/beta/invites`     | Lists invites, or creates one                                       |
+| `POST /api/v1/admin/beta/invites/:id/revoke` | Makes an invite useless, or ends the access of who used it          |
+
+If a pause has the reason `ledger_mismatch`, no route corrects the amounts. See [ADR-026](../../docs/decisions/ADR-026-limits-access-privacy-live-adapters.md). If the last administrator has deleted the account, `setup:database` shows a new invite.
+
 ## Tests
 
 `pnpm test` starts temporary databases with the PostgreSQL 16 programs on this computer and deletes them afterwards. Without PostgreSQL, the database tests are reported as skipped, and on GitHub they fail.
