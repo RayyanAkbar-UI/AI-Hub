@@ -45,6 +45,8 @@ export type LogEvent =
   | 'budget.alert'
   /** `count` counters differ from the ledger. New runs are paused, and nothing is repaired. */
   | 'ledger.mismatch'
+  /** The content of `count` accounts was deleted, because their access ended long enough ago. */
+  | 'access.content_deleted'
   /** Regular work failed. It is tried again soon. */
   | 'maintenance.failed';
 

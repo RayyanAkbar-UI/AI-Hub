@@ -1327,6 +1327,8 @@ export const en = {
     'The pause cannot be ended, because the credit amounts on the server do not match their records.',
   'reason.lastAdministrator':
     'This access cannot be ended, because there is no other administrator.',
+  'reason.feedbackFull':
+    'You have sent as much feedback as the limit allows. Delete one first, then send again.',
   'reason.requestChanged':
     'This task was not run, because its request number was already used for another question. Run the task again.',
   'reason.contentDeleted': 'The text of this answer was already deleted from the server.',

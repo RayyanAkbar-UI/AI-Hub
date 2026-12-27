@@ -147,6 +147,12 @@ describe.skipIf(!canRunPostgres)(
       await person.json('POST', `/projects/${projectId}/files`, { ...file, id: fileId });
       await person.json('PUT', `/instructions/${instructionId}`, instruction);
 
+      const statistics = { ...consent, consentVersion: 'statistics-1', granted: true };
+      await person.json('PUT', '/consents/usage-statistics', statistics);
+      const feedback = { ...consent, consentVersion: 'feedback-1', rating: 5, text: 'Bagus' };
+      const feedbackId = randomUUID();
+      await person.json('POST', '/feedback', { ...feedback, id: feedbackId });
+
       const temporary = await start(
         person,
         taskRequest('Halo', { modelId: 'mock-model-a', isTemporary: true }),
@@ -200,6 +206,11 @@ describe.skipIf(!canRunPostgres)(
           '/consents/project-memory',
           { ...consent, consentVersion: 'memory-2', granted: true, memoryRevision },
         ],
+        'PUT /consents/usage-statistics': [
+          '/consents/usage-statistics',
+          { ...statistics, consentVersion: 'statistics-2' },
+        ],
+        'POST /feedback': ['/feedback', { ...feedback, id: randomUUID() }],
         'GET /me': ['/me'],
         'GET /me/data': ['/me/data'],
         'GET /models': ['/models'],
@@ -216,6 +227,7 @@ describe.skipIf(!canRunPostgres)(
         'DELETE /files/:id': [`/files/${fileId}`, gone],
         'DELETE /artifacts/:id': [`/artifacts/${artifactId}`, gone],
         'DELETE /instructions/:id': [`/instructions/${instructionId}`, gone],
+        'DELETE /feedback/:id': [`/feedback/${feedbackId}`, gone],
         'DELETE /projects/:id': [`/projects/${projectId}`, gone],
         'POST /auth/sign-out': ['/auth/sign-out'],
         'POST /auth/sign-in': ['/auth/sign-in', { email: person.email, password: person.password }],
@@ -297,6 +309,13 @@ describe.skipIf(!canRunPostgres)(
               epoch,
             });
             expect(withdrawn.status).toBe(200);
+            const uncounted = await person.send('PUT', '/consents/usage-statistics', {
+              granted: false,
+              consentVersion: 'statistics-1',
+              displayedLocale: 'id',
+              epoch,
+            });
+            expect(uncounted.status).toBe(200);
           }
           const response = await person.send(method, path, body);
           expect([key, response.ok]).toEqual([key, true]);
@@ -446,6 +465,8 @@ describe.skipIf(!canRunPostgres)('an administrator', { timeout: 60_000 }, () => 
     const inviteId = await inviteIdOf(owner, person);
     const { admin } = server;
     const bodies: Record<string, readonly [path: string, body?: unknown]> = {
+      'GET /admin/beta/statistics': ['/admin/beta/statistics'],
+      'GET /admin/beta/feedback': ['/admin/beta/feedback'],
       'GET /admin/beta/budget': ['/admin/beta/budget'],
       'GET /admin/beta/held': ['/admin/beta/held'],
       'GET /admin/beta/invites': ['/admin/beta/invites'],

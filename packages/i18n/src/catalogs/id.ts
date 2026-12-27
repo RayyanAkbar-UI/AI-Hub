@@ -1330,6 +1330,8 @@ export const id = {
   'reason.ledgerMismatch':
     'Jeda tidak dapat diakhiri, karena jumlah kredit di server tidak cocok dengan catatannya.',
   'reason.lastAdministrator': 'Akses ini tidak dapat diakhiri, karena tidak ada pengelola lain.',
+  'reason.feedbackFull':
+    'Anda sudah mengirim masukan sebanyak batasnya. Hapus salah satu dulu, lalu kirim lagi.',
   'reason.requestChanged':
     'Tugas ini tidak dijalankan, karena nomor permintaannya sudah dipakai untuk pertanyaan lain. Jalankan tugas lagi.',
   'reason.contentDeleted': 'Teks jawaban ini sudah dihapus dari server.',

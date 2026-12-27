@@ -9,6 +9,7 @@ const REASON_TEXTS = {
   access_ended: (t) => t('reason.accessEnded'),
   browser_not_installed: (t) => t('browser.notInstalled'),
   content_deleted: (t) => t('reason.contentDeleted'),
+  feedback_full: (t) => t('reason.feedbackFull'),
   last_administrator: (t) => t('reason.lastAdministrator'),
   ledger_mismatch: (t) => t('reason.ledgerMismatch'),
   open_runs: (t) => t('reason.openRuns', { count: BETA_LIMITS.openRunsPerPerson }),

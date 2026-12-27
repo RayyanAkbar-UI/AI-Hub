@@ -595,6 +595,8 @@ export const finishRun = (
       seq += 1;
       await insertEvent(client, ownerId, { ...withStoredReason(event, record), seq });
     }
+    // Last, because it may wait for a withdrawal of the consent. Without a consent it does nothing.
+    await client.query('SELECT count_run($1)', [runId]);
     return {
       run: await readRun(client, ownerId, runId),
       isFirst: true,

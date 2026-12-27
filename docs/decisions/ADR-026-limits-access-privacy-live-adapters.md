@@ -130,7 +130,6 @@ What a price record looks like is not a shared contract. It stays inside `packag
 - **Unfinished tasks of an access that has expired are stopped within about 20 seconds**, by regular work of the server. This is the only thing with a delay. Ending an access by hand stops them before the answer. In both cases a task that has not begun does not begin, a decision or the end of a pause is refused, and no more file is stored.
 - After the end a person can sign in, read, export, stop their own task, withdraw a consent and delete. A test goes through the list of all routes and tries each of them while the access is active, after it has expired and after it was ended, so a new route cannot be forgotten. Only ending an access by hand ends the sessions, and the person can sign in again.
 - An account from before migration 0006 gets 30 days from the migration.
-- The access has its planned day of deletion since step A. The deletion itself comes with step B.
 - **The last administrator can still delete the own account.** Nobody can be forced to keep one. A pause, its reason and everything else stay as they are, and `setup:database` on the computer of the server then gives an invite for a new administrator. This is the only way to end a pause without an administrator.
 
 **Held credits**
@@ -146,6 +145,53 @@ What a price record looks like is not a shared contract. It stays inside `packag
 
 - A page that reserves an ID and stays closed for more than a day before it sends the question finds the ID free again. The start still refuses the other kind if a task has used it.
 - The comparison finds amounts that do not fit the entries. It cannot find an entry that was wrong when it was written, or a database that was changed so that everything fits again.
+
+### Step B: statistics, feedback, retention
+
+**Usage statistics**
+
+- Three tables: the consents with their text, language and times; one random number for each active consent, with its account; and what was counted, which has a column for each field of `UsageStatistic` and no other. No role of the server may read or change the last two. Functions of the database do that, each for one purpose: count a task that has just ended, export, delete, and sum up.
+- A task is counted in the same transaction that stores its end. It belongs to the consent that was active when it was accepted. If the person withdraws and agrees again while it runs, it is not counted at all.
+- A withdrawal and the end of a task wait for each other at the random number. Whichever comes first, nothing is left. Agreeing to another text ends the consent before it, which deletes what was counted, and gives a new number.
+- The credits are those that were charged when the task ended. A task whose credits are held counts with 0, also if an administrator settles them later, because nothing leads from the row back to the task. The seconds begin with the work and include waiting for a decision or a pause.
+
+**Totals**
+
+- The database itself leaves out every row with fewer than 3 people, so no request can ask for less. A test has 20 people of whom 2 did something, and sees nothing.
+- `people` is the number of testers who agreed, not of those who did something. An administrator is neither in it nor in a row, because they could subtract what they did themselves.
+- The day that is not over is left out, so nobody can watch a total change with each task.
+- **What stays possible.** Somebody who compares two totals and knows what happened in between can still learn something about one person:
+  - When a person withdraws or deletes the account, their rows disappear at once, as promised. The difference between the totals before and after is what this person did in the groups that are shown.
+  - A row that appears when a third person joins the group, or disappears when one leaves, shows that somebody did this kind of task. If only one person did anything that day, the change of the day is theirs.
+  - In a group of three, one person can have done almost everything. Two people of a group who tell each other what they did know the rest.
+  - An administrator who redeems invites for themselves can fill a group with their own accounts.
+  - So these totals protect against a casual look. They are not anonymous in the strict sense, and the texts of a real test have to say that.
+
+**Feedback**
+
+- A person can keep 50 pieces. The reason of the refusal after that is `feedback_full`. The ID of deleted feedback stays used, so a repeated request does not bring it back. As in [ADR-017](ADR-017-library-storage.md), an ID belongs to one item of the person for ever, and feedback is one of these items: an ID that a project, note, file or instruction has or had is refused, and the other way round.
+- The version of the text that the person read, and its language, are stored with the feedback and go with it. The administrator does not see them.
+- The administrator gets the day in UTC. Within a day, the order comes from a hash of the ID. Whoever writes a name into the text has told it.
+
+**Retention**
+
+| What | When it is deleted |
+| --- | --- |
+| Statistics | when their day is more than 60 days ago, or with a withdrawal, or with the account |
+| Content, feedback, name, address and password of an account | 30 days after the end of the access, or when the person asks |
+| A reserved request ID | after a day |
+| The text of a temporary chat | 10 minutes after its end at the latest, as before |
+
+- The server looks for all of it before it answers its first request, and then every 20 seconds. It does not remember when it looked last, so a crash cannot make it forget anything. Each account is deleted in one transaction: after a crash it is complete or gone, never half. If one cannot be deleted, the others still are, and it is tried again.
+- The audit record of a deletion by this rule is `account.expired`, and `account.deleted` if the person asked.
+- What stays, under an ID that leads to nobody, is the same as in [ADR-013](ADR-013-local-server.md): the ledger, reservations, the consent to the test, and audit records without content.
+- A list in a test names every table of the database: which part of the export has it, or why it is not exported, and whether it goes with the account. The test fails if a migration adds a table that is not in the list, and it looks for each value of a person in every table after the deletion.
+
+**Not covered**
+
+- The browser of the person keeps its conversations after the server has deleted the account. The page has to delete them, and the person can do it with the data of the browser.
+- The deletion does not reach copies of the database, such as backups. There are none today. They belong to the decision about hosting.
+- If a page repeats an old request to agree after the person has withdrawn in another one, the consent begins again, with nothing counted before. The account shows it, and it can be withdrawn again.
 
 ## As built in P6-04
 
