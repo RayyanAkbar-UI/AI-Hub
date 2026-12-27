@@ -693,6 +693,11 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     run.events.push(event);
     // Another tab may have added the note or file a moment ago.
     if (event.kind === 'context.used') library.confirm();
+    // A task can go on for minutes after its first file, for example while it waits for a decision.
+    if (event.kind === 'artifact.ready') {
+      const { id } = event.payload.artifact;
+      if (library.get()?.artifacts.every((one) => one.id !== id)) void library.refresh();
+    }
     if (isTerminalEvent(event)) {
       run.isFinished = true;
       release(run.open.request.clientRequestId);

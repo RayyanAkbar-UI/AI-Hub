@@ -1,14 +1,20 @@
-import { simulatedCredits, type LocalState, type Workflow } from '@ai-hub/contracts';
+import {
+  simulatedCredits,
+  type LocalState,
+  type Workflow,
+  type WorkflowStore,
+} from '@ai-hub/contracts';
 import {
   createMemoryStateStore,
   INITIAL_SIMULATED_CREDITS,
   type MockClientOptions,
   type StateStore,
 } from '@ai-hub/mock-client';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   begin,
   createBrowser,
+  credits,
   EVERY_KIND_COST,
   EVERY_KIND_DONE,
   everyKind,
@@ -161,6 +167,67 @@ describe('a workflow that is interrupted at every moment', { timeout: 30_000 }, 
       const state = await second.client.loadState();
       expect(summaryOf(state, at.runId), `moment ${moment}`).toEqual(EVERY_KIND_DONE);
     }
+  });
+
+  it('stays in the tab that started it, however fast another tab sees it', async () => {
+    const browser = createBrowser(createMemoryStateStore());
+    const own = browser.openTab();
+    const other = browser.openTab();
+    const { epoch } = await own.client.loadState();
+    const taken: Promise<unknown>[] = [];
+    let isDone = false;
+    let isEarly = false;
+    const unsubscribe = other.client.subscribeState({
+      onState: ({ workflowRuns }) => {
+        for (const { id } of workflowRuns) {
+          const result = other.runner.carryOn({ runId: id, epoch });
+          taken.push(result.then(() => (isEarly ||= !isDone)));
+        }
+      },
+      onError: () => undefined,
+    });
+    // The storage answers the tab that wrote only after the other one has seen the run.
+    const slow = browser.openTab({
+      change: (client) => {
+        const { workflows } = client;
+        if (!workflows) throw new Error('The demo stores workflows');
+        const saveRun: WorkflowStore['saveRun'] = async (input) => {
+          await workflows.saveRun(input);
+          await vi.waitFor(() => expect(taken).not.toEqual([]));
+        };
+        return { ...client, workflows: { ...workflows, saveRun } };
+      },
+    });
+    const { run, result } = await slow.runner.start({
+      workflow: workflowOf(taskStep(ids.first, 'Only one')),
+      input: '',
+      maxCharge: credits(10),
+      epoch,
+    });
+    await expect(result).resolves.toEqual({ status: 'ended' });
+    isDone = true;
+    await Promise.all(taken);
+    unsubscribe();
+    expect(isEarly).toBe(false);
+    const state = await own.client.loadState();
+    expect(runIn(state, run.id).status).toBe('completed');
+    expect(spentIn(state)).toBe(5);
+  });
+
+  it('says why a new run was refused, and keeps no lock', async () => {
+    const { client, runner } = createBrowser(createMemoryStateStore()).openTab();
+    const input = {
+      workflow: workflowOf(taskStep(ids.first, 'Only one')),
+      input: '',
+      maxCharge: credits(10),
+    };
+    await expect(runner.start({ ...input, epoch: crypto.randomUUID() })).rejects.toMatchObject({
+      data: { code: 'STATE_RESET' },
+    });
+    runner.close();
+    const { epoch } = await client.loadState();
+    expect((await client.loadState()).workflowRuns).toEqual([]);
+    await expect(runner.create({ ...input, epoch })).resolves.toMatchObject({ status: 'running' });
   });
 
   it('ends when the person stops it, and its cost is exactly what was charged', async () => {

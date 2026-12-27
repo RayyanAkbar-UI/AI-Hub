@@ -64,6 +64,19 @@ interface RunInput {
   readonly epoch: Uuid;
 }
 
+interface NewRunInput {
+  readonly workflow: Workflow;
+  readonly input: string;
+  /** What the person has accepted for all steps together, after a dry run. */
+  readonly maxCharge: Charge;
+  /**
+   * The planned time that this run is for. Its decision and the run are stored together, so it is
+   * refused with `details.reason = "already_decided"` if another tab was first.
+   */
+  readonly planned?: { readonly scheduleId: Uuid; readonly dueAt: string };
+  readonly epoch: Uuid;
+}
+
 export interface WorkflowRunner {
   /** Throws INVALID_INPUT for a workflow that cannot run, or without an input that it needs. */
   readonly dryRun: (input: {
@@ -72,18 +85,15 @@ export interface WorkflowRunner {
     readonly epoch: Uuid;
   }) => Promise<DryRun>;
   /** Stores a new run and starts nothing. `carryOn` does that. */
-  readonly create: (input: {
-    readonly workflow: Workflow;
-    readonly input: string;
-    /** What the person has accepted for all steps together, after a dry run. */
-    readonly maxCharge: Charge;
-    /**
-     * The planned time that this run is for. Its decision and the run are stored together, so it is
-     * refused with `details.reason = "already_decided"` if another tab was first.
-     */
-    readonly planned?: { readonly scheduleId: Uuid; readonly dueAt: string };
-    readonly epoch: Uuid;
-  }) => Promise<WorkflowRun>;
+  readonly create: (input: NewRunInput) => Promise<WorkflowRun>;
+  /**
+   * Stores a new run and carries it on in this tab. It takes the lock of the run first, so that
+   * another tab that sees the stored run at once can only wait for it. Rejects like `create`.
+   * `result` is that of `carryOn`.
+   */
+  readonly start: (
+    input: NewRunInput,
+  ) => Promise<{ readonly run: WorkflowRun; readonly result: Promise<CarryResult> }>;
   /**
    * Carries on a run until it ends, waits for the person or is interrupted. Never rejects. If
    * another tab carries it on, this one waits and takes over when that tab is closed.
@@ -483,6 +493,48 @@ export const createWorkflowRunner = (options: WorkflowRunnerOptions): WorkflowRu
     }
   };
 
+  const compose = ({ workflow, input, maxCharge }: NewRunInput): WorkflowRun => {
+    const run = WorkflowRunSchema.safeParse(
+      newRun({
+        id: newId(),
+        workflow: requireWorkflow(workflow, input),
+        input,
+        maxCharge,
+        at: at(),
+      }),
+    );
+    if (!run.success) throw fail('INVALID_INPUT', 'The workflow cannot start like this');
+    return run.data;
+  };
+
+  const storeNew = async (
+    run: WorkflowRun,
+    { maxCharge, planned, epoch }: NewRunInput,
+  ): Promise<void> => {
+    if (!planned) return store().saveRun({ run, epoch });
+    if (!client.schedules) {
+      throw fail('CAPABILITY_UNAVAILABLE', 'This service stores no schedules');
+    }
+    const occurrence: Occurrence = {
+      ...planned,
+      outcome: 'started',
+      workflowRunId: run.id,
+      maxCharge,
+      decidedAt: at(),
+    };
+    await client.schedules.decide({ occurrence, run, epoch });
+  };
+
+  /** Does `task` once this tab has the lock of the run. Until then, it waits. Never rejects. */
+  const carry = (runId: Uuid, task: () => Promise<CarryResult>): Promise<CarryResult> => {
+    const result = locks
+      .request(lockOf(runId), { signal: closing.signal }, task)
+      .catch((error: unknown): CarryResult => ({ status: 'interrupted', error }))
+      .finally(() => carried.delete(runId));
+    carried.set(runId, result);
+    return result;
+  };
+
   return {
     dryRun: async ({ workflow, input, epoch }) =>
       estimateWorkflow({
@@ -494,40 +546,36 @@ export const createWorkflowRunner = (options: WorkflowRunnerOptions): WorkflowRu
         newId,
       }),
 
-    create: async ({ workflow: given, input, maxCharge, planned, epoch }) => {
-      const workflow = requireWorkflow(given, input);
-      const run = WorkflowRunSchema.safeParse(
-        newRun({ id: newId(), workflow, input, maxCharge, at: at() }),
-      );
-      if (!run.success) throw fail('INVALID_INPUT', 'The workflow cannot start like this');
-      if (!planned) {
-        await store().saveRun({ run: run.data, epoch });
-        return run.data;
-      }
-      if (!client.schedules) {
-        throw fail('CAPABILITY_UNAVAILABLE', 'This service stores no schedules');
-      }
-      const occurrence: Occurrence = {
-        ...planned,
-        outcome: 'started',
-        workflowRunId: run.data.id,
-        maxCharge,
-        decidedAt: at(),
-      };
-      await client.schedules.decide({ occurrence, run: run.data, epoch });
-      return run.data;
+    create: async (input) => {
+      const run = compose(input);
+      await storeNew(run, input);
+      return run;
+    },
+
+    start: async (input) => {
+      const run = compose(input);
+      const stored = Promise.withResolvers<undefined>();
+      const result = carry(run.id, async () => {
+        try {
+          await storeNew(run, input);
+        } catch (error) {
+          stored.reject(error);
+          return { status: 'gone' };
+        }
+        stored.resolve(undefined);
+        return guarded({ runId: run.id, epoch: input.epoch });
+      });
+      // The lock was never given, for example because the page is closing.
+      void result.then((end) => {
+        if (end.status === 'interrupted') stored.reject(end.error);
+      });
+      await stored.promise;
+      return { run, result };
     },
 
     carryOn: (input) => {
       const { runId } = input;
-      const known = carried.get(runId);
-      if (known) return known;
-      const result = locks
-        .request(lockOf(runId), { signal: closing.signal }, () => guarded(input))
-        .catch((error: unknown): CarryResult => ({ status: 'interrupted', error }))
-        .finally(() => carried.delete(runId));
-      carried.set(runId, result);
-      return result;
+      return carried.get(runId) ?? carry(runId, () => guarded(input));
     },
 
     decide: async ({ runId, epoch, stepId, revision, decision }) => {

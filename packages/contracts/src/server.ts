@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AccountAccessSchema, FeedbackSchema, UsageStatisticSchema } from './beta.ts';
 import {
   ArtifactSchema,
   ConsentRecordSchema,
@@ -112,6 +113,10 @@ export const AccountSchema = z.strictObject({
   epoch: UuidSchema,
   consent: ConsentRecordSchema.nullable(),
   credits: CreditBalanceSchema,
+  /** Came with contract 2.10.0. Absent while the server does not limit the access. */
+  access: AccountAccessSchema.optional(),
+  /** The decision about usage statistics that counts now. Null if there is none, absent as above. */
+  statisticsConsent: ConsentRecordSchema.nullable().optional(),
 });
 export type Account = z.infer<typeof AccountSchema>;
 
@@ -250,6 +255,10 @@ export const AccountExportSchema = z.strictObject({
   artifacts: z
     .array(z.strictObject({ artifact: ArtifactSchema, contentBase64: z.base64() }))
     .default([]),
+  /** Came with contract 2.10.0. Absent while the server does not store them. */
+  statisticsConsents: z.array(ConsentRecordSchema).optional(),
+  statistics: z.array(UsageStatisticSchema).optional(),
+  feedback: z.array(FeedbackSchema).optional(),
 });
 export type AccountExport = z.infer<typeof AccountExportSchema>;
 
