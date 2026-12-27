@@ -12,21 +12,25 @@ import {
   MAX_UPLOAD_BYTES,
   PauseRequestSchema,
   RedeemInviteRequestSchema,
+  ReserveRequestSchema,
   RunModeSchema,
   SaveInstructionRequestSchema,
   SaveNoteRequestSchema,
   SetMemoryConsentRequestSchema,
+  SettleHeldRequestSchema,
   SignInRequestSchema,
   SuggestModelRequestSchema,
   UploadFileRequestSchema,
   type Account,
   type AccountExport,
   type ArtifactPreview,
-  type BetaSpend,
+  type BudgetStatus,
   type ConsentRecord,
   type CreatedInvite,
   type CreditStatement,
   type Estimate,
+  type HeldReservationList,
+  type InviteList,
   type Job,
   type LedgerEntry,
   type Library,
@@ -39,26 +43,30 @@ import {
   deleteAccountData,
   deleteItem,
   deleteRunContent,
-  isTemporaryRequest,
   findAccount,
   findRun,
   hashInvite,
   listConsents,
+  listHeld,
+  listInvites,
   listRuns,
+  pauseRuns,
+  readBudget,
   readCredits,
   readDownload,
   readLibrary,
   readLibraryContents,
   readPreview,
-  readSpend,
   redeemInvite,
+  reserveRequestId,
   reserveRun,
+  revokeInvite,
   saveEstimate,
   saveInstruction,
   saveNote,
   saveUpload,
   setMemoryConsent,
-  setPaused,
+  settleHeld,
   StorageError,
   takeAttempt,
   type CreditOverview,
@@ -83,6 +91,7 @@ import { errorData, Refusal, toRefusal } from './errors.ts';
 import type { RunExecutor } from './executor.ts';
 import { checkUpload, downloadHeaders, requireStorable } from './files.ts';
 import { describeError, type Log } from './log.ts';
+import type { Maintenance } from './maintenance.ts';
 import { PAGE_POLICY, type Page } from './page.ts';
 import { toArtifact, type Runner } from './runner.ts';
 
@@ -92,6 +101,7 @@ export interface AppOptions {
   readonly auth: Auth;
   readonly executor: RunExecutor;
   readonly runner: Runner;
+  readonly maintenance: Pick<Maintenance, 'stopWithoutAccess' | 'stopAll' | 'resumeAll'>;
   readonly log: Log;
   /** Host names of this server with its port. Only a page from the same one may use it. */
   readonly hosts: readonly string[];
@@ -122,6 +132,7 @@ const LIMITS = {
   estimate: { scope: 'estimate', max: 240, windowSeconds: 60 },
   run: { scope: 'run', max: 60, windowSeconds: 60 },
   library: { scope: 'library', max: 240, windowSeconds: 60 },
+  requestId: { scope: 'request-id', max: 240, windowSeconds: 60 },
 } as const;
 
 /** Decided for this test phase (ADR-013), so it is not part of the contract. */
@@ -203,7 +214,8 @@ const payloadHash = (request: TaskRequest): string =>
   createHash('sha256').update(idempotencyPayload(request)).digest('hex');
 
 export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> => {
-  const { app: pool, authPool, auth, executor, runner, log, estimateSeconds = 300 } = options;
+  const { app: pool, authPool, auth, executor, runner, maintenance, log } = options;
+  const { estimateSeconds = 300 } = options;
   const api = new Hono<{ Variables: Variables }>();
 
   const limitAttempts = async (
@@ -253,6 +265,13 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
     return { ...account, ...person };
   };
 
+  /** For what belongs to a new task but stores nothing that would refuse it in its transaction. */
+  const requireActive = async (c: Request): Promise<StoredAccount & SignedIn> => {
+    const account = await requireAccount(c);
+    if (account.access.state !== 'active') throw new StorageError('access_ended');
+    return account;
+  };
+
   /** For every change below /projects, /files, /artifacts, /instructions and /consents. */
   const requireOwner = async (c: Request): Promise<Uuid> => {
     const { id } = await requireAccount(c);
@@ -273,7 +292,9 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
 
   const requireAdmin = async (c: Request): Promise<StoredAccount & SignedIn> => {
     const account = await requireAccount(c);
-    if (account.role !== 'admin') throw new Refusal('FORBIDDEN');
+    if (account.role !== 'admin' || account.access.state !== 'active') {
+      throw new Refusal('FORBIDDEN');
+    }
     return account;
   };
 
@@ -288,6 +309,7 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
       epoch: account.epoch,
       consent: consent ? toConsent(consent) : null,
       credits: toBalance(await readCredits(pool, account.id, 0)),
+      access: account.access,
     };
   };
 
@@ -545,7 +567,7 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
   });
 
   routes.post('/models/suggestion', async (c) => {
-    await requireAccount(c);
+    await requireActive(c);
     const wanted = await readBody(c, SuggestModelRequestSchema);
     if (wanted.mode !== 'mock') throw new Refusal('MODE_DISABLED');
     return c.json(await executor.suggestModel(wanted));
@@ -603,11 +625,14 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
     return c.json(estimate, 201);
   });
 
-  // Asked before a page stores a normal question, so that a refused one is never written there. The
-  // start decides it again. An ID of somebody else is as good as an unused one.
-  routes.get('/requests/:id', async (c) => {
-    const { id } = await requireAccount(c);
-    if (await isTemporaryRequest(pool, id, readId(c))) throw new StorageError('request_changed');
+  // Sent before a page stores a question, so that a refused one is never written there. The start
+  // decides it again. An ID of somebody else is as good as an unused one.
+  routes.post('/requests', async (c) => {
+    const { id: ownerId } = await requireAccount(c);
+    await limitAttempts(LIMITS.requestId, ownerId);
+    const { clientRequestId, kind, epoch } = await readBody(c, ReserveRequestSchema);
+    const isTemporary = kind === 'temporary';
+    await reserveRequestId(pool, { ownerId, epoch, clientRequestId, isTemporary });
     return c.body(null, 204);
   });
 
@@ -624,7 +649,7 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
         throw error;
       },
     );
-    const { run, isNew } = await reserveRun(pool, {
+    const { run, isNew, alerts } = await reserveRun(pool, {
       id: randomUUID(),
       reservationId: randomUUID(),
       ownerId: account.id,
@@ -637,6 +662,7 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
       context: contextNeedOf(request),
       refusal,
     });
+    for (const count of alerts) log('budget.alert', { count });
     // The reservation is stored. Only now may the work begin. A repeated request also starts a run
     // that was stored although the first answer was a fault. The runner starts each run once.
     if (run.status === 'queued') runner.start(account.id, run, request);
@@ -688,7 +714,7 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
   });
 
   routes.post('/runs/:id/pause', async (c) => {
-    const { id } = await requireAccount(c);
+    const { id } = await requireActive(c);
     return c.json(toJob(id, await runner.pause(id, readId(c))));
   });
 
@@ -704,24 +730,60 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
     return c.json(toJob(id, await runner.decide(id, runId, decision)));
   });
 
-  routes.get('/admin/beta/spend', async (c) => {
-    const spend: BetaSpend = await readSpend(pool, (await requireAdmin(c)).id);
-    return c.json(spend);
-  });
+  const answerBudget = async (c: Request, adminId: Uuid): Promise<Response> => {
+    const budget: BudgetStatus = await readBudget(pool, adminId);
+    return c.json(budget);
+  };
+
+  routes.get('/admin/beta/budget', async (c) => answerBudget(c, (await requireAdmin(c)).id));
 
   routes.post('/admin/beta/pause', async (c) => {
     const { id } = await requireAdmin(c);
     const { isPaused } = await readBody(c, PauseRequestSchema);
-    await setPaused(pool, id, isPaused);
-    const spend: BetaSpend = await readSpend(pool, id);
-    return c.json(spend);
+    await (isPaused ? pauseRuns(pool, id) : maintenance.resumeAll(id));
+    return answerBudget(c, id);
+  });
+
+  routes.post('/admin/beta/stop', async (c) => {
+    const { id } = await requireAdmin(c);
+    const budget: BudgetStatus = await maintenance.stopAll(id);
+    return c.json(budget);
+  });
+
+  const answerHeld = async (c: Request, adminId: Uuid): Promise<Response> => {
+    const held: HeldReservationList = { reservations: await listHeld(pool, adminId) };
+    return c.json(held);
+  };
+
+  routes.get('/admin/beta/held', async (c) => answerHeld(c, (await requireAdmin(c)).id));
+
+  routes.post('/admin/beta/held/:id/settle', async (c) => {
+    const { id: adminId } = await requireAdmin(c);
+    const id = readId(c);
+    const { usedCredits } = await readBody(c, SettleHeldRequestSchema);
+    await settleHeld(pool, adminId, id, usedCredits);
+    return answerHeld(c, adminId);
+  });
+
+  const answerInvites = async (c: Request, adminId: Uuid): Promise<Response> => {
+    const list: InviteList = { invites: await listInvites(pool, adminId) };
+    return c.json(list);
+  };
+
+  routes.get('/admin/beta/invites', async (c) => answerInvites(c, (await requireAdmin(c)).id));
+
+  routes.post('/admin/beta/invites/:id/revoke', async (c) => {
+    const { id } = await requireAdmin(c);
+    await revokeInvite(pool, id, readId(c));
+    await maintenance.stopWithoutAccess();
+    return answerInvites(c, id);
   });
 
   routes.post('/admin/beta/invites', async (c) => {
     const { id: adminId } = await requireAdmin(c);
     const { credits, expiresAt } = await readBody(c, CreateInviteRequestSchema);
     const lifetime = Date.parse(expiresAt) - Date.now();
-    const { limit } = await readSpend(pool, adminId);
+    const { limit } = await readBudget(pool, adminId);
     if (lifetime <= 0 || lifetime > MAX_INVITE_DAYS * 86_400_000 || credits > limit) {
       throw new Refusal('INVALID_INPUT');
     }

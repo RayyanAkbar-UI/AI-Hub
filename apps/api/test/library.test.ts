@@ -980,45 +980,49 @@ describe.skipIf(!canRunPostgres)('projects, notes, files and memory', { timeout:
       expect((await act.library()).artifacts).toEqual([]);
     });
 
-    it('at the same moment as many starts leaves every task stopped or without the note', async () => {
-      const prepared = await prepare('kopi tanda-sumber', 'teh');
-      const { person, act, projectId, noteId } = prepared;
-      const { epoch } = person.account;
-      const bodies = await Promise.all(
-        Array.from({ length: 16 }, async () => {
-          const request = withProject(prepared, 'echo-twice kopi');
-          const { estimateId } = await person.json<Estimate>('POST', '/estimates', {
-            request,
-            epoch,
-          });
-          return { request, estimateId, epoch };
-        }),
-      );
-      const starts = bodies.map((body) => person.json<Job>('POST', '/runs', body));
-      await starts[3];
-      await ok(act.remove(`/projects/${projectId}/notes/${noteId}`));
-      const jobs = await Promise.all(starts);
-      await expect.poll(() => jobs.every(({ id }) => server.executor.given.has(id))).toBe(true);
-      const deletedAt = await Promise.all(
-        jobs.map(async ({ id }) => {
-          const { rows } = await owner.query<{ context_revoked: boolean }>(
-            'SELECT context_revoked FROM runs WHERE id = $1',
-            [id],
-          );
-          return rows[0]?.context_revoked;
-        }),
-      );
-      server.executor.releaseAll();
-      for (const [index, { id }] of jobs.entries()) {
-        const events = await person.events(id);
-        const [items = []] = usedIn(events);
-        expect(deletedAt[index]).toBe(items.length > 0);
-        expect(events.at(-1)?.kind).toBe(items.length > 0 ? 'run.cancelled' : 'run.completed');
-        expect(events.filter(({ kind }) => kind === 'text.delta').length).toBeLessThanOrEqual(
-          items.length > 0 ? 1 : 2,
+    // A person has at most three unfinished tasks, so this needs several people.
+    it.each([0, 1, 2, 0, 1, 2])(
+      'at the same moment as three starts leaves every task stopped or without the note (%d first)',
+      async (first) => {
+        const prepared = await prepare('kopi tanda-sumber', 'teh');
+        const { person, act, projectId, noteId } = prepared;
+        const { epoch } = person.account;
+        const bodies = await Promise.all(
+          Array.from({ length: 3 }, async () => {
+            const request = withProject(prepared, 'echo-twice kopi');
+            const { estimateId } = await person.json<Estimate>('POST', '/estimates', {
+              request,
+              epoch,
+            });
+            return { request, estimateId, epoch };
+          }),
         );
-      }
-    });
+        const starts = bodies.map((body) => person.json<Job>('POST', '/runs', body));
+        await starts[first];
+        await ok(act.remove(`/projects/${projectId}/notes/${noteId}`));
+        const jobs = await Promise.all(starts);
+        await expect.poll(() => jobs.every(({ id }) => server.executor.given.has(id))).toBe(true);
+        const deletedAt = await Promise.all(
+          jobs.map(async ({ id }) => {
+            const { rows } = await owner.query<{ context_revoked: boolean }>(
+              'SELECT context_revoked FROM runs WHERE id = $1',
+              [id],
+            );
+            return rows[0]?.context_revoked;
+          }),
+        );
+        server.executor.releaseAll();
+        for (const [index, { id }] of jobs.entries()) {
+          const events = await person.events(id);
+          const [items = []] = usedIn(events);
+          expect(deletedAt[index]).toBe(items.length > 0);
+          expect(events.at(-1)?.kind).toBe(items.length > 0 ? 'run.cancelled' : 'run.completed');
+          expect(events.filter(({ kind }) => kind === 'text.delta').length).toBeLessThanOrEqual(
+            items.length > 0 ? 1 : 2,
+          );
+        }
+      },
+    );
   });
 
   describe('a deletion', () => {

@@ -36,7 +36,8 @@ import { createBrowserWork } from './browsing.ts';
 import { contextNeedOf, uploadsOf } from './context.ts';
 import { createDocumentWork, DocumentError } from './documents.ts';
 import { errorData } from './errors.ts';
-import type { ExecutionUsage, FailureReason, RunExecutor } from './executor.ts';
+import type { FailureReason } from './errors.ts';
+import type { ExecutionUsage, RunExecutor } from './executor.ts';
 import type { Log } from './log.ts';
 import { createMediaWork } from './media.ts';
 

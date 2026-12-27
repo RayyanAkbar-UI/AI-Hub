@@ -62,11 +62,19 @@ const OWNED: Readonly<Record<string, string>> = {
   memory_consents: 'owner_id',
   notes: 'owner_id',
   projects: 'owner_id',
+  request_ids: 'owner_id',
   reservations: 'owner_id',
   run_events: 'owner_id',
   runs: 'owner_id',
 };
-const NOT_OWNED = ['budget_periods', 'invites', 'schema_migrations', 'service_state'];
+const NOT_OWNED = [
+  'budget_alerts',
+  'budget_periods',
+  'invites',
+  'reconciliations',
+  'schema_migrations',
+  'service_state',
+];
 
 describe.skipIf(!canRunPostgres)('access to the database', () => {
   let database: TestDatabase;
@@ -232,7 +240,7 @@ describe.skipIf(!canRunPostgres)('access to the database', () => {
 
   it('lets only an administrator resume, also in the database itself', async () => {
     const admin = await addPerson(database, 0, 'admin');
-    const resume = 'UPDATE service_state SET is_paused = false';
+    const resume = 'UPDATE service_state SET pause_reason = NULL';
     await expect(asServer(victim, resume)).rejects.toEqual(pgError(NO_PRIVILEGE));
     expect((await asServer(admin, resume)).rowCount).toBe(1);
   });

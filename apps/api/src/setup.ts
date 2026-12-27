@@ -46,7 +46,8 @@ export const setUp = async (options: SetupOptions): Promise<string | undefined> 
       days: options.periodDays,
     });
     const { rowCount } = await owner.query(
-      "SELECT FROM accounts WHERE role = 'admin' AND status = 'active' LIMIT 1",
+      `SELECT FROM accounts
+       WHERE role = 'admin' AND status = 'active' AND access_ends_at IS NULL LIMIT 1`,
     );
     if (rowCount) return undefined;
     // An earlier invite that nobody has used must not stay valid next to the new one.

@@ -1,5 +1,5 @@
 import { isLoopbackHost } from '@ai-hub/config';
-import type { Uuid } from '@ai-hub/contracts';
+import type { PauseReason, Uuid } from '@ai-hub/contracts';
 import pg from 'pg';
 
 export type Client = pg.PoolClient;
@@ -19,6 +19,16 @@ export type StorageRefusal =
   | 'period_limit'
   | 'invite_refused'
   | 'not_an_admin'
+  /** The access of the person is over, so nothing starts and nothing is added. */
+  | 'access_ended'
+  /** Nobody could manage the test without this one. */
+  | 'last_administrator'
+  /** The person has as many unfinished tasks as allowed. */
+  | 'open_runs'
+  /** The pause stays, because the amounts still do not fit together. */
+  | 'ledger_mismatch'
+  /** More than what is held for the task. */
+  | 'above_reservation'
   | 'unfinished_runs'
   | 'result_conflict'
   /** No memory consent, or it was changed after the person acted. */
@@ -149,6 +159,39 @@ export const asAccount = <T>(
     await actAs(client, accountId);
     return work(client);
   });
+
+/** Of a row of `accounts`. An administrator has no end. */
+export const HAS_ACCESS =
+  "(status = 'active' AND coalesce(access_ends_at > clock_timestamp(), true))";
+
+/**
+ * Whoever starts or adds something asks this in the same transaction, while it holds a lock on the
+ * account. A statement of its own, because the time may have passed while the caller waited.
+ */
+export const requireAccess = async (client: Client, accountId: Uuid): Promise<void> => {
+  const { rowCount } = await client.query(`SELECT FROM accounts WHERE id = $1 AND ${HAS_ACCESS}`, [
+    accountId,
+  ]);
+  if (rowCount !== 1) throw new StorageError('access_ended');
+};
+
+/** The one who asks, in this transaction. An administrator whose access was revoked is none. */
+export const requireAdmin = async (client: Client, accountId: Uuid): Promise<void> => {
+  const { rowCount } = await client.query(
+    'SELECT FROM accounts WHERE id = $1 AND is_administrator()',
+    [accountId],
+  );
+  if (rowCount !== 1) throw new StorageError('not_an_admin');
+};
+
+/** Refuses new runs from now on. False if they were refused already, and then the first reason stays. */
+export const pauseFor = async (client: Client, reason: PauseReason): Promise<boolean> => {
+  const { rowCount } = await client.query(
+    'UPDATE service_state SET pause_reason = $1, changed_at = now() WHERE pause_reason IS NULL',
+    [reason],
+  );
+  return rowCount === 1;
+};
 
 /** For statements that always give one row. */
 export const single = <T>(rows: readonly T[]): T => {

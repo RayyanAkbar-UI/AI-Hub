@@ -103,17 +103,18 @@ describe.skipIf(!canRunPostgres)('the simulated ledger under load', { timeout: 1
     };
   };
 
-  it('adds up at every moment while eight people start, repeat and stop at once', async () => {
+  it('adds up at every moment while many people start, repeat and stop at once', async () => {
     const PERIOD = 300;
     const { server, owner } = await open(PERIOD);
     const people: Person[] = [];
     // Together they have more than the period allows.
-    for (let index = 0; index < 8; index += 1) people.push(await server.addPerson(60));
+    for (let index = 0; index < 24; index += 1) people.push(await server.addPerson(60));
     const scripts = ['answer', 'refuse', 'wait', 'no-usage', 'late-answer', 'answer'];
     const prepared: Prepared[] = [];
     for (const person of people) {
-      for (let index = 0; index < 12; index += 1) {
-        prepared.push(await prepare(person, scripts[index % scripts.length] ?? 'answer'));
+      // One more than a person may have at the same time.
+      for (let index = 0; index < 4; index += 1) {
+        prepared.push(await prepare(person, scripts[prepared.length % scripts.length] ?? 'answer'));
       }
     }
 

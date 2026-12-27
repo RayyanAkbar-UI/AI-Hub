@@ -206,7 +206,7 @@ describe.skipIf(!canRunPostgres)('the library of a person', () => {
       const { balance, isPaused } = await readCredits(database.app, person.id);
       expect(balance).toMatchObject({ reserved: 10, settled: 0 });
       expect(isPaused).toBe(true);
-      await database.owner.query('UPDATE service_state SET is_paused = false');
+      await database.owner.query('UPDATE service_state SET pause_reason = NULL');
     });
   });
 

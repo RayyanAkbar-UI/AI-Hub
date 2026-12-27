@@ -47,13 +47,12 @@ import {
 } from '@ai-hub/storage';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { contextNeedOf } from './context.ts';
-import { errorData, Refusal, toRefusal } from './errors.ts';
+import { errorData, Refusal, toRefusal, type FailureReason } from './errors.ts';
 import type {
   CreatedFile,
   EventBody,
   ExecutionResult,
   ExecutionUsage,
-  FailureReason,
   RunExecutor,
 } from './executor.ts';
 import { describeError, type Log } from './log.ts';
@@ -180,7 +179,8 @@ const repeat = async <T>(work: () => Promise<T>): Promise<T> => {
     try {
       return await work();
     } catch (error) {
-      if (attempt === STORE_ATTEMPTS) throw error;
+      // A refusal is an answer and stays the same.
+      if (attempt === STORE_ATTEMPTS || error instanceof StorageError) throw error;
       await sleep(200 * attempt);
     }
   }
@@ -850,7 +850,8 @@ export const createRunner = (options: RunnerOptions): Runner => {
           hold.wanted = undefined;
           wanted.resolve(false);
         }
-        const ended = await repeat(() => endPause(app, ownerId, runId, { isTimeOver: false }));
+        const person = { isTimeOver: false, isPerson: true };
+        const ended = await repeat(() => endPause(app, ownerId, runId, person));
         if (ended.kind === 'resumed') goOn(hold, ended.event);
         return ended;
       });

@@ -41,14 +41,14 @@ describe.skipIf(!canRunPostgres)('a temporary chat on the server page', { timeou
     store.subscribe((chat) => seen.push(chat));
     return { seen, chat: () => seen.at(-1) ?? null, end: () => store.end() };
   };
-  const enter = async () => {
+  const enter = async (credits?: number) => {
     const profile = createProfile(server);
     profiles.push(profile);
     const tab: Tab = await profile.openTab();
-    const person = await newPerson(server);
+    const person = await newPerson(server, credits);
     await tab.session.redeem(person);
     const client = tab.client();
-    return { profile, tab, client, ...watch(client) };
+    return { profile, tab, client, person, ...watch(client) };
   };
   const deletions = ({ requests }: Profile): number =>
     requests.filter(({ method, path }) => method === 'DELETE' && path.endsWith('/content')).length;
@@ -175,6 +175,46 @@ describe.skipIf(!canRunPostgres)('a temporary chat on the server page', { timeou
     expect(JSON.stringify(await profile.network.json('GET', '/me/data'))).not.toContain(PLANTED);
   });
 
+  it('leaves the text of one kind only if two browsers use one ID in the same moment', async () => {
+    const first = await enter(1_000);
+    const profile = createProfile(server);
+    profiles.push(profile);
+    const tab = await profile.openTab();
+    await tab.session.signIn(first.person);
+    const client = tab.client();
+    const view = watch(client);
+    const winners = new Set<string>();
+    for (let round = 0; round < 30; round += 1) {
+      const clientRequestId = randomUUID();
+      const texts = { normal: `biasa-${round}-kopi`, temporary: `sementara-${round}-kopi` };
+      const asStored = () => begin(first.client, task(texts.normal, { clientRequestId }));
+      const asTemporary = () => begin(client, temporary(texts.temporary, { clientRequestId }));
+      // Whoever is asked first is not always the first to arrive.
+      const [normal, hidden] =
+        round % 2 === 0
+          ? await Promise.allSettled([asStored(), asTemporary()])
+          : (await Promise.allSettled([asTemporary(), asStored()])).reverse();
+      const results = [normal, hidden];
+      expect(results.filter((result) => result?.status === 'fulfilled')).toHaveLength(1);
+      const refusedOne = results.find((result) => result?.status === 'rejected');
+      expect(refusedOne).toMatchObject({ reason: CHANGED });
+      const written = [...first.profile.written, ...profile.written].join('\n');
+      const inMemory = JSON.stringify(view.chat());
+      const [won, job] =
+        normal?.status === 'fulfilled'
+          ? ([first.client, normal.value] as const)
+          : ([client, hidden?.status === 'fulfilled' ? hidden.value : undefined] as const);
+      winners.add(won === client ? 'temporary' : 'normal');
+      expect(written.includes(texts.normal)).toBe(won === first.client);
+      expect(written).not.toContain(texts.temporary);
+      expect(inMemory.includes(texts.temporary)).toBe(won === client);
+      if (job) await collect(won, job.id);
+      await view.end();
+    }
+    // Otherwise this has only tested one of the two orders.
+    expect(winners.size).toBe(2);
+  });
+
   /** The same question with the same ID, only not temporary. */
   const asNormal = ({ prompt, clientRequestId }: TaskRequest): TaskRequest =>
     task(prompt, { clientRequestId });
@@ -228,8 +268,8 @@ describe.skipIf(!canRunPostgres)('a temporary chat on the server page', { timeou
     // Closed before the answer.
     const closed = await profile.openTab();
     const asked = Promise.withResolvers<undefined>();
-    profile.onRequest(/^GET \/requests\//, () => asked.resolve(undefined));
-    const letGo = profile.hold(/^GET \/requests\//);
+    profile.onRequest(/^POST \/requests$/, () => asked.resolve(undefined));
+    const letGo = profile.hold(/^POST \/requests$/);
     const start = expect(begin(closed.client(), asNormal(request))).rejects.toThrow();
     await asked.promise;
     await profile.closeTab(closed);
@@ -239,7 +279,7 @@ describe.skipIf(!canRunPostgres)('a temporary chat on the server page', { timeou
 
     // The server cannot be reached, so nothing is sent, and there is nothing to find later.
     const later = (await profile.openTab()).client();
-    profile.fail(/^GET \/requests\//, 'lost', Infinity);
+    profile.fail(/^POST \/requests$/, 'lost', Infinity);
     const own = task('Pertanyaan biasa');
     await expect(begin(later, own)).rejects.toMatchObject(refused('SERVER_FAILED'));
     expect(profile.written.join('\n')).not.toContain('Pertanyaan biasa');

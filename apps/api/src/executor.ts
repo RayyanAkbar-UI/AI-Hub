@@ -14,6 +14,7 @@ import type {
 } from '@ai-hub/contracts';
 import type { Pausing } from '@ai-hub/orchestrator';
 import type { ContextPiece } from '@ai-hub/storage';
+import type { FailureReason } from './errors.ts';
 
 /** What a run did between its start and its end. The server adds both, and the numbers. */
 export type EventBody = {
@@ -27,13 +28,6 @@ export type ExecutionUsage =
   | { readonly kind: 'unknown' };
 
 /** Tells two causes of the same code apart. The page may rely on these values (ADR-018 to ADR-023). */
-export type FailureReason =
-  | 'store_full'
-  | 'suggestion_changed'
-  | 'content_deleted'
-  | 'request_changed'
-  | 'browser_not_installed';
-
 export type ExecutionResult =
   | {
       readonly status: 'completed';

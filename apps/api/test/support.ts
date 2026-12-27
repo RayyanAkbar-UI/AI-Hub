@@ -520,6 +520,7 @@ export const createTestServer = async (
     readonly engine?: RunExecutor;
     readonly pageDirectory?: string;
     readonly pauseSeconds?: number;
+    readonly maintenanceMs?: number;
   } = {},
 ): Promise<TestServer> => {
   const cluster = await startCluster();
@@ -553,6 +554,7 @@ export const createTestServer = async (
       ...(options.temporarySeconds !== undefined && { temporarySeconds: options.temporarySeconds }),
       ...(options.pauseSeconds !== undefined && { pauseSeconds: options.pauseSeconds }),
       ...(options.cleanUpMs !== undefined && { cleanUpMs: options.cleanUpMs }),
+      ...(options.maintenanceMs !== undefined && { maintenanceMs: options.maintenanceMs }),
     });
   try {
     const adminInvite = await setUp({
