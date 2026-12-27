@@ -350,8 +350,8 @@ describe.skipIf(!canRunPostgres)('Phase 6, limits and access', { timeout: 180_00
       await pause(round * 6);
       const deleted = await person.send('DELETE', '/me/data');
       expect(deleted.status).toBe(204);
-      // Often 500, because the account goes away under the new session (QA-G6-01). Nothing is stored.
-      expect([200, 400, 500]).toContain((await signIn).status);
+      // QA-G6-01: it was often 500, because the account goes away under the new session.
+      expect([200, 400]).toContain((await signIn).status);
       expect((await other.send('GET', '/me')).status).toBe(401);
       const { rowCount } = await owner.query('SELECT FROM auth.session WHERE "userId" = $1', [
         person.account.id,
@@ -379,7 +379,8 @@ describe.skipIf(!canRunPostgres)('a database that is killed', { timeout: 120_000
         server.cluster.crash();
         await starts;
         expect(await server.ended()).toEqual([1, null]);
-        // Not checked: what it writes. It can end with an unhandled error (QA-G6-02).
+        // QA-G6-02: it ended with an unhandled error, without saying why.
+        expect(server.output.join('')).not.toContain('stderr');
         await server.begin();
         const { rowCount } = await server.owner.query('SELECT FROM runs WHERE finished_at IS NULL');
         expect(rowCount).toBe(0);
@@ -390,6 +391,49 @@ describe.skipIf(!canRunPostgres)('a database that is killed', { timeout: 120_000
         expect(budget).toMatchObject({ integrity: 'consistent', pauseReason: null });
         expect(budget.reserved).toBe(budget.held.credits);
       }
+    } finally {
+      await server.stop();
+    }
+  });
+
+  // QA-G6-02, harder: all connections break in the same moment, with tasks and open streams.
+  it('goes on when every connection but its own place breaks at once, again and again', async () => {
+    const server = await createRealServer();
+    try {
+      let hasEnded = false;
+      void server.ended().then(() => (hasEnded = true));
+      const people = await Promise.all(Array.from({ length: 4 }, () => server.addPerson(5_000)));
+      const ask = allowing('ask', 'text');
+      let isBusy = true;
+      let failed = 0;
+      const work = people.flatMap((person) =>
+        Array.from({ length: 2 }, async () => {
+          while (isBusy && !hasEnded) {
+            await start(person, taskRequest('Halo', ask))
+              .then(({ id }) => person.events(id))
+              .catch(() => (failed += 1));
+            await person.send('GET', '/me').catch(() => undefined);
+          }
+        }),
+      );
+      for (let round = 0; round < 25; round += 1) {
+        await pause(40 + round * 7);
+        await server.owner.query(
+          `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+           WHERE usename IN ('aihub_app', 'aihub_auth')
+             AND pid NOT IN (SELECT pid FROM pg_locks WHERE locktype = 'advisory')`,
+        );
+        await server.owner.query('DELETE FROM auth.rate_limits');
+      }
+      isBusy = false;
+      await Promise.all(work);
+      expect(hasEnded, server.output.join('').slice(-2_000)).toBe(false);
+      expect(failed).toBeGreaterThan(0);
+      const unfinished = async () =>
+        (await server.owner.query('SELECT FROM runs WHERE finished_at IS NULL')).rowCount;
+      await expect.poll(unfinished, { timeout: 40_000 }).toBe(0);
+      expect((await auditLedger(server.owner)).problems).toEqual([]);
+      expect(server.output.join('')).not.toContain('stderr');
     } finally {
       await server.stop();
     }

@@ -163,7 +163,7 @@ describe.skipIf(!canRunPostgres)('every address of the server', { timeout: 120_0
   const others = ADDRESSES.filter((address) => !signedOutToo.includes(address));
 
   it('are all known here', () => {
-    expect(ADDRESSES).toHaveLength(46);
+    expect(ADDRESSES).toHaveLength(47);
     expect(new Set(ADDRESSES).size).toBe(ADDRESSES.length);
   });
 
@@ -266,6 +266,7 @@ describe.skipIf(!canRunPostgres)('every address of the server', { timeout: 120_0
       }
       expect(allowed.toSorted()).toEqual([
         'GET /credits',
+        'GET /feedback',
         'GET /files/:id/download',
         'GET /library',
         'GET /me',

@@ -93,6 +93,17 @@ describe.skipIf(!canRunPostgres)('Phase 6, the real server', { timeout: 180_000 
     const numbers = new Set(statistics.map(({ participantId }) => participantId));
     expect(numbers.size).toBe(1);
 
+    // What the explanation of the feedback says is in the export, if the page asks for it.
+    const words = 'Tulisan masukan 5521';
+    const id = randomUUID();
+    const sent = { id, rating: 4, text: words, ...consent, epoch: person.account.epoch };
+    expect((await person.send('POST', '/feedback', sent)).status).toBe(201);
+    const { epoch: _epoch, ...kept } = sent;
+    const full = await person.json('GET', '/me/data?include=feedback-explanation');
+    expect(AccountExportSchema.parse(full).feedback).toMatchObject([kept]);
+    const plain = AccountExportSchema.parse(await person.json('GET', '/me/data')).feedback;
+    expect(Object.keys(plain?.[0] ?? {}).toSorted()).toEqual(['createdAt', 'id', 'rating', 'text']);
+
     // The database itself says which tables lead to an account, so none can be forgotten.
     const { rows: links } = await owner.query<{ name: string; column: string }>(
       `SELECT c.conrelid::regclass::text AS name, a.attname AS column
@@ -117,7 +128,7 @@ describe.skipIf(!canRunPostgres)('Phase 6, the real server', { timeout: 180_000 
       'reservations',
     ]);
     const after = await server.dump();
-    for (const value of [person.email, ...numbers]) expect(after).not.toContain(value);
+    for (const value of [person.email, words, ...numbers]) expect(after).not.toContain(value);
   });
 });
 
