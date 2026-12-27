@@ -20,6 +20,7 @@ import {
   type PriceRecord,
   type PriceTier,
 } from './price-record.ts';
+import { findShapeProblem, isPlainObject } from './shape.ts';
 
 /** A complete price. Only `completePrice` makes one, and nothing can change it afterwards. */
 export interface CompletePrice {
@@ -158,9 +159,13 @@ export type HighestCost =
  */
 export const highestCost = (price: CompletePrice, limits: CallLimits): HighestCost => {
   const calculation = calculationOf(price);
-  const { maxInputTokens: input, maxOutputTokens: output, other = {} } = limits;
   const refused = (reason: Extract<HighestCost, { state: 'refused' }>['reason']) =>
     ({ state: 'refused', reason }) as const;
+  // The type proves nothing about something that was read or put together elsewhere.
+  const shape = findShapeProblem(limits, ['maxInputTokens', 'maxOutputTokens'], ['other']);
+  if (shape) return refused(shape === 'missing' ? 'no_bound' : 'unknown_unit');
+  const { maxInputTokens: input, maxOutputTokens: output, other = {} } = limits;
+  if (!isPlainObject(other)) return refused('no_bound');
   if (!isCount(input) || !isCount(output) || input === 0 || output === 0) {
     return refused('no_bound');
   }
@@ -209,6 +214,15 @@ export type RealCost =
   /** The reservation stays held. Nobody guesses an amount. */
   | { readonly state: 'unknown'; readonly reason: 'missing' | 'contradicting' | 'unknown_unit' };
 
+const USAGE_PARTS = [
+  'input',
+  'cachedInput',
+  'cacheWrites',
+  'output',
+  'reasoning',
+  'other',
+] as const satisfies readonly (keyof TokenUsage)[];
+
 const tierOf = (tiers: readonly PriceTier[], prompt: number): PriceTier | undefined =>
   tiers.find(({ upToPromptTokens }) => prompt <= upToPromptTokens);
 
@@ -220,7 +234,12 @@ export const realCost = (price: CompletePrice, usage: TokenUsage | null): RealCo
   const calculation = calculationOf(price);
   const unknown = (reason: Extract<RealCost, { state: 'unknown' }>['reason']) =>
     ({ state: 'unknown', reason }) as const;
-  if (!usage) return unknown('missing');
+  // A report comes from outside, so its type proves nothing. A missing part is not a zero.
+  const shape = findShapeProblem(usage, USAGE_PARTS);
+  if (shape) return unknown(shape === 'missing' ? 'missing' : 'unknown_unit');
+  if (!usage || !isPlainObject(usage.cacheWrites) || !isPlainObject(usage.other)) {
+    return unknown('missing');
+  }
   const { input, cachedInput, cacheWrites, output, reasoning, other } = usage;
   const writes = Object.entries(cacheWrites);
   const counts = [input, cachedInput, output, reasoning, ...writes.map(([, count]) => count)];

@@ -414,6 +414,114 @@ const createRandom = (seed: number) => {
   return { upTo, rate };
 };
 
+/* Everything in this block is broken on purpose, so the types have to be passed by. */
+describe('a part that nobody knows, or that has another form', () => {
+  /** A copy of the value with something set at a path. */
+  const withPart = (value: unknown, path: readonly (string | number)[], part: unknown): unknown => {
+    const [name, ...rest] = path;
+    if (name === undefined) return part;
+    if (Array.isArray(value)) {
+      return value.map((item: unknown, index) =>
+        index === name ? withPart(item, rest, part) : item,
+      );
+    }
+    const fields = value as Readonly<Record<string, unknown>>;
+    return { ...fields, [name]: withPart(fields[name], rest, part) };
+  };
+  const NOT_A_MAP = [undefined, null, [], new Map([['5m', 3]]), new Date(0), 'text', 7];
+
+  it.each<[string, readonly (string | number)[]]>([
+    ['limits', ['limits']],
+    ['limits', ['limits', 'source']],
+    ['limits', ['limits', 'value']],
+    ['prices', ['prices', 'value']],
+    ['prices', ['prices', 'value', 'tiers', 0]],
+    ['prices', ['prices', 'value', 'tiers', 1, 'rates']],
+    ['prices', ['prices', 'value', 'other', 'search']],
+    ['purchaseFee', ['purchaseFee', 'value']],
+    ['tax', ['tax']],
+  ])('keeps the model off: %s at %j', (part, path) => {
+    const record = withPart(makeRecord(), [...path, 'surcharge'], '5') as PriceRecord;
+    const gaps = [{ part, problem: 'unknown_part' }];
+    expect(findPriceGaps(record, makeContext())).toEqual(gaps);
+    expect(completePrice([record], record.provider, record.modelId, makeContext())).toEqual({
+      state: 'incomplete',
+      gaps,
+    });
+  });
+
+  it.each<[string, readonly string[]]>([
+    ['surcharge', []],
+    ['exchangeRate', ['exchangeRate']],
+    ['exchangeRate', ['exchangeRate', 'source']],
+  ])('keeps the model off in the context: %s at %j', (part, path) => {
+    const context = withPart(makeContext(), [...path, 'surcharge'], '5') as PriceContext;
+    const gaps = [{ part, problem: 'unknown_part' }];
+    expect(findPriceGaps(makeRecord(), context)).toEqual(gaps);
+    expect(completePrice([makeRecord()], 'openai', 'invented-model', context)).toEqual({
+      state: 'incomplete',
+      gaps,
+    });
+  });
+
+  it.each(NOT_A_MAP)('keeps the model off with %s instead of a map', (value) => {
+    for (const path of [
+      ['prices', 'value', 'other'],
+      ['prices', 'value', 'tiers', 0, 'rates', 'cacheWrites'],
+      ['prices', 'value', 'other', 'search'],
+      ['purchaseFee', 'value'],
+      ['limits', 'value'],
+    ]) {
+      const record = withPart(makeRecord(), path, value);
+      expect(findPriceGaps(record, makeContext())).toEqual([{ part: path[0], problem: 'missing' }]);
+    }
+  });
+
+  it.each(NOT_A_MAP)('makes usage unknown with %s instead of a map', (value) => {
+    for (const path of [[], ['cacheWrites'], ['other']]) {
+      const usage = withPart(makeUsage({ input: 10 }), path, value) as TokenUsage;
+      expect(realCost(complete(), usage)).toEqual({ state: 'unknown', reason: 'missing' });
+    }
+  });
+
+  it('makes usage unknown if a part is absent or nobody knows it', () => {
+    const usage = makeUsage({ input: 10, output: 5 });
+    for (const name of Object.keys(usage)) {
+      const rest = Object.fromEntries(Object.entries(usage).filter(([key]) => key !== name));
+      expect(realCost(complete(), rest as unknown as TokenUsage), name).toEqual({
+        state: 'unknown',
+        reason: 'missing',
+      });
+    }
+    const more = { ...usage, audio: 0 };
+    expect(realCost(complete(), more)).toEqual({ state: 'unknown', reason: 'unknown_unit' });
+  });
+
+  it('has no highest cost', () => {
+    const limits: CallLimits = { maxInputTokens: 10, maxOutputTokens: 5 };
+    const refusal = (value: unknown) => highestCost(complete(), value as CallLimits);
+    for (const value of NOT_A_MAP) {
+      expect(refusal(value)).toEqual({ state: 'refused', reason: 'no_bound' });
+      if (value === undefined) continue;
+      expect(refusal({ ...limits, other: value })).toEqual({
+        state: 'refused',
+        reason: 'no_bound',
+      });
+    }
+    expect(refusal({ maxInputTokens: 10 })).toEqual({ state: 'refused', reason: 'no_bound' });
+    expect(refusal({ ...limits, seconds: 5 })).toEqual({
+      state: 'refused',
+      reason: 'unknown_unit',
+    });
+    for (const count of [null, -1, 1.5, '3']) {
+      expect(refusal({ ...limits, other: { search: count } })).toEqual({
+        state: 'refused',
+        reason: 'unknown_unit',
+      });
+    }
+  });
+});
+
 describe('random prices and usage', () => {
   /*
    * A second calculation that shares nothing with the first one. It counts in 10^-9 of each decimal

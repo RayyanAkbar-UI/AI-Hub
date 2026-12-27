@@ -1,4 +1,5 @@
 import { isLess, parseDecimal } from './fraction.ts';
+import { findShapeProblem, isPlainObject, type PlainObject } from './shape.ts';
 
 /*
  * What has to be known about a model of a provider before a call could cost real money. A complete
@@ -140,8 +141,6 @@ const PROVIDERS: readonly unknown[] = [
   'openrouter',
 ] satisfies readonly LiveProvider[];
 
-const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 const isText = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() !== '';
 const isCount = (value: unknown): value is number =>
@@ -163,7 +162,9 @@ const checkSource = (
   { at, callMs }: PriceContext,
   maxAgeDays: number,
 ): PriceProblem | null => {
-  if (!isObject(source) || !isText(source['wording'])) return 'missing';
+  const shape = findShapeProblem(source, ['url', 'readOn', 'wording']);
+  if (shape) return shape;
+  if (!isPlainObject(source) || !isText(source['wording'])) return 'missing';
   if (typeof source['url'] !== 'string' || !/^https:\/\/[^\s/]+\.[^\s]+$/.test(source['url'])) {
     return 'missing';
   }
@@ -174,28 +175,44 @@ const checkSource = (
 };
 
 const checkRates = (rates: unknown): PriceProblem | null => {
-  if (!isObject(rates)) return 'missing';
-  const { input, cachedInput, output, cacheWrites, ...rest } = rates;
-  if (Object.keys(rest).length > 0) return 'unknown_part';
+  const shape = findShapeProblem(rates, ['input', 'cachedInput', 'output', 'cacheWrites']);
+  if (shape) return shape;
+  if (!isPlainObject(rates)) return 'missing';
+  const { input, cachedInput, output, cacheWrites } = rates;
   if (!isRate(input) || !isRate(cachedInput) || !isRate(output)) return 'missing';
-  if (!isObject(cacheWrites) || !Object.values(cacheWrites).every(isRate)) return 'missing';
+  if (!isPlainObject(cacheWrites) || !Object.values(cacheWrites).every(isRate)) return 'missing';
   const [full, cached] = [parseDecimal(input), parseDecimal(cachedInput)];
   // Reading from a cache is a discount everywhere. A higher rate means a mix-up of columns.
   return full && cached && isLess(full, cached) ? 'contradicting' : null;
 };
 
+const isDecimal = (value: unknown): boolean => parseDecimal(value) !== null;
+
+/** Exactly these parts, and each of them as it has to be. */
+const checkParts =
+  (parts: Readonly<Record<string, (part: unknown) => boolean>>) =>
+  (value: unknown): PriceProblem | null =>
+    findShapeProblem(value, Object.keys(parts)) ??
+    (isPlainObject(value) && Object.entries(parts).every(([name, isGood]) => isGood(value[name]))
+      ? null
+      : 'missing');
+
+const checkOtherRate = checkParts({ usd: isRate, per: isCount });
+
 const checkPrices = (value: unknown): PriceProblem | null => {
-  if (!isObject(value) || !Array.isArray(value['tiers']) || !isObject(value['other'])) {
+  const shape = findShapeProblem(value, ['tiers', 'other']);
+  if (shape) return shape;
+  if (!isPlainObject(value) || !Array.isArray(value['tiers']) || !isPlainObject(value['other'])) {
     return 'missing';
   }
-  if (Object.keys(value).length !== 2) return 'unknown_part';
   const tiers: readonly unknown[] = value['tiers'];
   if (tiers.length === 0) return 'missing';
   let last = 0;
   let kinds: string | null = null;
   for (const tier of tiers) {
-    if (!isObject(tier) || !isCount(tier['upToPromptTokens'])) return 'missing';
-    if (Object.keys(tier).length !== 2) return 'unknown_part';
+    const tierShape = findShapeProblem(tier, ['upToPromptTokens', 'rates']);
+    if (tierShape) return tierShape;
+    if (!isPlainObject(tier) || !isCount(tier['upToPromptTokens'])) return 'missing';
     const problem = checkRates(tier['rates']);
     if (problem) return problem;
     if (tier['upToPromptTokens'] <= last) return 'contradicting';
@@ -206,10 +223,11 @@ const checkPrices = (value: unknown): PriceProblem | null => {
     if (kinds !== null && kinds !== own) return 'contradicting';
     kinds = own;
   }
-  const others = Object.values(value['other']);
-  return others.every((rate) => isObject(rate) && isRate(rate['usd']) && isCount(rate['per']))
-    ? null
-    : 'missing';
+  for (const rate of Object.values(value['other'])) {
+    const problem = checkOtherRate(rate);
+    if (problem) return problem;
+  }
+  return null;
 };
 
 const oneOf =
@@ -222,17 +240,11 @@ const oneOf =
         : 'missing';
 
 const CHECKS: Readonly<Record<FindingPart, (value: unknown) => PriceProblem | null>> = {
-  limits: (value) =>
-    isObject(value) && isCount(value['maxInputTokens']) && isCount(value['maxOutputTokens'])
-      ? null
-      : 'missing',
+  limits: checkParts({ maxInputTokens: isCount, maxOutputTokens: isCount }),
   prices: checkPrices,
   reasoning: oneOf('part_of_output'),
-  purchaseFee: (value) =>
-    isObject(value) && parseDecimal(value['percent']) && parseDecimal(value['minimumUsd'])
-      ? null
-      : 'missing',
-  tax: (value) => (parseDecimal(value) ? null : 'missing'),
+  purchaseFee: checkParts({ percent: isDecimal, minimumUsd: isDecimal }),
+  tax: (value) => (isDecimal(value) ? null : 'missing'),
   commercialUse: oneOf('allowed', 'refused'),
   indonesia: oneOf('available', 'unavailable'),
   training: oneOf('never', 'possible'),
@@ -241,7 +253,7 @@ const CHECKS: Readonly<Record<FindingPart, (value: unknown) => PriceProblem | nu
   spendingCap: (value) => (value === 'delayed' ? null : oneOf('exact', 'none')(value)),
 };
 
-const checkPlain = (record: Readonly<Record<string, unknown>>, context: PriceContext) => {
+const checkPlain = (record: PlainObject, context: PriceContext) => {
   const gaps: PriceGap[] = [];
   const add = (part: PricePart, problem: PriceProblem) => gaps.push({ part, problem });
   if (!isText(record['version'])) add('version', 'missing');
@@ -267,23 +279,34 @@ const checkPlain = (record: Readonly<Record<string, unknown>>, context: PriceCon
 };
 
 const checkFinding = (part: FindingPart, value: unknown, context: PriceContext) => {
-  if (!isObject(value)) return 'missing';
+  if (!isPlainObject(value)) return 'missing';
   if (value['state'] === 'unclear') return 'unclear';
   if (value['state'] !== 'verified') return 'missing';
+  const shape = findShapeProblem(value, ['state', 'value', 'source']);
+  if (shape) return shape;
   return checkSource(value['source'], context, MAX_SOURCE_AGE_DAYS) ?? CHECKS[part](value['value']);
 };
 
-const checkContext = (record: Readonly<Record<string, unknown>>, context: PriceContext) => {
+const CONTEXT: readonly string[] = [
+  'at',
+  'callMs',
+  'exchangeRate',
+  'purchaseUsd',
+] satisfies readonly (keyof PriceContext)[];
+
+const checkContext = (record: PlainObject, context: PriceContext) => {
   const gaps: PriceGap[] = [];
   const rate: unknown = context.exchangeRate;
-  if (!isObject(rate) || !isRate(rate['idrPerUsd']) || !parseDecimal(rate['bufferPercent'])) {
-    gaps.push({ part: 'exchangeRate', problem: 'missing' });
-  } else {
-    const problem = checkSource(rate['source'], context, MAX_EXCHANGE_RATE_AGE_DAYS);
-    if (problem) gaps.push({ part: 'exchangeRate', problem });
+  const problem =
+    checkParts({ idrPerUsd: isRate, bufferPercent: isDecimal, source: isPlainObject })(rate) ??
+    checkSource(isPlainObject(rate) ? rate['source'] : null, context, MAX_EXCHANGE_RATE_AGE_DAYS);
+  if (problem) gaps.push({ part: 'exchangeRate', problem });
+  for (const part of Object.keys(context)) {
+    if (!CONTEXT.includes(part)) gaps.push({ part, problem: 'unknown_part' });
   }
   const fee = record['purchaseFee'];
-  const minimum = isObject(fee) && isObject(fee['value']) ? fee['value']['minimumUsd'] : null;
+  const minimum =
+    isPlainObject(fee) && isPlainObject(fee['value']) ? fee['value']['minimumUsd'] : null;
   if (isRate(minimum) && !isRate(context.purchaseUsd)) {
     gaps.push({ part: 'purchaseUsd', problem: 'missing' });
   }
@@ -295,7 +318,7 @@ export const findPriceGaps = (record: unknown, context: PriceContext): readonly 
   if (Number.isNaN(context.at.getTime()) || !isCount(context.callMs)) {
     throw new RangeError('The check needs a time and the longest duration of a call');
   }
-  if (!isObject(record)) return [{ part: 'version', problem: 'missing' }];
+  if (!isPlainObject(record)) return [{ part: 'version', problem: 'missing' }];
   const known: readonly string[] = [...PLAIN, ...FINDINGS];
   const gaps = checkPlain(record, context);
   for (const part of Object.keys(record)) {
