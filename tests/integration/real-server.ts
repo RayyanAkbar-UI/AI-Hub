@@ -111,6 +111,7 @@ export const createRealServer = async ({ prefix = [] as readonly string[] } = {}
   return {
     owner,
     origin,
+    admin,
     /** For a person who creates the account on the page. */
     invite: async (credits = 500) => {
       // One computer reaches the limit of sign-ins after ten people.
