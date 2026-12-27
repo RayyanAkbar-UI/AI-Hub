@@ -17,6 +17,13 @@ Izin administrator tidak diperlukan. Setelah terinstal, demo dapat dipakai tanpa
 2. Pilih bahasa penginstal, lalu ikuti petunjuknya.
 3. Buka **AI Hub Demo** dari menu Start. Demo dimulai dalam Bahasa Indonesia. Anda dapat menggantinya ke bahasa Inggris kapan saja.
 
+## Memperbarui ke versi baru
+
+1. Tutup semua jendela AI Hub Demo.
+2. Jalankan penginstal versi baru. Versi lama tidak perlu dihapus dahulu.
+
+Percakapan, bahasa, dan tema tetap ada. Jangan memasang versi lama di atas versi baru. Versi lama tidak dapat membaca data dari versi baru dan menawarkan untuk menghapusnya. Jangan hapus data itu. Data tetap tersimpan dan muncul lagi setelah Anda memasang versi baru.
+
 ## Jika Windows menampilkan peringatan atau memblokir penginstal
 
 Penginstal ini belum memiliki tanda tangan digital, sehingga Windows tidak dapat memastikan siapa pembuatnya. Jangan mematikan perlindungan Windows. Batalkan instalasi dan minta tautan demo web kepada tim AI Hub. Isinya sama dan tidak perlu diinstal.
@@ -59,6 +66,13 @@ You do not need administrator rights. Once installed, the demo works without the
 1. Open the installer file that you received directly from the AI Hub team.
 2. Choose the language of the installer and follow the steps.
 3. Open **AI Hub Demo** from the Start menu. The demo starts in Bahasa Indonesia. You can switch to English at any time.
+
+## Update to a new version
+
+1. Close all windows of AI Hub Demo.
+2. Run the installer of the new version. You do not need to uninstall the old one first.
+
+Conversations, language and theme stay. Do not install an old version over a new one. The old version cannot read the data of the new one and offers to delete it. Do not delete it. The data stays stored and appears again once you install the new version.
 
 ## If Windows shows a warning or blocks the installer
 

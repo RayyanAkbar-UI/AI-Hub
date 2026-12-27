@@ -4,6 +4,7 @@ type ParamType = 'string' | 'number';
 
 /** Parameters each message needs, in every language. Messages not listed take none. */
 export const messageParams = {
+  'providers.checked': { day: 'string' },
   'billing.balance': { credits: 'number' },
   'billing.estimate': { credits: 'number' },
   'run.completed': { credits: 'number' },

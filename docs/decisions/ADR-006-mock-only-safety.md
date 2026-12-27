@@ -11,7 +11,7 @@ Owner: Coordinator, reviewed by QA and Security
 | Configuration | Unset means mock. Any other mode, a live flag of `true`, or an unknown or empty value stops the build and the app. No variable can enable live mode. |
 | Configuration sources | Process variables and one file, `.env` in the repository root. Each is checked separately, so an allowed value never hides a prohibited one. Any other `.env` file in the root or the app folder is refused. `pnpm check:config` proves this with the real commands. |
 | Client environment | The build reads two named variables. No other variable reaches the browser. |
-| Browser | The built page has a Content-Security-Policy with `connect-src 'none'`. A second guard wraps fetch, XHR, WebSocket, EventSource and sendBeacon. |
+| Browser | The built page has a Content-Security-Policy with `connect-src 'none'`. A second guard wraps every way to connect that the browser has, and refuses the ones that AI Hub does not need (ADR-026, step B). |
 | Unit tests | Every test process rejects non-loopback TCP connections before DNS, all UDP, DNS queries, Windows pipes on other computers and worker threads. A test calls real provider hostnames and expects rejection. |
 | Browser tests | Every test fails if the page contacts another host. |
 | Credentials | `pnpm check:env` reports credential variable names, never values, and fails if it finds one. It knows the names of common AI, media, search, cloud and payment services, and reports any name with `API_KEY`, `SECRET_KEY` or `SERVER_KEY`. |

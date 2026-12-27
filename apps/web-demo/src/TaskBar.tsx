@@ -57,6 +57,22 @@ export const TaskBar = ({
       }
     };
   }, []);
+  // Going back with the keyboard scrolls a control to the top, where this bar would cover it. How
+  // high the bar is depends on the language, the window and the zoom.
+  useLayoutEffect(() => {
+    const own = bar.current;
+    if (!own) return undefined;
+    const { style } = document.documentElement;
+    const observer = new ResizeObserver(() => {
+      const end = Number.parseFloat(getComputedStyle(own).top) + own.offsetHeight;
+      style.setProperty('--task-bar-end', `${end}px`);
+    });
+    observer.observe(own);
+    return () => {
+      observer.disconnect();
+      style.removeProperty('--task-bar-end');
+    };
+  }, []);
   const isAsked = pausing?.isAsked === true;
   return (
     <div ref={bar} className="stop-bar">

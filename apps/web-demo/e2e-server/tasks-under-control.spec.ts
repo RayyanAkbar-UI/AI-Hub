@@ -319,9 +319,15 @@ for (const locale of ['id', 'en'] as const) {
     });
 
     // QA-G5-05: 400% zoom of a window of 1280 x 1024 pixels, and of 1440 x 900.
+    // QA-G6-03: narrow windows in which the bar stays on top, because they are high enough.
     for (const size of [
       { width: 320, height: 256 },
       { width: 360, height: 225 },
+      { width: 640, height: 421 },
+      { width: 320, height: 480 },
+      { width: 320, height: 568 },
+      { width: 390, height: 500 },
+      { width: 360, height: 640 },
     ]) {
       test(`a pause hides no control in focus at ${size.width} x ${size.height}`, async ({
         page,
@@ -334,13 +340,17 @@ for (const locale of ['id', 'en'] as const) {
         reading.release();
         await expect(notice(page)).toHaveText(t('pause.on'));
         await page.setViewportSize(size);
-        const visited = new Set<string>();
-        for (const key of ['Tab', 'Shift+Tab']) {
-          for (let presses = 0; presses < 40; presses += 1) {
+        for (const view of ['agent', 'ask', 'account']) {
+          await page.goto(`/#${view}`);
+          await expect(bar(page)).toBeVisible();
+          const visited = new Set<string>();
+          const keys = ['Tab', 'Shift+Tab'].flatMap((key) => Array<string>(45).fill(key));
+          for (const key of keys) {
             await page.keyboard.press(key);
             const focused = await page.evaluate(() => {
               const element = document.activeElement;
-              if (!element || element === document.body) return undefined;
+              // The page moves the focus to the title of a new view. That is no control.
+              if (!element || element.matches('body, [tabindex="-1"]')) return undefined;
               const { left, right, top, bottom } = element.getBoundingClientRect();
               const isSeen = [0.1, 0.5, 0.9].some((part) =>
                 [0.1, 0.5, 0.9].some((side) => {
@@ -353,12 +363,13 @@ for (const locale of ['id', 'en'] as const) {
               return { name: element.outerHTML.slice(0, 200), isSeen };
             });
             if (!focused) continue;
-            expect(focused).toEqual({ ...focused, isSeen: true });
+            expect(focused, `${view}, ${key}`).toEqual({ ...focused, isSeen: true });
             visited.add(focused.name);
           }
+          // The walk went through the page.
+          expect(visited.size, view).toBeGreaterThan(8);
         }
-        // The walk went through the page, and the pause can still be ended with the keyboard.
-        expect(visited.size).toBeGreaterThan(8);
+        // The pause can still be ended with the keyboard.
         await bar(page)
           .getByRole('button', { name: t('run.stop') })
           .press('Enter');

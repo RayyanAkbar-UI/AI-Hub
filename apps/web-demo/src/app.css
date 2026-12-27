@@ -8,7 +8,7 @@ html {
   background: var(--ah-canvas);
   color: var(--ah-text);
   /* A notice that stays at the top must not hide what has the focus. */
-  scroll-padding-top: var(--ah-space-16);
+  scroll-padding-top: calc(var(--task-bar-end, 56px) + var(--ah-space-2));
   font: 400 var(--ah-type-body) / 1.6 var(--ah-font-ui);
 }
 
@@ -1043,6 +1043,23 @@ input:is([type='date'], [type='time']) {
   color: var(--ah-text-secondary);
 }
 
+.providers {
+  display: grid;
+  gap: var(--ah-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.providers li {
+  display: grid;
+  gap: var(--ah-space-1);
+}
+
+.provider-state {
+  color: var(--ah-text-secondary);
+}
+
 .settings-choices {
   display: flex;
   flex-wrap: wrap;
@@ -1354,6 +1371,10 @@ dialog h2 {
 
 /* A strong zoom leaves little height. What stays on top there would hide the control in focus. */
 @media (height < 420px) {
+  html {
+    scroll-padding-top: var(--ah-space-16);
+  }
+
   .status,
   .stop-bar {
     position: static;

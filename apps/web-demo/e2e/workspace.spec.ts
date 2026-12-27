@@ -163,6 +163,29 @@ test('every view is one click away and says that it is simulated', async ({ page
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pengaturan');
 });
 
+test('gives a new view the focus in the step in which it shows it', async ({ page }) => {
+  await page.goto('/#settings');
+  await expect(page.getByRole('heading', { level: 1, name: 'Pengaturan' })).toBeVisible();
+  // Runs after each change of the page, and before the browser can take the next key.
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    Object.assign(globalThis, { seen });
+    let last = document.querySelector('main h1')?.textContent;
+    new MutationObserver(() => {
+      const title = document.querySelector('main h1');
+      if (!title || title.textContent === last) return;
+      last = title.textContent;
+      seen.push(`${last}: ${document.activeElement === title}`);
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+  const seen = () => page.evaluate(() => (globalThis as unknown as { seen: string[] }).seen);
+  await railLink(page, 'Jadwal').click();
+  await expect.poll(seen).toHaveLength(1);
+  await page.goBack();
+  await expect.poll(seen).toHaveLength(2);
+  expect(await seen()).toEqual(['Jadwal: true', 'Pengaturan: true']);
+});
+
 // layout.spec.ts opens every view with a new page load, so this covers the way between them.
 test('every view opens from the one before it in English too', async ({ page }) => {
   await page.goto('/');
