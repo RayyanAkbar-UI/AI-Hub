@@ -167,6 +167,7 @@ export const messageParams = {
   'access.stillWorks': { time: 'string' },
   'access.soon': { time: 'string' },
   'access.length': { days: 'number', after: 'number' },
+  'workflow.failedLimits': { count: 'number' },
   'reason.openRuns': { count: 'number' },
   'admin.asOf': { time: 'string' },
   'admin.stale': { time: 'string' },

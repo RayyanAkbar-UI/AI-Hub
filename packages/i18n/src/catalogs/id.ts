@@ -538,6 +538,8 @@ export const id = {
   'workflow.failedAccepted':
     'Langkah ini tidak dimulai, karena biayanya bisa melebihi jumlah yang Anda setujui.',
   'workflow.failedCredits': 'Langkah ini tidak dimulai, karena kredit demo Anda tidak cukup.',
+  'workflow.failedLimits':
+    'Langkah ini tidak dijalankan. Kredit demo tidak cukup, batas untuk semua orang tercapai, atau sudah ada {count, number} tugas yang belum selesai. Lihat halaman Kredit dan tugas Anda, lalu coba lagi.',
   'workflow.failedResult':
     'Hasil langkah yang diperlukan sudah tidak ada atau berubah, jadi langkah ini tidak dimulai.',
   'workflow.failedUnknown':

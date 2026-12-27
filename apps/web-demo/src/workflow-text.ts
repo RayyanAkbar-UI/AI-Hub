@@ -1,4 +1,11 @@
-import type { ModelDescriptor, StepRun, Uuid, WorkflowRun, WorkflowStep } from '@ai-hub/contracts';
+import {
+  BETA_LIMITS,
+  type ModelDescriptor,
+  type StepRun,
+  type Uuid,
+  type WorkflowRun,
+  type WorkflowStep,
+} from '@ai-hub/contracts';
 import { ERROR_MESSAGE_KEYS, type Translate } from '@ai-hub/i18n';
 import type { StepKind } from './workflow-draft.ts';
 
@@ -28,18 +35,25 @@ const STATUS_KEYS = {
 export const statusText = (t: Translate, status: keyof typeof STATUS_KEYS): string =>
   t(STATUS_KEYS[status]);
 
-/** Why a step failed. The same code can mean something else in a workflow than for a question. */
+/**
+ * Why a step failed. The same code can mean something else in a workflow than for a question. Only
+ * the code is stored, so where the service has several reasons for it, the text names all of them.
+ */
 export const failureText = (
   t: Translate,
   { errorCode, request }: StepRun,
-  hasEnded: boolean,
+  /** Null in the demo, see `EndedContext`. */
+  hasEnded: boolean | null,
 ): string | null => {
   switch (errorCode) {
     case null:
       return null;
     case 'QUOTA_EXCEEDED':
       // Only the service refuses a request. Without one, the accepted amount was the limit.
-      return t(request ? 'workflow.failedCredits' : 'workflow.failedAccepted');
+      if (!request) return t('workflow.failedAccepted');
+      return hasEnded === null
+        ? t('workflow.failedCredits')
+        : t('workflow.failedLimits', { count: BETA_LIMITS.openRunsPerPerson });
     // A step uses nothing of a project, so no consent can be the reason.
     case 'FORBIDDEN':
       return t(hasEnded ? 'reason.accessEnded' : 'error.unexpected');

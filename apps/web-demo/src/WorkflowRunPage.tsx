@@ -15,9 +15,9 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
-import { useId, useState } from 'react';
+import { use, useId, useState } from 'react';
 import { MessageCard } from './Conversation.tsx';
-import { EndedNote, useHasEnded } from './access.tsx';
+import { EndedContext, EndedNote, useHasEnded } from './access.tsx';
 import { ConfirmDialog } from './Modal.tsx';
 import { usePreferences } from './preferences.tsx';
 import { navigate, routeHref } from './route.ts';
@@ -93,7 +93,7 @@ const StepResult = ({
   const { steps } = run.workflow;
   const source = steps.find(({ id }) => id === stepId);
   const cut = request ? cutLabels(request.prompt) : [];
-  const failure = failureText(t, step, useHasEnded());
+  const failure = failureText(t, step, use(EndedContext));
   const hasEnded = status === 'completed' || status === 'failed' || status === 'cancelled';
   const answers = state.messages.filter(
     (message) =>

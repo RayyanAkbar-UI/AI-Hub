@@ -1,6 +1,8 @@
 import { createTranslator } from '@ai-hub/i18n';
 import type { Locator, Page } from '@playwright/test';
+import { endAccess } from './access.ts';
 import {
+  chooseLanguage,
   enter,
   expect,
   expectAccessible,
@@ -328,10 +330,35 @@ for (const locale of ['id', 'en'] as const) {
       await expect(notice(other)).toHaveText(wordsOf(locale).completed);
       spent.resolve(undefined);
       await expect(state(page)).toContainText(t('workflow.statusFailed'), RUN_TIMEOUT);
-      await expect(page.getByText(t('workflow.failedCredits'))).toBeVisible();
+      await expect(page.getByText(t('workflow.failedLimits', { count: 3 }))).toBeVisible();
       await expect(page.getByText(t('workflow.spent', { used: 5, accepted: 10 }))).toBeVisible();
       await expect(page.locator('.credits')).toContainText('0');
       await expect(page.locator('.message-assistant')).toHaveCount(1);
+    });
+
+    test('names the end of the access if it is why a step was refused', async ({
+      page,
+      server,
+    }) => {
+      const person = await server.addPerson(100);
+      await page.goto('/');
+      await chooseLanguage(page, locale);
+      await signIn(page, { ...person, invite: '' }, locale);
+      const ended = Promise.withResolvers<undefined>();
+      let sent = 0;
+      await page.route('**/api/v1/runs', async (route) => {
+        if (route.request().method() === 'POST' && (sent += 1) === 2) await ended.promise;
+        await route.continue();
+      });
+      await start(page, 'Dua', ['Satu', 'Dua']);
+      await expect.poll(() => sent).toBe(2);
+      await endAccess(server, person, '-1 second');
+      ended.resolve(undefined);
+      await expect(state(page)).toContainText(t('workflow.statusFailed'), RUN_TIMEOUT);
+      const main = page.locator('main');
+      await expect(main.getByText(t('reason.accessEnded'))).toBeVisible();
+      await expect(main).not.toContainText(t('workflow.failedLimits', { count: 3 }));
+      await expect(main).not.toContainText(t('error.unexpected'));
     });
 
     test('a second tab shows the run, takes over and is never paid twice', async ({

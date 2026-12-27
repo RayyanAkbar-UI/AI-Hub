@@ -10,9 +10,12 @@ const DAY_MS = 86_400_000;
 /** From here on, every view says that the access ends soon. */
 const SOON_DAYS = 7;
 
-/** Whether the service refuses new tasks and new content of this person. Never true in the demo. */
-export const EndedContext = createContext(false);
-export const useHasEnded = (): boolean => use(EndedContext);
+/**
+ * Whether the service refuses new tasks and new content of this person. Null in the demo, which
+ * has no accounts and none of their limits.
+ */
+export const EndedContext = createContext<boolean | null>(null);
+export const useHasEnded = (): boolean => use(EndedContext) ?? false;
 
 const ENDED_TEXT = { expired: 'access.expired', revoked: 'access.revoked' } as const;
 

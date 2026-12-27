@@ -537,6 +537,8 @@ export const en = {
   'workflow.failedAccepted':
     'This step did not start, because it could cost more than you accepted.',
   'workflow.failedCredits': 'This step did not start, because you do not have enough demo credits.',
+  'workflow.failedLimits':
+    'This step was not run. There are not enough demo credits, the limit for everyone has been reached, or {count, number} tasks are already unfinished. Check the Credits page and your tasks, then try again.',
   'workflow.failedResult':
     'A result that this step needs is gone or has changed, so it did not start.',
   'workflow.failedUnknown': 'It is not certain what became of this step, so the workflow stopped.',
