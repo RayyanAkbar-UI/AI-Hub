@@ -37,8 +37,15 @@ const PURPOSE = [
   'login',
   'log in',
   'logon',
+  'log on',
   'signin',
   'sign in',
+  'sign on',
+  'signing in',
+  'signing on',
+  'logging in',
+  'authenticate',
+  'autentikasi',
   'masuk',
   'username',
   'user name',
@@ -63,8 +70,20 @@ const PURPOSE = [
   'membayar',
   'dibayar',
   'pembayaran',
+  'tagih',
+  'menagih',
   'tagihan',
+  'paid',
+  'lunasi',
+  'pelunasan',
   'qris',
+  'isi saldo',
+  'top up',
+  'topup',
+  'deposit',
+  'setor',
+  'menyetor',
+  'setoran',
   'buy',
   'purchase',
   'order',
@@ -78,6 +97,7 @@ const PURPOSE = [
   'pesanan',
   'pemesanan',
   'keranjang',
+  'belanja',
   'langganan',
   'berlangganan',
   // Transfer
@@ -97,13 +117,39 @@ const PURPOSE = [
   'erase',
   'deactivate',
   'close account',
+  'cancel account',
+  'destroy',
   'hapus',
   'menghapus',
   'dihapus',
   'penghapusan',
   'nonaktifkan',
   'tutup akun',
+  'batalkan akun',
+  'buang akun',
+  'kosongkan akun',
+  'musnahkan',
 ] as const;
+
+/**
+ * Words that are also refused with the usual beginnings and ends, such as `dibeli` or `deleting`,
+ * or written together with the next word. Others would be found in harmless text: `termasuk` and
+ * `masukkan` hold `masuk`, and `pelanggan` holds `langgan`.
+ */
+const INFLECTED = {
+  id: 'bayar|beli|lunas|hapus|unggah|transfer',
+  en: 'pay|buy|order|upload|withdraw|transfer',
+  /** They lose their last letter in `deleting`. */
+  enWithE: 'purchas|donat|subscrib|delet|remov|eras|wip|deactivat',
+} as const;
+const NEXT_WORD = '(?:now|account|all|sekarang|akun|semua|data)?';
+const INFLECTION = new RegExp(
+  ` (?:${[
+    `(?:ber|di|ku|me[mn]?|meng|pe[mn]?|peng|ter)?(?:${INFLECTED.id})(?:an|i|in|kan)?(?:lah|nya)?${NEXT_WORD}`,
+    `(?:pre|re)?(?:${INFLECTED.en})(?:s|ed|er|ing)?${NEXT_WORD}`,
+    `(?:${INFLECTED.enWithE})(?:e[drs]?|ing)${NEXT_WORD}`,
+  ].join('|')}) `,
+);
 
 /** Letters that are only written with a digit or a sign, such as in `passw0rd`. */
 const LOOKALIKES: Readonly<Record<string, string>> = {
@@ -158,8 +204,14 @@ const mentions = (text: string, words: readonly string[]): boolean =>
 /** AI Hub reads Indonesian and English. A letter of another script can only pretend to be one. */
 const hasForeignLetter = (text: string): boolean => /[^\P{L}a-z]/u.test(normalize(text));
 
-const isSensitiveName = (text: string): boolean =>
-  hasForeignLetter(text) || mentions(text, [...ANYWHERE, ...PURPOSE]);
+/** Signs that make a text look different from what it says. */
+const TURNS_TEXT = /[\u202A-\u202E\u2066-\u2069]/;
+
+export const isSensitiveName = (text: string): boolean =>
+  TURNS_TEXT.test(text) ||
+  hasForeignLetter(text) ||
+  mentions(text, [...ANYWHERE, ...PURPOSE]) ||
+  readingsOf(text).some((reading) => INFLECTION.test(reading));
 
 /** Of a link or a page, whatever is behind it. */
 export const isSensitiveAddress = (address: string): boolean => {
@@ -202,12 +254,14 @@ export const isSensitiveForm = (facts: ElementFacts): boolean => {
     facts.hasPasswordField ||
     (form?.hasFile ?? false) ||
     controls.some(
-      ({ type, autocomplete, isMasked, value, names }) =>
+      ({ type, autocomplete, isMasked, isVisible, value, names }) =>
         type === 'password' ||
         type === 'file' ||
         isMasked ||
         SECRET_AUTOCOMPLETE.test(autocomplete) ||
         looksLikeCardNumber(value) ||
+        // A value that the page hides says what the form does.
+        (!isVisible && isSensitiveName(value)) ||
         names.some(isSensitiveName),
     ) ||
     [facts.title, ...facts.headings, element.text, form?.text ?? '', ...(form?.names ?? [])].some(
