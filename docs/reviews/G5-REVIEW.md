@@ -41,7 +41,7 @@ From the baseline to `6e1fe53`, 237 files changed. The pull requests describe th
 | G5-1 Everything at one commit | Commands below | PASS |
 | G5-2 R12: sources are true | A claim appears only with a passage that is in a page that was read. Invented passages, addresses and page texts from a hostile model are refused. The report also lists the pages that were not used, not opened or not readable, with the reason. | PASS |
 | G5-3 R12, R13: limits | Steps, sources, size, redirects and time end the task in a way that the page shows. | PASS |
-| G5-4 R13: the browser is alone | Two locks of the network, each tried without the other. System calls of the server during research and browser tasks: only its own database and the browser. Hostile pages with frames, downloads, popups, WebRTC and scripts reached nothing. After each task, no browser and no profile is left. | PASS on Linux |
+| G5-4 R13: the browser is alone | Two locks of the network, each tried without the other. System calls of the server during research and browser tasks: only its own database and the browser. Hostile pages with frames, downloads, popups, WebRTC and scripts reached nothing. After a task that completed, failed or was stopped, and after a normal end of the server, no browser and no profile is left. After a server that was killed, no browser is left, but its temporary profile can stay (ADR-024). | PASS on Linux |
 | G5-5 R13: nothing is sent without a yes | The question names the address and every value, also one that the page hides. A page that changes after the question is not sent. A yes that is late, sent twice or lost on its way sends the form at most once. | PASS |
 | G5-6 R13: sensitive actions are refused | Sign-in, passwords, uploads, payments and deletions are refused, also with an approval. About 60 hostile forms and more than 150 names of buttons were tried. | PASS after the fix of QA-G5-01, with the limits of ADR-024 |
 | G5-7 Pause, stop and time limits | In the page and for real: an approval without an answer ended after 2 minutes and nothing was sent. A pause ended after 10 minutes and the credits came back. Stop works in every state. | PASS |
@@ -128,12 +128,12 @@ Both open findings are to be corrected in the first change after G5, and before 
 - **Cost:** Rp0. No provider was called and no paid service used. Claude plan usage is not measured here.
 - **Decision records:** ADR-023, ADR-024 and ADR-025 are accepted. This pull request removes one sentence of ADR-025 that the preview of PR 58 made untrue.
 - **Contract:** 2.9.0. One package from outside became part of the local server, `playwright-core` 1.63.0, approved by Rayyan on 2026-12-26.
-- **Independent review:** ChatGPT reviewed the pull requests of Phase 5. Its verdict on this one is on its page.
+- **Independent review:** ChatGPT reviewed the pull requests of Phase 5. Its [first review of this packet](https://github.com/RayyanAkbar-UI/AI-Hub/pull/62#issuecomment-8112052172), at `e988ccf`, is a conditional pass without a new fault in the product. It asks for tests in both languages with the corrections of QA-G5-04 and QA-G5-05, and for the exact words about profiles that G5-4 has now.
 
 ## Recommended next steps
 
 1. Rayyan decides about G5, about the parts that were not built, and about the merge of this pull request.
-2. The first change after G5 corrects QA-G5-04 and QA-G5-05.
+2. The first change after G5 corrects QA-G5-04 and QA-G5-05, with tests in both languages.
 3. Before any real website: the security review and the stronger separation that ADR-023 and ADR-024 ask for.
 
 Phase 6 does not start without Rayyan's explicit approval.
