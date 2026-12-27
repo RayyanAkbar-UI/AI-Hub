@@ -1,4 +1,10 @@
-import { BETA_LIMITS, simulatedCredits, type InviteSummary } from '@ai-hub/contracts';
+import {
+  BETA_LIMITS,
+  simulatedCredits,
+  type CreatedInvite,
+  type InviteSummary,
+  type Uuid,
+} from '@ai-hub/contracts';
 import { formatTimestamp } from '@ai-hub/i18n';
 import { Copy, EyeOff } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -21,8 +27,17 @@ const DAY_MS = 86_400_000;
 /** So that the longest one is not refused if the clock of the server is a little behind. */
 const CLOCK_MARGIN_MS = 60_000;
 
+/** Tells invites apart without a name. It is no part of the code, so anyone may know it. */
+const inviteNumber = (id: Uuid): string => `${id.slice(0, 4)}-${id.slice(4, 8)}`.toUpperCase();
+
 /** The only place that ever shows the code. It is kept nowhere and leaves with this component. */
-const InviteCode = ({ code, onHide }: { readonly code: string; readonly onHide: () => void }) => {
+const InviteCode = ({
+  created: { id: inviteId, invite: code },
+  onHide,
+}: {
+  readonly created: CreatedInvite;
+  readonly onHide: () => void;
+}) => {
   const { t } = usePreferences();
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
@@ -41,6 +56,10 @@ const InviteCode = ({ code, onHide }: { readonly code: string; readonly onHide: 
     <div ref={box} className="suggestion" role="group" aria-labelledby={`${id}-text`} tabIndex={-1}>
       <p id={`${id}-text`}>{t('admin.inviteReady')}</p>
       <p className="mono invite-code">{code}</p>
+      <p>
+        <strong>{t('admin.inviteNumber', { number: inviteNumber(inviteId) })}</strong>
+      </p>
+      <p className="helper">{t('admin.inviteNumberHint')}</p>
       <OutcomeNote outcome={outcome} />
       <div className="button-row">
         <button type="button" className="button" onClick={() => void copy()}>
@@ -82,6 +101,9 @@ const InviteItem = ({
   return (
     <li>
       <div>
+        <p id={`${id}-number`}>
+          <strong>{t('admin.inviteNumber', { number: inviteNumber(invite.id) })}</strong>
+        </p>
         <p id={`${id}-facts`}>
           {t('admin.inviteFacts', {
             credits: t('server.creditsAmount', { credits }),
@@ -108,8 +130,10 @@ const InviteItem = ({
       {canRevoke && (
         <button
           type="button"
+          id={`${id}-revoke`}
           className="button button-secondary"
           aria-disabled={isWorking}
+          aria-labelledby={`${id}-revoke ${id}-number`}
           aria-describedby={`${id}-facts`}
           onClick={() => {
             if (!isWorking) onRevoke();
@@ -147,7 +171,7 @@ export const AdminInvites = ({
   const [credits, setCredits] = useState('');
   const [days, setDays] = useState('7');
   const [invalid, setInvalid] = useState<readonly ('credits' | 'days')[]>([]);
-  const [code, setCode] = useState<string | null>(null);
+  const [shown, setShown] = useState<CreatedInvite | null>(null);
   const [working, setWorking] = useState<string | null>(null);
   const [asked, setAsked] = useState<InviteSummary | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -157,11 +181,7 @@ export const AdminInvites = ({
     setOutcome(null);
     try {
       const expiresAt = new Date(Date.now() + lifetime * DAY_MS - CLOCK_MARGIN_MS).toISOString();
-      const created = await administration.createInvite({
-        credits: simulatedCredits(amount),
-        expiresAt,
-      });
-      setCode(created.invite);
+      setShown(await administration.createInvite({ credits: simulatedCredits(amount), expiresAt }));
       setCredits('');
     } catch (error) {
       const failure = failureOf(error);
@@ -220,11 +240,11 @@ export const AdminInvites = ({
         {t('admin.invitesTitle')}
       </h2>
       <p>{t('admin.inviteRule', { days: BETA_LIMITS.accessDays })}</p>
-      {code !== null ? (
+      {shown ? (
         <InviteCode
-          code={code}
+          created={shown}
           onHide={() => {
-            setCode(null);
+            setShown(null);
             title.current?.focus();
           }}
         />
@@ -285,7 +305,16 @@ export const AdminInvites = ({
         <ConfirmDialog
           title={t(isOpen ? 'admin.cancelAsk' : 'admin.endAsk')}
           body={
-            isOpen ? t('admin.cancelWhat') : t('admin.endWhat', { days: BETA_LIMITS.contentDays })
+            <>
+              <p>
+                <strong>{t('admin.inviteNumber', { number: inviteNumber(asked.id) })}</strong>
+              </p>
+              <p>
+                {isOpen
+                  ? t('admin.cancelWhat')
+                  : t('admin.endWhat', { days: BETA_LIMITS.contentDays })}
+              </p>
+            </>
           }
           cancel={t('reset.cancel')}
           confirm={t(isOpen ? 'admin.cancelInvite' : 'admin.endAccess')}

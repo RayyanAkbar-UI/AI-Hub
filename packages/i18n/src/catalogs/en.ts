@@ -1422,6 +1422,9 @@ export const en = {
   'admin.inviteDays': 'For how many days the invite can be used',
   'admin.inviteCreate': 'Create invite',
   'admin.inviteReady': 'The invite was created. Copy its code now, because it is shown only once.',
+  'admin.inviteNumber': 'Invite number: {number}',
+  'admin.inviteNumberHint':
+    "Note this number with the person's name, outside of AI Hub. It tells you whose access you end.",
   'admin.inviteCopy': 'Copy code',
   'admin.inviteCopied': 'The code was copied.',
   'admin.inviteNotCopied': 'The code could not be copied. Select it and copy it yourself.',

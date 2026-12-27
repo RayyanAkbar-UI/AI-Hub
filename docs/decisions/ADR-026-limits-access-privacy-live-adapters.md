@@ -229,6 +229,8 @@ What a price record looks like is not a shared contract. It stays inside `packag
 - The demo, the page of the server and the Windows app use the same guard. It stays a second layer and not a sandbox (ADR-006). The main barrier is that the policy lets no foreign script run.
 - **QA-G6-03: the bar of a running or paused task no longer covers the control in focus** in narrow windows where it stays on top. The page measures the bar and keeps that much room when the keyboard moves the focus. Below 420 pixels of height the bar scrolls with the page, as before.
 - **A new page gets the focus in the same step in which it is shown.** Before, the focus followed a moment later, and a key pressed in between was lost. A test found this on a slow computer. It applies to all links and to moves made by code.
+- **QA-G6-05: every invite has a number that people can note**, the first 8 characters of its ID as `XXXX-XXXX`. It stands beside the new code, in the list, in the name of the button and in the question before an end, so the administrator ends the right access. It is no part of the code and names nobody. AI Hub does not store whose number it is.
+- **QA-G6-04: ending an access can no longer form a circle with a pause and the start of a task.** Migration 0008 lets `revoke_invite` hold the accounts less firmly, so that the pause can name its administrator in `audit_events`. Other ends and every start still wait for it.
 - **The Windows app has version 0.2.0.** The workflow also builds the app of Phase 1 and tests the update over it. See ADR-011.
 
 ## Order of the work

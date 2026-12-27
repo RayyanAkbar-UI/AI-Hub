@@ -1427,6 +1427,9 @@ export const id = {
   'admin.inviteCreate': 'Buat undangan',
   'admin.inviteReady':
     'Undangan telah dibuat. Salin kodenya sekarang, karena kode hanya ditampilkan sekali.',
+  'admin.inviteNumber': 'Nomor undangan: {number}',
+  'admin.inviteNumberHint':
+    'Catat nomor ini bersama nama orangnya, di luar AI Hub. Dengan nomor ini, Anda tahu akses siapa yang Anda akhiri.',
   'admin.inviteCopy': 'Salin kode',
   'admin.inviteCopied': 'Kode telah disalin.',
   'admin.inviteNotCopied': 'Kode tidak dapat disalin. Pilih kodenya, lalu salin sendiri.',

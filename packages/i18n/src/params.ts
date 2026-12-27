@@ -201,6 +201,7 @@ export const messageParams = {
   'admin.numberInvalid': { min: 'number', max: 'number' },
   'admin.settleWhat': { used: 'string', left: 'string' },
   'admin.inviteRule': { days: 'number' },
+  'admin.inviteNumber': { number: 'string' },
   'admin.inviteFacts': { credits: 'string', time: 'string' },
   'admin.inviteUntil': { time: 'string' },
   'admin.accessUntil': { time: 'string' },
