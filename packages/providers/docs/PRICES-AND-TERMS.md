@@ -4,6 +4,8 @@ Read on 2026-12-27 for P6-02 (criteria L6-1 to L6-3). Facts from official pages 
 
 The same facts are in [`records.ts`](../src/live/records.ts), where the program checks them. A fact older than 30 days counts as expired there.
 
+The adapters that would use these prices are described in [LIVE-ADAPTERS.md](./LIVE-ADAPTERS.md).
+
 ## How the pages were read
 
 - Pages of Anthropic, except its privacy center and its article about payments, were downloaded and read directly.
