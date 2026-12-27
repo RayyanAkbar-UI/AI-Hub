@@ -17,6 +17,7 @@ import {
   StorageError,
   type Pool,
 } from './database.ts';
+import { findItem } from './items.ts';
 
 /** Enough for a test of 30 days, and a stolen session cannot fill the disk. */
 export const MAX_FEEDBACK = 50;
@@ -112,24 +113,22 @@ export const saveFeedback = (
   asAccount(app, sent.ownerId, async (client) => {
     const { ownerId, id, rating, text, consentVersion, displayedLocale } = sent;
     await lockForChange(client, sent);
-    const { rows: earlier } = await client.query<StoredFeedback>(
-      `${FEEDBACK} WHERE owner_id = $1 AND id = $2`,
-      [ownerId, id],
-    );
-    if (earlier[0]) {
-      if (earlier[0].rating !== rating || earlier[0].text !== text) {
-        throw new StorageError('same_key_other_content');
-      }
-      return { feedback: toFeedback(earlier[0]), isNew: false };
+    const known = await findItem(client, ownerId, id);
+    if (known?.isDeleted) throw new StorageError('id_refused');
+    if (known) {
+      const { rows: same } = await client.query<StoredFeedback>(
+        `${FEEDBACK} WHERE owner_id = $1 AND id = $2 AND rating = $3 AND text = $4`,
+        [ownerId, id, rating, text],
+      );
+      if (!same[0]) throw new StorageError('same_key_other_content');
+      return { feedback: toFeedback(same[0]), isNew: false };
     }
     await requireAccess(client, ownerId);
-    const { rows: counts } = await client.query<{ used: boolean; count: number }>(
-      `SELECT EXISTS (SELECT FROM deleted_items WHERE owner_id = $1 AND id = $2) AS used,
-         (SELECT count(*) FROM feedback WHERE owner_id = $1) AS count`,
-      [ownerId, id],
+    const { rows: counts } = await client.query<{ count: number }>(
+      'SELECT count(*) AS count FROM feedback WHERE owner_id = $1',
+      [ownerId],
     );
-    const { used, count } = single(counts);
-    if (used) throw new StorageError('id_refused');
+    const { count } = single(counts);
     if (count >= MAX_FEEDBACK) throw new StorageError('feedback_full');
     await client.query(
       `INSERT INTO feedback (owner_id, id, rating, text, consent_version, displayed_locale)
@@ -151,22 +150,14 @@ export const deleteFeedback = (
   asAccount(app, item.ownerId, async (client) => {
     const { ownerId, id } = item;
     await lockForChange(client, item);
-    const { rowCount } = await client.query(
-      'DELETE FROM feedback WHERE owner_id = $1 AND id = $2',
+    const known = await findItem(client, ownerId, id);
+    if (known?.kind !== 'feedback') throw new StorageError('not_found');
+    if (known.isDeleted) return;
+    await client.query('DELETE FROM feedback WHERE owner_id = $1 AND id = $2', [ownerId, id]);
+    await client.query(
+      "INSERT INTO deleted_items (owner_id, id, kind) VALUES ($1, $2, 'feedback')",
       [ownerId, id],
     );
-    if (rowCount === 1) {
-      await client.query(
-        "INSERT INTO deleted_items (owner_id, id, kind) VALUES ($1, $2, 'feedback')",
-        [ownerId, id],
-      );
-      return;
-    }
-    const { rowCount: deleted } = await client.query(
-      "SELECT FROM deleted_items WHERE owner_id = $1 AND id = $2 AND kind = 'feedback'",
-      [ownerId, id],
-    );
-    if (deleted !== 1) throw new StorageError('not_found');
   });
 
 export const listOwnFeedback = (app: Pool, ownerId: Uuid): Promise<Feedback[]> =>

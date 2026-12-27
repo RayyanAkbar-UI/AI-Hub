@@ -169,7 +169,7 @@ What a price record looks like is not a shared contract. It stays inside `packag
 
 **Feedback**
 
-- A person can keep 50 pieces. The reason of the refusal after that is `feedback_full`. The ID of deleted feedback stays used, so a repeated request does not bring it back.
+- A person can keep 50 pieces. The reason of the refusal after that is `feedback_full`. The ID of deleted feedback stays used, so a repeated request does not bring it back. As in [ADR-017](ADR-017-library-storage.md), an ID belongs to one item of the person for ever, and feedback is one of these items: an ID that a project, note, file or instruction has or had is refused, and the other way round.
 - The version of the text that the person read, and its language, are stored with the feedback and go with it. The administrator does not see them.
 - The administrator gets the day in UTC. Within a day, the order comes from a hash of the ID. Whoever writes a name into the text has told it.
 

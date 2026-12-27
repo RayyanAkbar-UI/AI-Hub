@@ -8,8 +8,10 @@ import {
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  createProject,
   deleteAccountData,
   deleteFeedback,
+  deleteItem,
   findAccount,
   finishRun,
   forgetStatistics,
@@ -23,8 +25,13 @@ import {
   readStatistics,
   reserveRun,
   saveFeedback,
+  saveInstruction,
+  saveNote,
+  saveUpload,
+  setMemoryConsent,
   setStatisticsConsent,
   settleHeld,
+  storeArtifact,
   type NewRun,
 } from '../src/index.ts';
 import { canRunPostgres } from './cluster.ts';
@@ -433,6 +440,180 @@ describe.skipIf(!canRunPostgres)('feedback', { timeout: 60_000 }, () => {
     const today = sent.filter((id) => id !== old);
     expect(order.slice(0, -1)).not.toEqual(today);
     expect(order.slice(0, -1)).not.toEqual(today.toReversed());
+  });
+});
+
+type LibraryKind = 'project' | 'note' | 'file' | 'instruction' | 'artifact';
+
+describe.skipIf(!canRunPostgres)('an ID that two items want', { timeout: 60_000 }, () => {
+  setUpDatabase();
+  const memoryRevision = 1;
+  const KINDS: readonly LibraryKind[] = ['project', 'note', 'file', 'instruction', 'artifact'];
+
+  /** A person with a memory consent, a project for notes and files, and a task for created files. */
+  const prepare = async () => {
+    const person = await tester(false);
+    const owned = own(person);
+    const { app } = database;
+    await setMemoryConsent(app, { ...owned, ...text, granted: true, memoryRevision: 0 });
+    const projectId = randomUUID();
+    await createProject(app, { ...owned, id: projectId, title: 'Home' });
+    const run = await startRun(database, person, 10);
+    const add = (kind: LibraryKind, id: string): Promise<unknown> => {
+      const item = { ...owned, id, memoryRevision };
+      const content = Buffer.from('Content');
+      switch (kind) {
+        case 'project':
+          return createProject(app, { ...owned, id, title: 'Project' });
+        case 'note':
+          return saveNote(app, { ...item, projectId, text: 'Note' });
+        case 'instruction':
+          return saveInstruction(app, { ...item, title: 'T', text: 'I', isDefault: false });
+        case 'file':
+          return saveUpload(app, {
+            ...item,
+            projectId,
+            displayName: 'a.txt',
+            kind: 'txt',
+            content,
+          });
+        case 'artifact': {
+          const file = {
+            id,
+            displayName: 'a.pdf',
+            mime: 'application/pdf',
+            extension: 'pdf',
+            content,
+            preview: { sections: [], isPartial: false },
+          };
+          return storeArtifact(app, person.id, run.id, file, ({ createdAt, runId, ...stored }) => ({
+            kind: 'artifact.ready',
+            payload: {
+              artifact: {
+                ...stored,
+                ownerId: person.id,
+                jobId: runId,
+                storageKey: 'test',
+                sourceMode: 'mock',
+                createdAt: createdAt.toISOString(),
+              },
+            },
+          }));
+        }
+      }
+    };
+    const remove = (kind: LibraryKind, id: string) => deleteItem(app, { ...owned, kind, id });
+    const send = (id: string) =>
+      saveFeedback(app, { ...owned, ...text, id, rating: 4, text: 'Feedback' });
+    const removeFeedback = (id: string) => deleteFeedback(app, { ...owned, id });
+    const withdraw = () =>
+      setMemoryConsent(app, { ...owned, ...text, granted: false, memoryRevision });
+    return { person, projectId, run, add, remove, send, removeFeedback, withdraw };
+  };
+  /** Every row with this ID, by its kind. */
+  const rowsOf = async (id: string): Promise<string[]> => {
+    const { rows } = await database.owner.query<{ name: string }>(
+      `SELECT 'deleted ' || kind AS name FROM deleted_items WHERE id = $1
+       UNION ALL SELECT 'project' FROM projects WHERE id = $1
+       UNION ALL SELECT 'note' FROM notes WHERE id = $1
+       UNION ALL SELECT 'file' FROM files WHERE id = $1
+       UNION ALL SELECT 'instruction' FROM instructions WHERE id = $1
+       UNION ALL SELECT 'artifact' FROM artifacts WHERE id = $1
+       UNION ALL SELECT 'feedback' FROM feedback WHERE id = $1`,
+      [id],
+    );
+    return rows.map(({ name }) => name);
+  };
+
+  it.each(KINDS)('stays with a %s that had it before feedback', async (kind) => {
+    const { add, remove, send, removeFeedback } = await prepare();
+    const id = randomUUID();
+    await add(kind, id);
+    await expect(send(id)).rejects.toEqual(refusal('same_key_other_content'));
+    await expect(removeFeedback(id)).rejects.toEqual(refusal('not_found'));
+    expect(await rowsOf(id)).toEqual([kind]);
+    for (let round = 0; round < 2; round += 1) {
+      await remove(kind, id);
+      expect(await rowsOf(id)).toEqual([`deleted ${kind}`]);
+      await expect(send(id)).rejects.toEqual(refusal('id_refused'));
+      await expect(removeFeedback(id)).rejects.toEqual(refusal('not_found'));
+    }
+  });
+
+  it.each([
+    // The words that each of them uses for a deleted ID, as before.
+    ['project', 'id_refused'],
+    ['file', 'id_refused'],
+    ['note', 'not_found'],
+    ['instruction', 'not_found'],
+    ['artifact', 'same_key_other_content'],
+  ] as const)('stays with feedback that had it before a %s', async (kind, refused) => {
+    const { add, remove, send, removeFeedback } = await prepare();
+    const id = randomUUID();
+    await send(id);
+    await expect(add(kind, id)).rejects.toEqual(refusal('same_key_other_content'));
+    await expect(remove(kind, id)).rejects.toEqual(refusal('not_found'));
+    expect(await rowsOf(id)).toEqual(['feedback']);
+    expect(await send(id)).toMatchObject({ isNew: false });
+    for (let round = 0; round < 2; round += 1) {
+      await removeFeedback(id);
+      expect(await rowsOf(id)).toEqual(['deleted feedback']);
+      await expect(add(kind, id)).rejects.toEqual(refusal(refused));
+      await expect(remove(kind, id)).rejects.toEqual(refusal('not_found'));
+      await expect(send(id)).rejects.toEqual(refusal('id_refused'));
+    }
+  });
+
+  it.each(['the project is deleted', 'the memory consent is withdrawn'] as const)(
+    'does not keep notes and files when %s',
+    async (how) => {
+      const { projectId, add, remove, send, removeFeedback, withdraw } = await prepare();
+      const [note, file, own] = [randomUUID(), randomUUID(), randomUUID()];
+      await add('note', note);
+      await add('file', file);
+      for (const id of [note, file]) {
+        await expect(send(id)).rejects.toEqual(refusal('same_key_other_content'));
+        await expect(removeFeedback(id)).rejects.toEqual(refusal('not_found'));
+      }
+      await send(own);
+      await expect(add('note', own)).rejects.toEqual(refusal('same_key_other_content'));
+      for (let round = 0; round < 2; round += 1) {
+        await (how === 'the project is deleted' ? remove('project', projectId) : withdraw());
+        expect(await rowsOf(note)).toEqual(['deleted note']);
+        expect(await rowsOf(file)).toEqual(['deleted file']);
+        // Feedback belongs to no project and needs no memory.
+        expect(await rowsOf(own)).toEqual(['feedback']);
+      }
+      for (const id of [note, file]) {
+        await expect(send(id)).rejects.toEqual(refusal('id_refused'));
+      }
+      await removeFeedback(own);
+      expect(await rowsOf(own)).toEqual(['deleted feedback']);
+    },
+  );
+
+  it.each(KINDS)('goes to one of feedback and a %s in the same moment', async (kind) => {
+    const { person, run, add, remove, send, removeFeedback } = await prepare();
+    for (let round = 0; round < 10; round += 1) {
+      const id = randomUUID();
+      const work = [() => add(kind, id), () => send(id)];
+      if (round % 2) work.reverse();
+      const results = await Promise.allSettled(work.map((start) => start()));
+      expect(results.filter(({ status }) => status === 'rejected')).toEqual([
+        { status: 'rejected', reason: refusal('same_key_other_content') },
+      ]);
+      const [winner, ...others] = await rowsOf(id);
+      expect(others).toEqual([]);
+      await (winner === 'feedback' ? removeFeedback(id) : remove(kind, id));
+      expect(await rowsOf(id)).toEqual([`deleted ${winner}`]);
+    }
+    await finish(run);
+    await deleteAccountData(database.app, person.id);
+    const { rowCount } = await database.owner.query(
+      'SELECT FROM deleted_items WHERE owner_id = $1',
+      [person.id],
+    );
+    expect(rowCount).toBe(0);
   });
 });
 
