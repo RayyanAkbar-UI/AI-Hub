@@ -155,6 +155,93 @@ describe.skipIf(!canRunPostgres)('Phase 6, limits and access', { timeout: 180_00
     },
   );
 
+  // QA-G6-04. An emergency stop may take a moment, but it has to work the first time.
+  it('stops everything at the first try, whatever else happens at the same moment', async () => {
+    await open({ periodCredits: 100_000 });
+    const random = createRandom(7);
+    const answers: Record<string, number> = {};
+    const note = (name: string, status: number) => {
+      const key = `${name} ${status}`;
+      answers[key] = (answers[key] ?? 0) + 1;
+    };
+    const admin = async (name: string, path: string, body?: object) =>
+      note(name, (await server.admin.send('POST', `/admin/beta/${path}`, body)).status);
+    for (let round = 0; round < 60; round += 1) {
+      const people = await Promise.all(Array.from({ length: 5 }, () => server.addPerson(500)));
+      const invites = await Promise.all(people.map(inviteOf));
+      const acts = people.flatMap((person, index) => [
+        ...['answer', 'wait', 'no-usage'].map((script) => () => start(person, taskRequest(script))),
+        ...(index < 2 ? [async () => admin('end', `invites/${invites[index] ?? ''}/revoke`)] : []),
+        // A deletion is refused with 409 while a task of the person is running.
+        ...(index > 2
+          ? [async () => note('delete', (await person.send('DELETE', '/me/data')).status)]
+          : []),
+      ]);
+      acts.push(
+        () => admin('stop', 'stop'),
+        () => admin('stop', 'stop'),
+        () => admin('pause', 'pause', { isPaused: true }),
+        () => admin('resume', 'pause', { isPaused: false }),
+        () => settleAll(random),
+      );
+      await Promise.allSettled(
+        acts.map(async (act) => {
+          await pause(random(30));
+          return act();
+        }),
+      );
+      await admin('stop', 'stop');
+      expect(await unfinished()).toBe(0);
+      await setPause(false);
+      await owner.query('DELETE FROM auth.rate_limits');
+    }
+    const failed = Object.keys(answers).filter((key) => !/ (200|204|409)$/.test(key));
+    expect(failed, JSON.stringify(answers)).toEqual([]);
+    expect(answers['stop 200']).toBe(180);
+    expect((await auditLedger(owner)).problems).toEqual([]);
+    noServerFault();
+  });
+
+  // QA-G6-04 again, with each step in the order that once made a circle of three.
+  it('lets a pause finish while an access ends and that person starts a task', async () => {
+    await open({ periodCredits: 1_000 });
+    const person = await server.addPerson(100);
+    const invite = await inviteOf(person);
+    const waiting = async (count: number) =>
+      expect
+        .poll(
+          async () =>
+            (await owner.query("SELECT FROM pg_stat_activity WHERE wait_event_type = 'Lock'"))
+              .rowCount,
+        )
+        .toBe(count);
+    const client = await owner.connect();
+    try {
+      // What pauseRuns does, one statement after the other.
+      await client.query('BEGIN');
+      await client.query('SELECT FROM service_state FOR UPDATE');
+      const started = start(person, taskRequest('answer')).then(
+        () => 'started',
+        (error: unknown) => String(error),
+      );
+      await waiting(1);
+      const ended = server.admin.send('POST', `/admin/beta/invites/${invite}/revoke`);
+      await waiting(2);
+      await client.query(
+        "INSERT INTO audit_events (actor_id, action) VALUES ($1, 'service.paused')",
+        [server.admin.account.id],
+      );
+      await client.query('COMMIT');
+      expect((await ended).status).toBe(200);
+      expect(await started).not.toContain('SERVER_FAILED');
+    } finally {
+      client.release();
+    }
+    expect((await person.send('GET', '/me')).status).toBe(401);
+    await expect.poll(unfinished).toBe(0);
+    noServerFault();
+  });
+
   it('adds up after the server was killed at 15 different moments', async () => {
     await open({ periodCredits: 10_000 });
     for (let round = 0; round < 15; round += 1) {

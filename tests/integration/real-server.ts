@@ -1,15 +1,14 @@
 import type { RunEvent, TaskRequest, Uuid } from '@ai-hub/contracts';
 import { spawn } from 'node:child_process';
-import { randomBytes, randomInt } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Account, CreatedInvite } from '../../packages/contracts/src/index.ts';
 import { setUp } from '../../apps/api/src/setup.ts';
 import { Browser, redeemBody } from '../../apps/api/test/support.ts';
-import { startCluster, type Cluster } from '../../packages/storage/test/cluster.ts';
+import { freePort, startCluster, type Cluster } from '../../packages/storage/test/cluster.ts';
 import { openAsOwner } from './ledger-audit.ts';
 
 /*
@@ -35,27 +34,6 @@ export type RealPerson = Browser & {
   readonly account: Account;
   readonly email: string;
   readonly password: string;
-};
-
-/**
- * A free port that stays free until the server takes it, also while the server is being restarted.
- * Systems give the ports for connections and for `listen(0)` from 32768 or higher, so one from below
- * can only be lost to a program that wants exactly this number. The server accepts no port 0.
- */
-const freePort = async (): Promise<number> => {
-  for (;;) {
-    const port = randomInt(20_000, 30_000);
-    const probe = createServer().listen(port, '127.0.0.1');
-    try {
-      await once(probe, 'listening');
-    } catch (error) {
-      if (error instanceof Error && 'code' in error && error.code === 'EADDRINUSE') continue;
-      throw error;
-    }
-    probe.close();
-    await once(probe, 'close');
-    return port;
-  }
 };
 
 /** `prefix` runs the command under another program, such as `strace`. */
