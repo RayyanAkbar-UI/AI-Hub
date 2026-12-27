@@ -34,10 +34,10 @@ P5-02,P5,17-19,MEDIA,P5-00,Voice on the device; schedules that ask first; media 
 P5-03,P5,19-20,UX,P5-01;P5-02,Research Agent Studio voice job UX,apps/desktop; apps/web-demo,Progress pause approval cancel; clear fallback/labels,ACCEPTED
 P5-04,P5,20,QA,P5-03,G5 advanced tools security check,tests/integration; tests/e2e; docs/reviews,Fixture sandbox; no hidden action; source truth; no real credentials,ACCEPTED
 P6-00,P6,21,COORD,P5-04,Contract 2.10.0 and rules of Phase 6,packages/contracts; docs/decisions; .github/workflows,ADR-026; new routes absent until built,ACCEPTED
-P6-01,P6,21-22,BACK,P6-00,Hard budget admin invites and privacy hardening,apps/api; packages/ledger; packages/storage; db/migrations,Race tests fail closed; revoke and kill; retention and reconciling,IN_PROGRESS
-P6-02,P6,21-22,CORE,P6-00,Verify provider commercial terms and design live adapters with fixtures,packages/providers; packages/providers/docs,Verified current registry and capabilities; fixture contract tests; live disabled,IN_PROGRESS
-P6-03,P6,21-23,MARKET,P6-01,Beta operations prep,private storage,Private planning documents; Indonesian-first and English invitation/consent drafts only,PLANNED
-P6-04,P6,23,UX,P6-01;P6-02,Installer and live-mode gated UI,apps/desktop; apps/web-demo,Real mock install; invite/consent; no client secrets; live disabled,PLANNED
+P6-01,P6,21-22,BACK,P6-00,Hard budget admin invites and privacy hardening,apps/api; packages/ledger; packages/storage; db/migrations,Race tests fail closed; revoke and kill; retention and reconciling,ACCEPTED
+P6-02,P6,21-22,CORE,P6-00,Verify provider commercial terms and design live adapters with fixtures,packages/providers; packages/providers/docs,Verified current registry and capabilities; fixture contract tests; live disabled,ACCEPTED
+P6-03,P6,21-23,MARKET,P6-01,Beta operations prep,private storage,Private planning documents; Indonesian-first and English invitation/consent drafts only,IN_PROGRESS
+P6-04,P6,23,UX,P6-01;P6-02,Installer and live-mode gated UI,apps/desktop; apps/web-demo,Real mock install; invite/consent; no client secrets; live disabled,IN_PROGRESS
 P6-05,P6,24,QA,P6-03;P6-04,G6 integrated release readiness,tests/integration; tests/e2e; docs/reviews,Security and budget evidence; bilingual consent/errors/billing; preflight plan; explicit approval needed,PLANNED
 P7-01,P7,25,COORD,P6-05,Founder-approved live preflight and beta environment,docs/decisions; deployment configs,Separate authorization; measured bounded real smoke; rollback; only approved capabilities,BLOCKED_APPROVAL
 P7-02,P7,25-28+2d,MARKET,P7-01,Run approved invited beta,private storage,Consent; anonymized metrics; records kept outside the repository,BLOCKED_APPROVAL

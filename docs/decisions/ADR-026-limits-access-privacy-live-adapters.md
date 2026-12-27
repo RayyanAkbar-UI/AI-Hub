@@ -193,6 +193,21 @@ What a price record looks like is not a shared contract. It stays inside `packag
 - The deletion does not reach copies of the database, such as backups. There are none today. They belong to the decision about hosting.
 - If a page repeats an old request to agree after the person has withdrawn in another one, the consent begins again, with nothing counted before. The account shows it, and it can be withdrawn again.
 
+## As built in P6-04
+
+### Step A1: the page of the administrator and the end of an access
+
+- **The page of the administrator exists only for that role.** Everybody else gets the same screen at `#admin` as at an unknown address, and the page sends no request for it. The server still checks the role with every request.
+- Amounts are read when the page is opened, after each change and with a button. The time of the last answer stands beside them, and nothing refreshes by itself.
+- **Pause and stop stay usable if nothing can be read.** Only the question before "Stop all tasks" is added.
+- An invite is requested once and never repeated by itself, because a lost answer would otherwise make a second one. Its code is shown once.
+- **The end of the access is said before it comes.** The account page always names the day. Every view warns during the last 7 days. After the end, what starts a task or adds something on the server is replaced by a sentence. Reading, export, deletion, withdrawing a consent and stopping an own task stay.
+- The page asks for the account again as soon as a request is refused with `access_ended`, so an open page notices the end.
+- Every reason in `details.reason` has a text. A test compares the list of the page with the list of the server.
+- **A refusal for credits names both limits**, the own one and the one for everyone, because the server does not say which one it was.
+- **A step of a workflow keeps only the code of its failure, not the reason.** For `QUOTA_EXCEEDED` it therefore names all three possible causes: the own credits, the limit for everyone and 3 unfinished tasks. For `FORBIDDEN` it names the end of the access if the access has ended. The contract stays as it is.
+- The page does not say yet that the server deletes content by itself. That comes with step A2.
+
 ## Order of the work
 
 | Task | Builds | After |

@@ -178,9 +178,11 @@ for (const locale of LOCALES) {
     server,
   }) => {
     await enter(page, server, { locale, credits: 4 });
-    await expect(page.locator('.composer .estimate')).toContainText(t.notEnough);
+    // The server does not say whose limit it was.
+    const refused = createTranslator(locale)('server.limitReached');
+    await expect(page.locator('.composer .estimate')).toHaveText(refused);
     await startTask(page, locale, 'Halo');
-    await expect(notice(page)).toContainText(t.notEnough);
+    await expect(notice(page)).toHaveText(refused);
     await expect(page.getByRole('textbox', { name: t.prompt })).toHaveValue('Halo');
 
     await server.admin.json('POST', '/admin/beta/pause', { isPaused: true });

@@ -5,12 +5,12 @@ import {
   type Schedule,
   type Workflow,
 } from '@ai-hub/contracts';
-import { AiHubError } from '@ai-hub/contracts';
-import { ERROR_MESSAGE_KEYS, type Translate } from '@ai-hub/i18n';
 import type { DryRun, DryStep } from '@ai-hub/workflow';
 import { CalendarPlus, CircleAlert, Info, ListChecks, Pencil, Play } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
+import { EndedNote, useHasEnded } from './access.tsx';
 import { usePreferences } from './preferences.tsx';
+import { failureMessage, failureOf, type Failure } from './reason-text.ts';
 import { navigate, routeHref } from './route.ts';
 import { needsInput as asksForInput } from './schedule-draft.ts';
 import { momentText } from './schedule-text.ts';
@@ -23,12 +23,9 @@ import { kindOf, kindText, modelNames, stepName } from './workflow-text.ts';
 interface Checked {
   readonly key: string;
   readonly plan: DryRun | null;
-  /** Null if there is a plan, or if the reason is not known. */
-  readonly errorCode: AiHubError['data']['code'] | null;
+  /** Null if there is a plan. */
+  readonly failure: Failure | null;
 }
-
-const reasonText = (t: Translate, code: Checked['errorCode']): string =>
-  t(code ? ERROR_MESSAGE_KEYS[code] : 'error.unexpected');
 
 const PlannedStep = ({
   step,
@@ -56,7 +53,9 @@ const PlannedStep = ({
           ) : (
             <p className="warning">
               <CircleAlert size={20} aria-hidden="true" />
-              {t('workflow.stepCostUnknown', { reason: reasonText(t, errorCode) })}
+              {t('workflow.stepCostUnknown', {
+                reason: failureMessage(t, errorCode ?? 'unexpected'),
+              })}
             </p>
           )}
           {isInputCut && (
@@ -96,6 +95,7 @@ export const WorkflowStart = ({
   };
 }) => {
   const { t, locale } = usePreferences();
+  const hasEnded = useHasEnded();
   const id = useId();
   const [checked, setChecked] = useState<Checked | null>(null);
   const [checking, setChecking] = useState<string | null>(null);
@@ -129,7 +129,7 @@ export const WorkflowStart = ({
   }, [checked]);
 
   const check = (): void => {
-    if (isChecking || lacksInput) return;
+    if (isChecking || lacksInput || hasEnded) return;
     if (needsInput && input.trim() === '') {
       setIsMissing(true);
       field.current?.focus();
@@ -140,12 +140,8 @@ export const WorkflowStart = ({
     workflows
       .check(workflow, input)
       .then(
-        (found): Checked => ({ key, plan: found, errorCode: null }),
-        (error: unknown): Checked => ({
-          key,
-          plan: null,
-          errorCode: error instanceof AiHubError ? error.data.code : null,
-        }),
+        (found): Checked => ({ key, plan: found, failure: null }),
+        (error: unknown): Checked => ({ key, plan: null, failure: failureOf(error) }),
       )
       .then((result) => {
         if (wanted.current === key) setChecked(result);
@@ -206,6 +202,7 @@ export const WorkflowStart = ({
           check();
         }}
       >
+        {hasEnded && <EndedNote text="access.noTask" />}
         {planned && needsInput && !lacksInput && (
           <details>
             <summary>{t('workflow.shownInput')}</summary>
@@ -218,7 +215,7 @@ export const WorkflowStart = ({
             {t('schedule.dueInput')}
           </p>
         )}
-        {needsInput && !planned && (
+        {needsInput && !planned && !hasEnded && (
           <div className="field field-wide">
             <label htmlFor={`${id}-input`}>{t('workflow.input')}</label>
             <textarea
@@ -246,15 +243,17 @@ export const WorkflowStart = ({
           </div>
         )}
         <div className="button-row">
-          <button
-            type="submit"
-            className={plan ? 'button button-secondary' : 'button'}
-            aria-disabled={isChecking || lacksInput}
-            aria-describedby={lacksInput ? `${id}-lacks` : undefined}
-          >
-            <ListChecks size={16} aria-hidden="true" />
-            {t(isChecking ? 'workflow.checking' : 'workflow.check')}
-          </button>
+          {!hasEnded && (
+            <button
+              type="submit"
+              className={plan ? 'button button-secondary' : 'button'}
+              aria-disabled={isChecking || lacksInput}
+              aria-describedby={lacksInput ? `${id}-lacks` : undefined}
+            >
+              <ListChecks size={16} aria-hidden="true" />
+              {t(isChecking ? 'workflow.checking' : 'workflow.check')}
+            </button>
+          )}
           {planned ? (
             <>
               <button
@@ -305,11 +304,13 @@ export const WorkflowStart = ({
         {shown && !plan && (
           <p role="alert" className="warning">
             <CircleAlert size={20} aria-hidden="true" />
-            {t('workflow.checkFailed', { reason: reasonText(t, shown.errorCode) })}
+            {t('workflow.checkFailed', {
+              reason: failureMessage(t, shown.failure ?? 'unexpected'),
+            })}
           </p>
         )}
       </form>
-      {plan && (
+      {plan && !hasEnded && (
         <section className="panel" aria-labelledby={`${id}-plan`}>
           <h2 ref={planTitle} id={`${id}-plan`} tabIndex={-1}>
             {t('workflow.planTitle')}

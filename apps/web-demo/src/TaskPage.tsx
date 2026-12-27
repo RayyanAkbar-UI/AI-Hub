@@ -11,6 +11,7 @@ import { CircleOff, Hourglass, Info } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { ArtifactTile } from './ArtifactTile.tsx';
+import { EndedNote, useHasEnded } from './access.tsx';
 import { branchOf } from './branches.ts';
 import { Composer, CostLine, type Choices } from './Composer.tsx';
 import { CreatedFiles, CreationRules } from './CreatedFile.tsx';
@@ -104,6 +105,7 @@ export const TaskPage = ({
   readonly isTemporary?: boolean;
 }) => {
   const { t, locale, intro, setIntro } = usePreferences();
+  const hasEnded = useHasEnded();
   const { samples, created } = useFiles();
   const { draft, models, reloadModels, run, setDraft, start, stop, temporary } = workspace;
   const [chatMode, setChatMode] = useState<ChatMode>(() =>
@@ -140,7 +142,9 @@ export const TaskPage = ({
   const canSuggest =
     client.suggestModel !== undefined && taskType !== 'compare' && taskType !== 'council';
   const preference =
-    canSuggest && choices.modelChoice !== 'manual' ? (choices.modelChoice ?? null) : null;
+    canSuggest && !hasEnded && choices.modelChoice !== 'manual'
+      ? (choices.modelChoice ?? null)
+      : null;
   const {
     shown: suggestion,
     round,
@@ -174,7 +178,7 @@ export const TaskPage = ({
         : taskType === 'compare' && third !== null && (!canJoin(third) || third === second)
           ? 'third'
           : null;
-  const isBlocked = conflict !== null || (preference ? !model : manual.isBlocked);
+  const isBlocked = hasEnded || conflict !== null || (preference ? !model : manual.isBlocked);
   const effective: Choices = {
     ...choices,
     second: second ?? enabled.find(({ id }) => id !== model?.id && id !== third)?.id ?? null,
@@ -293,7 +297,9 @@ export const TaskPage = ({
   // A start may have to wait for its cost. The cost of the choice before is not shown for it.
   const [isQuoting, setIsQuoting] = useState(false);
   const estimate = run && isQuoting ? null : shown;
-  const unavailable = estimate?.error === 'CAPABILITY_UNAVAILABLE';
+  const isBrowserMissing = estimate?.error === 'browser_not_installed';
+  const unavailable =
+    !hasEnded && (isBrowserMissing || estimate?.error === 'CAPABILITY_UNAVAILABLE');
 
   // The model, its cost and the total on the screen must belong to the same task.
   const isWaiting = preference !== null && !run && shown?.estimate == null;
@@ -301,7 +307,7 @@ export const TaskPage = ({
   // Asks for a new suggestion on its own, but only once for each model, however often the answers
   // change between them. So it always ends, and the person has a button. What the person does
   // begins again: another choice, the button, or a start.
-  const isRefused = shown?.isSuggestionChanged === true && preference !== null;
+  const isRefused = shown?.error === 'suggestion_changed' && preference !== null;
   const refusedIds = useRef(new Set<string>());
   const wanted = `${preference} ${taskType} ${outputFormat}`;
   useEffect(() => refusedIds.current.clear(), [wanted]);
@@ -470,7 +476,7 @@ export const TaskPage = ({
       </p>
 
       {/* The introduction comes first, also for the keyboard. */}
-      {view === 'chat' && !isTemporary && temporary && intro !== 'pending' && (
+      {view === 'chat' && !isTemporary && temporary && intro !== 'pending' && !hasEnded && (
         <p>
           <a className="button button-secondary" href="#temporary">
             <Hourglass size={16} aria-hidden="true" />
@@ -479,7 +485,7 @@ export const TaskPage = ({
         </p>
       )}
 
-      {view === 'chat' && !isTemporary && intro === 'pending' && (
+      {view === 'chat' && !isTemporary && intro === 'pending' && !hasEnded && (
         <Introduction
           onDone={() => {
             setIntro('done');
@@ -508,7 +514,8 @@ export const TaskPage = ({
             { attachmentId: null, fileIds: filesOf(question) },
           )
         }
-        edits={edits}
+        edits={hasEnded ? {} : edits}
+        canEdit={!hasEnded}
         canSendEdit={!run && !isBlocked && !isWaiting && !unavailable}
         estimate={
           isBlocked ? null : (
@@ -526,11 +533,13 @@ export const TaskPage = ({
       {unavailable && (
         <p className="warning">
           <CircleOff size={20} aria-hidden="true" />
-          {t(estimate.isBrowserMissing ? 'browser.notInstalled' : 'view.unavailable')}
+          {t(isBrowserMissing ? 'browser.notInstalled' : 'view.unavailable')}
         </p>
       )}
 
-      {view === 'chat' && (
+      {hasEnded && <EndedNote text="access.noTask" />}
+
+      {view === 'chat' && !hasEnded && (
         <div className="answer-mode">
           <SegmentedChoice
             legend={t('composer.taskMode')}
@@ -549,15 +558,15 @@ export const TaskPage = ({
         </div>
       )}
 
-      {(view === 'documents' || view === 'studio') && (
+      {(view === 'documents' || view === 'studio') && !hasEnded && (
         <CreationRules space={workspace.space} ofMedia={view === 'studio'} />
       )}
 
-      {view === 'agent' && makesFiles && <ScreenshotsStay />}
+      {view === 'agent' && makesFiles && !hasEnded && <ScreenshotsStay />}
 
       {hasUnusedData && <OutdatedConsent state={state} workspace={workspace} />}
 
-      {draft && (
+      {draft && !hasEnded && (
         <Composer
           place={conversation?.id ?? projectId ?? NEW}
           draft={draft}
@@ -604,7 +613,7 @@ export const TaskPage = ({
         />
       )}
 
-      {viewSamples.length > 0 && (
+      {viewSamples.length > 0 && !hasEnded && (
         <section className="samples" aria-labelledby="samples-title">
           <h2 id="samples-title">{t('sample.title')}</h2>
           <p className="helper">{t('sample.description')}</p>

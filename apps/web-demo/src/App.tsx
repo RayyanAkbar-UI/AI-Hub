@@ -2,6 +2,7 @@ import type { AiHubClient, Uuid } from '@ai-hub/contracts';
 import { CircleAlert } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { About } from './About.tsx';
+import { useHasEnded } from './access.tsx';
 import { ApprovalDialog } from './ApprovalDialog.tsx';
 import type { ExtraPage, Extension } from './extension.ts';
 import { useBrowserVoice, VoiceContext } from './voice.ts';
@@ -39,6 +40,7 @@ export const App = ({
   readonly extension?: Extension;
 }) => {
   const { t, intro, adoptEpoch } = usePreferences();
+  const hasEnded = useHasEnded();
   const workspace = useWorkspace(client, adoptEpoch, extension?.service);
   const workflows = useWorkflows(
     client,
@@ -133,7 +135,9 @@ export const App = ({
     [clearNotice],
   );
 
-  const { stop, pausing } = workspace;
+  const { stop } = workspace;
+  // After the end of the access, a task can only be stopped. Nothing is started or approved.
+  const pausing = hasEnded ? undefined : workspace.pausing;
   const running = run !== null;
   useEffect(() => {
     if (!running) return;
@@ -237,7 +241,9 @@ export const App = ({
         <Header
           credits={state?.simulatedCreditBalance ?? null}
           // The introduction has its own. While loading, one here would vanish under the focus.
-          showLanguage={!((state || isLoading) && route.view === 'chat' && intro === 'pending')}
+          showLanguage={
+            !((state || isLoading) && route.view === 'chat' && intro === 'pending' && !hasEnded)
+          }
           railOpen={railOpen}
           onToggleRail={() => setRailOpen(!railOpen)}
         />
@@ -271,7 +277,7 @@ export const App = ({
               {!state && !notice && t('app.loading')}
             </div>
 
-            {state && draft && Selection && (
+            {state && draft && Selection && !hasEnded && (
               <Selection
                 question={isTemporary ? temporary.draft.text : draft.text}
                 onUse={useSelection}
@@ -280,7 +286,9 @@ export const App = ({
             )}
 
             {/* The views with a composer have their own stop button, which is enough for a short task. */}
-            {(pausing || hasSeveral || (running && !('conversation' in route) && !isTemporary)) && (
+            {(pausing ||
+              hasSeveral ||
+              (running && (hasEnded || (!('conversation' in route) && !isTemporary)))) && (
               <TaskBar
                 onStop={running ? stop : undefined}
                 pausing={pausing}
@@ -403,7 +411,7 @@ export const App = ({
             )}
           </main>
         </div>
-        {run?.approval && (
+        {run?.approval && !hasEnded && (
           <ApprovalDialog
             key={run.approval.toolCallId}
             approval={run.approval}

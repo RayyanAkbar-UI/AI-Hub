@@ -3,6 +3,7 @@ import {
   AccountSchema,
   AiHubError,
   type Account,
+  type AccountAccess,
   type AccountExport,
   type LocalState,
   type RedeemInviteRequest,
@@ -74,6 +75,13 @@ export interface FullExport {
 export interface ServerSession {
   readonly view: Observable<SessionView>;
   readonly connection: Observable<ConnectionState>;
+  /**
+   * The access of the person who is signed in, from the newest answer. It can end while the
+   * account stays signed in, so `view` keeps the one of the sign-in. Null if there is no limit.
+   */
+  readonly access: Observable<AccountAccess | null>;
+  /** Asks the server for it again. The time of this computer decides nothing. */
+  readonly refreshAccess: () => Promise<void>;
   /**
    * Deletions of any account that left data in this browser, the oldest first. Without the
    * unconfirmed one of the person who is signed in, because that account still exists.
@@ -160,6 +168,11 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
   const view = createObservable<SessionView>({ status: 'loading' });
   const connection = createObservable<ConnectionState>('ok');
   const pending = createObservable<readonly PendingDeletion[]>([]);
+  const access = createObservable<AccountAccess | null>(null);
+  const noteAccess = (account: Account): void => {
+    const next = account.access ?? null;
+    if (JSON.stringify(next) !== JSON.stringify(access.get())) access.set(next);
+  };
   const closing = new AbortController();
   const isClosed = (): boolean => closing.signal.aborted;
 
@@ -350,6 +363,7 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
       ? client !== undefined && client !== emptied && client.account.epoch === account.epoch
       : status === 'signed_out';
     if (isSame) {
+      if (account) noteAccess(account);
       publishPending(account);
       return;
     }
@@ -373,6 +387,7 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
         return;
       }
       releaseAccount = release;
+      noteAccess(account);
       view.set({ status: 'signed_in', account, client: next });
       return;
     }
@@ -438,9 +453,11 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
   ): Promise<T> => {
     try {
       return await locked(mode, async () => {
-        if ((await readAccount())?.epoch !== epoch) {
+        const account = await readAccount();
+        if (account?.epoch !== epoch) {
           throw refusal('NOT_SIGNED_IN', 'This account is no longer signed in');
         }
+        if (clientOf()?.account.epoch === epoch) noteAccess(account);
         return work();
       });
     } catch (error) {
@@ -479,6 +496,10 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
   return {
     view,
     connection,
+    access,
+    refreshAccess: async () => {
+      await check();
+    },
     pending,
 
     start: () => {

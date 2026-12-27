@@ -1,4 +1,4 @@
-import type { LocalState } from '@ai-hub/contracts';
+import type { AccountAccess, LocalState } from '@ai-hub/contracts';
 import { installBrowserNetworkGuard, parseRuntimeConfig } from '@ai-hub/config';
 import { createTranslator } from '@ai-hub/i18n';
 import {
@@ -13,7 +13,7 @@ import {
 import '@ai-hub/ui/tokens.css';
 // After the tokens, because it maps their font names to the bundled files.
 import '@ai-hub/ui/fonts.css';
-import { Coins, TriangleAlert, UserRound } from 'lucide-react';
+import { Coins, ShieldCheck, TriangleAlert, UserRound } from 'lucide-react';
 import {
   StrictMode,
   useEffect,
@@ -27,7 +27,9 @@ import './app.css';
 import { App } from './App.tsx';
 import type { Extension, Readable, RunService } from './extension.ts';
 import { PreferencesProvider, usePreferences, type PreferenceStores } from './preferences.tsx';
+import { AccessBanner, EndedContext } from './access.tsx';
 import { AccountPage } from './AccountPage.tsx';
+import { AdminPage } from './AdminPage.tsx';
 import { CreditsPage } from './CreditsPage.tsx';
 import { Gate, GateFrame } from './Gate.tsx';
 import './server.css';
@@ -35,6 +37,7 @@ import { closeWhileSignedOut, SelectionPanel } from './selection.tsx';
 import { createGateStores, SETTINGS } from './server-stores.ts';
 import { forgetOpenSince } from './open-since.ts';
 import { SERVER_TEXTS } from './server-texts.ts';
+import { useNow } from './use-now.ts';
 import { costFrom } from './use-workflows.ts';
 
 const useReadable = <T,>(source: Readable<T>): T =>
@@ -71,10 +74,12 @@ const createSession = () =>
 type Session = ReturnType<typeof createSession>;
 
 const Banner = ({
+  access,
   isLost,
   isPaused,
   deletions,
 }: {
+  readonly access: AccountAccess | null;
   readonly isLost: boolean;
   readonly isPaused: boolean;
   readonly deletions: readonly ProjectDeletionNote[];
@@ -94,6 +99,7 @@ const Banner = ({
           {t('server.paused')}
         </p>
       )}
+      <AccessBanner access={access} />
       {deletions.map(({ projectId, title, status }) => (
         <p key={projectId} className="warning">
           <TriangleAlert size={20} aria-hidden="true" />
@@ -106,6 +112,20 @@ const Banner = ({
       ))}
     </div>
   );
+};
+
+/** The access of the person. The server is asked again once it should have ended. */
+const useAccess = (session: Session): AccountAccess | null => {
+  const access = useReadable(session.access);
+  const now = useNow();
+  const isDue =
+    access?.state === 'active' &&
+    access.endsAt !== null &&
+    Date.parse(access.endsAt) <= Date.parse(now);
+  useEffect(() => {
+    if (isDue) void session.refreshAccess();
+  }, [session, isDue, now]);
+  return access;
 };
 
 const Workspace = ({
@@ -121,6 +141,8 @@ const Workspace = ({
   const statement = useReadable(client.statement);
   const pending = useReadable(session.pending);
   const deletions = useReadable(client.deletions);
+  const access = useAccess(session);
+  const hasEnded = access !== null && access.state !== 'active';
   const service = useMemo(
     (): RunService => ({
       statement: client.statement,
@@ -148,6 +170,7 @@ const Workspace = ({
         content: (
           <AccountPage
             account={client.account}
+            access={access}
             onSignOut={session.signOut}
             onExport={session.exportData}
             onDelete={session.deleteAccount}
@@ -157,8 +180,19 @@ const Workspace = ({
           />
         ),
       },
+      // Everybody else gets the same answer at this address as at an unknown one.
+      ...(client.administration && !hasEnded
+        ? [
+            {
+              view: 'admin',
+              icon: ShieldCheck,
+              label: 'nav.admin',
+              content: <AdminPage administration={client.administration} />,
+            } as const,
+          ]
+        : []),
     ],
-    [session, client, pending],
+    [session, client, access, hasEnded, pending],
   );
   const isLost = connection === 'lost';
   const isPaused = statement?.isPaused ?? false;
@@ -167,15 +201,19 @@ const Workspace = ({
     (): Extension => ({
       service,
       pages,
-      banner: <Banner isLost={isLost} isPaused={isPaused} deletions={deletions} />,
+      banner: <Banner access={access} isLost={isLost} isPaused={isPaused} deletions={deletions} />,
       estimateKey: JSON.stringify([isLost, available]),
       takesFocus,
       selection: SelectionPanel,
     }),
-    [service, pages, isLost, isPaused, deletions, available, takesFocus],
+    [service, pages, access, isLost, isPaused, deletions, available, takesFocus],
   );
   const costOf = useMemo(() => costFrom(client.creditsOf), [client]);
-  return <App client={client} costOf={costOf} extension={extension} />;
+  return (
+    <EndedContext value={hasEnded}>
+      <App client={client} costOf={costOf} extension={extension} />
+    </EndedContext>
+  );
 };
 
 const Texts = ({

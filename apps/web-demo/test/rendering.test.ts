@@ -126,6 +126,7 @@ const conversation = (
       canAnswerAgain: false,
       onAgain: () => undefined,
       edits,
+      canEdit: true,
       canSendEdit: true,
       estimate: null,
       onEdit: () => undefined,

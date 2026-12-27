@@ -1,5 +1,6 @@
 import { SCHEDULE_LIMITS, WORKFLOW_LIMITS } from '@ai-hub/contracts';
-import { ERROR_MESSAGE_KEYS, type Translate } from '@ai-hub/i18n';
+import type { Translate } from '@ai-hub/i18n';
+import { failureMessage } from './reason-text.ts';
 import type { Notice, RunEnding } from './use-workspace.ts';
 
 export const isErrorNotice = (notice: Notice | null): boolean =>
@@ -189,10 +190,6 @@ export const noticeText = (t: Translate, notice: Notice): string => {
       return t('pause.over');
     case 'error':
       if (notice.code === 'storage') return t('error.storage');
-      if (notice.code === 'store_full') return t('created.storeFull');
-      if (notice.code === 'suggestion_changed') return t('suggestion.changedNotice');
-      if (notice.code === 'browser_not_installed') return t('browser.notInstalled');
-      if (notice.code === 'unexpected') return t('error.unexpected');
-      return t(ERROR_MESSAGE_KEYS[notice.code]);
+      return failureMessage(t, notice.code);
   }
 };

@@ -14,7 +14,7 @@ export const TASK_VIEWS = [
 export type TaskView = (typeof TASK_VIEWS)[number];
 
 /** Views that only the page for the local server has. */
-export type ExtraView = 'credits' | 'account';
+export type ExtraView = 'credits' | 'account' | 'admin';
 
 const WORKFLOW_PAGES = ['new', 'example', 'edit', 'start', 'run'] as const;
 export type WorkflowPage = 'list' | (typeof WORKFLOW_PAGES)[number];

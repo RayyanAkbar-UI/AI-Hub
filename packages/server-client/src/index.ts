@@ -1,3 +1,4 @@
+export type { Administration } from './administration.ts';
 export { createBrowserTabSignal } from '@ai-hub/mock-client/local-state';
 export { createBrowserData } from './browser-data.ts';
 export {

@@ -537,6 +537,8 @@ export const en = {
   'workflow.failedAccepted':
     'This step did not start, because it could cost more than you accepted.',
   'workflow.failedCredits': 'This step did not start, because you do not have enough demo credits.',
+  'workflow.failedLimits':
+    'This step was not run. There are not enough demo credits, the limit for everyone has been reached, or {count, number} tasks are already unfinished. Check the Credits page and your tasks, then try again.',
   'workflow.failedResult':
     'A result that this step needs is gone or has changed, so it did not start.',
   'workflow.failedUnknown': 'It is not certain what became of this step, so the workflow stopped.',
@@ -731,7 +733,7 @@ export const en = {
   'server.heldBody':
     'When a task starts, the server holds its highest estimate. After the task ends, the credits it used are counted and the rest is returned.',
   'server.heldUnknown':
-    'If the usage of a task cannot be confirmed, its credits stay held, also after the task has failed or was stopped. These credits cannot be released from this page yet.',
+    'If the usage of a task cannot be confirmed, its credits stay held, also after the task has failed or was stopped. Only an administrator can book what was really used. The rest is then returned to you.',
   'server.heldNow':
     '{runs, plural, one {{runs, number} task still holds credits.} other {{runs, number} tasks still hold credits.}}',
   'server.heldNone': 'No credits are held right now.',
@@ -1298,4 +1300,141 @@ export const en = {
     'This task cannot be paused now. It may be waiting for your decision, writing its report, or have ended.',
   'pause.over': 'This pause is over, so the task cannot go on.',
   'run.stopAll': 'Stop all tasks in this tab',
+
+  'access.title': 'Your access',
+  'access.activeUntil': 'Your access lasts until {time}.',
+  'access.daysLeft':
+    '{days, plural, one {{days, number} day left.} other {{days, number} days left.}}',
+  'access.lastDay': 'Less than 24 hours left.',
+  'access.afterEnd':
+    'After that you can no longer run tasks or add anything on the server. Until {time}, you can still sign in to read, export and delete your data.',
+  'access.noEnd': "An administrator's access has no end.",
+  'access.expired': 'Your access ended on {time}.',
+  'access.revoked': 'An administrator ended your access on {time}.',
+  'access.stillWorks':
+    'You can no longer run tasks or add anything on the server. Until {time}, you can still read, export and delete your data.',
+  'access.soon': 'Your access ends on {time}. Export the data that you want to keep.',
+  'access.toAccount': 'Open the Account page',
+  'access.noTask': 'New tasks cannot run, because your access has ended.',
+  'access.noAdding':
+    'Your access has ended, so nothing can be added here. You can still read and delete.',
+  'access.length':
+    "A tester's access lasts {days, number} days from the day the account is created. After that the account can still be opened for {after, number} days to read, export and delete data.",
+  'reason.accessEnded': 'Your access has ended. You can still read, export and delete your data.',
+  'reason.openRuns':
+    'You already have {count, number} unfinished tasks, and that is the limit. Wait for one of them or stop it, then try again.',
+  'reason.ledgerMismatch':
+    'The pause cannot be ended, because the credit amounts on the server do not match their records.',
+  'reason.lastAdministrator':
+    'This access cannot be ended, because there is no other administrator.',
+  'reason.feedbackFull':
+    'You have sent as much feedback as the limit allows. Delete one first, then send again.',
+  'reason.requestChanged':
+    'This task was not run, because its request number was already used for another question. Run the task again.',
+  'reason.contentDeleted': 'The text of this answer was already deleted from the server.',
+  'nav.admin': 'Administration',
+  'admin.intro':
+    'Manage the credit limit, the pause and invites. All numbers come from the server and are only simulated. This page does not show the name, address, questions, answers or files of anybody.',
+  'admin.loading': 'Loading data from the server…',
+  'admin.loadFailed': 'This data could not be read from the server.',
+  'admin.asOf': 'Data from the server on {time}.',
+  'admin.stale': 'The newest data could not be read. What you see is the data of {time}.',
+  'admin.budgetTitle': 'Credit limit for everyone',
+  'admin.period': 'This period runs from {start} to {end}.',
+  'admin.periodOver':
+    'This period ended on {end}. No new task can start until a new period is created on the computer of the server.',
+  'admin.limit': 'Limit',
+  'admin.reserved': 'Held for tasks',
+  'admin.heldPart': 'Of these, with unknown usage',
+  'admin.left': 'Left',
+  'admin.share': '{percent, number}% of the limit is used or held.',
+  'admin.alert':
+    'Warning: at least {percent, number}% of the limit is used or held. A task whose highest estimate is above what is left will be refused.',
+  'admin.limitFixed': 'The limit can only be set on the computer of the server, not from any page.',
+  'admin.checked': 'Last check on {time}: all amounts match the credit records.',
+  'admin.checkedDifferent':
+    'The last check on {time} found amounts that do not match the credit records. Periods: {periods, number}. Allowances of people: {allowances, number}. Held credits: {reservations, number}.',
+  'admin.checkedBefore':
+    'The last check on {time} did not find this yet, but the numbers cannot be right now.',
+  'admin.neverChecked': 'These amounts have never been checked.',
+  'admin.mismatchTitle': 'The credit amounts do not fit together',
+  'admin.mismatch':
+    'The numbers here are shown exactly as they are stored, even if they are wrong. New tasks stay paused, and the pause cannot be ended until the numbers are corrected on the computer of the server. No button on this page corrects them.',
+  'admin.tasksTitle': "Everyone's tasks",
+  'admin.canStart': 'New tasks can start.',
+  'admin.pausedByAdmin': 'An administrator has paused new tasks.',
+  'admin.pausedByCharge':
+    'The server has paused new tasks, because a task reported more usage than the credits held for it. Check the held credits before you end the pause.',
+  'admin.pausedByMismatch':
+    'The server has paused new tasks, because the credit amounts do not match their records.',
+  'admin.pauseMeaning':
+    "A pause applies to everyone's new tasks, including yours. Tasks that are already running are still finished. Tasks that have not begun are not run any more.",
+  'admin.stopMeaning': '"Stop all tasks" also stops the unfinished ones.',
+  'admin.pause': 'Pause new tasks',
+  'admin.resume': 'End the pause',
+  'admin.stopAll': 'Stop all tasks',
+  'admin.stopAsk': 'Stop all tasks now?',
+  'admin.stopWhat':
+    'New tasks are paused. Every task that is queued, running, paused or waiting for an approval is stopped, including yours. A stopped task cannot be continued.',
+  'admin.stopCredits':
+    'Finished parts of an answer stay and are charged. Credits with unknown usage stay held.',
+  'admin.pauseDone': 'New tasks are paused now.',
+  'admin.resumeDone': 'The pause has ended. New tasks can start again.',
+  'admin.stopDone':
+    'All tasks were stopped. New tasks are paused until an administrator ends the pause.',
+  'admin.stopUnsure':
+    'The server has not confirmed that all tasks stopped. New tasks may be paused already. Stop all tasks once more.',
+  'admin.heldTitle': 'Credits with unknown usage',
+  'admin.heldIntro':
+    'The server does not know how many credits these tasks used, so all of them stay held. Book what was really used. The rest is returned to the person. The server does not guess and releases nothing by itself.',
+  'admin.heldNone': 'There are no credits to book.',
+  'admin.heldItem': '{credits} held since {time}',
+  'admin.heldUsed': 'Credits really used',
+  'admin.numberRange': 'A whole number from {min, number} to {max, number}',
+  'admin.numberInvalid': 'Enter a whole number from {min, number} to {max, number}.',
+  'admin.settle': 'Book the usage',
+  'admin.settleAsk': 'Book this usage?',
+  'admin.settleWhat':
+    '{used} booked as used and {left} returned to the person. This cannot be changed afterwards.',
+  'admin.settleDone': 'The usage was booked.',
+  'admin.settleGone':
+    'Nothing was booked now. These credits were already booked with another amount or are no longer held.',
+  'admin.invitesTitle': 'Invites',
+  'admin.inviteRule':
+    "An invite works only once. A tester's access lasts {days, number} days from the day the invite is used.",
+  'admin.inviteCredits': 'Demo credits for this person',
+  'admin.inviteDays': 'For how many days the invite can be used',
+  'admin.inviteCreate': 'Create invite',
+  'admin.inviteReady': 'The invite was created. Copy its code now, because it is shown only once.',
+  'admin.inviteCopy': 'Copy code',
+  'admin.inviteCopied': 'The code was copied.',
+  'admin.inviteNotCopied': 'The code could not be copied. Select it and copy it yourself.',
+  'admin.inviteHide': 'Hide code',
+  'admin.inviteUnsure':
+    'The server did not answer. The invite may have been created, but its code cannot be shown any more. Check the list below and cancel that invite before you create a new one.',
+  'admin.invitesNone': 'No invites yet.',
+  'admin.stateOpen': 'Not used yet',
+  'admin.stateExpired': 'Expired',
+  'admin.stateRevoked': 'Cancelled',
+  'admin.stateUsed': 'Used',
+  'admin.stateEnded': 'Access ended',
+  'admin.inviteFacts': '{credits}, created on {time}',
+  'admin.inviteUntil': 'Can be used until {time}',
+  'admin.accessUntil': 'Access lasts until {time}',
+  'admin.accessEnded': 'Access ended on {time}',
+  'admin.accessNoEnd': 'Access of an administrator, without an end',
+  'admin.cancelInvite': 'Cancel invite',
+  'admin.endAccess': 'End access',
+  'admin.cancelAsk': 'Cancel this invite?',
+  'admin.cancelWhat':
+    'Its code can no longer be used. This cannot be undone. If somebody has just used it, their access is ended.',
+  'admin.endAsk': "End this person's access?",
+  'admin.endWhat':
+    'This person is signed out on all devices at once, and their unfinished tasks are stopped. They can still sign in for {days, number} days to read, export and delete their data. The access cannot be restored.',
+  'admin.cancelDone': 'The invite was cancelled.',
+  'admin.endDone': 'The access was ended.',
+  'admin.endUnsure':
+    'The server has not confirmed the result. If the list already shows that the access has ended, the server stops the remaining tasks by itself in a short time. If not, try again.',
+  'server.limitReached':
+    'You do not have enough demo credits for this task, or the limit for everyone has been reached. Choose a smaller task or see the Credits page.',
 } as const satisfies MessageCatalog;

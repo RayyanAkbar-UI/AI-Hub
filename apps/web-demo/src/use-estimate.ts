@@ -1,21 +1,17 @@
 import {
-  AiHubError,
   type AiHubClient,
-  type ErrorCode,
   type Estimate,
   type SimulatedCredits,
   type TaskRequest,
   type Uuid,
 } from '@ai-hub/contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { isBrowserMissing, isSuggestionChanged, simulatedAmount } from './task-request.ts';
+import { failureOf, type Failure } from './reason-text.ts';
+import { simulatedAmount } from './task-request.ts';
 
 export interface ShownEstimate {
   readonly estimate: Estimate | null;
-  readonly error: ErrorCode | null;
-  /** The task names a suggestion that is not the current one. */
-  readonly isSuggestionChanged?: boolean;
-  readonly isBrowserMissing?: boolean;
+  readonly error: Exclude<Failure, 'unexpected'> | null;
 }
 
 /**
@@ -71,12 +67,10 @@ export const useEstimate = (
           .then(
             (estimate): ShownEstimate => ({ estimate, error: null }),
             // A storage problem is reported by the workspace itself.
-            (error: unknown): ShownEstimate => ({
-              estimate: null,
-              error: error instanceof AiHubError ? error.data.code : null,
-              isSuggestionChanged: isSuggestionChanged(error),
-              isBrowserMissing: isBrowserMissing(error),
-            }),
+            (error: unknown): ShownEstimate => {
+              const failure = failureOf(error);
+              return { estimate: null, error: failure === 'unexpected' ? null : failure };
+            },
           );
         if (wanted.current === current) setLast({ key: current, result });
       }

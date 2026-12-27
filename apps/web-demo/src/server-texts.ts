@@ -35,7 +35,7 @@ const TEXTS = {
   'stage.rendering': 'media.rendering',
   'view.conversationsIntro': 'server.conversationsIntro',
   'billing.lowBalance': 'server.notEnough',
-  'error.quotaExceeded': 'server.notEnough',
+  'error.quotaExceeded': 'server.limitReached',
   'error.unknownUsage': 'server.unknownUsage',
   'error.serverFailed': 'server.noAnswer',
   'error.stateReset': 'server.stateReset',

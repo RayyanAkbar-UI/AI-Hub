@@ -10,13 +10,14 @@ import type {
   Uuid,
 } from '@ai-hub/contracts';
 import { MAX_CONTEXT_ITEMS, MAX_PROMPT_CHARS } from '@ai-hub/contracts';
-import { ERROR_MESSAGE_KEYS, type Translate } from '@ai-hub/i18n';
+import type { Translate } from '@ai-hub/i18n';
 import { CircleAlert, CircleOff, Play, Square } from 'lucide-react';
 import { useId, type KeyboardEvent, type Ref } from 'react';
 import { formatText } from './demo-text.ts';
 import { Dictation } from './Dictation.tsx';
 import { mediaNote, mediaText, NO_MEDIA_CHOICE, type MediaChoice } from './media-choice.ts';
 import { MediaFields } from './Media.tsx';
+import { failureMessage } from './reason-text.ts';
 import { usePreferences } from './preferences.tsx';
 import { ModelChoiceControl, SuggestionBox, type ModelChoice } from './Suggestion.tsx';
 import { formatsOf, simulatedAmount } from './task-request.ts';
@@ -93,10 +94,10 @@ const EstimateLine = ({ shown }: { readonly shown: ShownEstimate | null }) => {
   if (!shown.estimate) {
     return (
       <p className="estimate">
-        {shown.isSuggestionChanged
+        {shown.error === 'suggestion_changed'
           ? t('suggestion.changed')
           : shown.error
-            ? t(ERROR_MESSAGE_KEYS[shown.error])
+            ? failureMessage(t, shown.error)
             : t('billing.estimateLoading')}
       </p>
     );

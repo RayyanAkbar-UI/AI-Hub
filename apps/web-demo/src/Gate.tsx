@@ -1,5 +1,6 @@
 import {
   AiHubError,
+  BETA_LIMITS,
   InviteTokenSchema,
   RedeemInviteRequestSchema,
   type RedeemInviteRequest,
@@ -359,6 +360,12 @@ export const Gate = ({
               error={errors.password}
             />
             <Consent error={errors.consent} />
+            <p>
+              {t('access.length', {
+                days: BETA_LIMITS.accessDays,
+                after: BETA_LIMITS.contentDays,
+              })}
+            </p>
           </>
         )}
       </EntranceForm>

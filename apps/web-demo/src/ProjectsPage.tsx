@@ -3,6 +3,7 @@ import { MAX_NOTE_CHARS } from '@ai-hub/contracts';
 import { formatTimestamp } from '@ai-hub/i18n';
 import { FileText, ArrowLeft, Folder, SquarePen, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
+import { EndedNote, useHasEnded } from './access.tsx';
 import { memoryConsentOf } from './memory.ts';
 import { ConsentDialog, MemoryConsent, OutdatedConsent } from './MemoryConsent.tsx';
 import { ConfirmDialog } from './Modal.tsx';
@@ -71,6 +72,7 @@ const Notes = ({
   readonly workspace: Workspace;
 }) => {
   const { t, locale } = usePreferences();
+  const hasEnded = useHasEnded();
   const [text, setText] = useState('');
   const [noteId, setNoteId] = useState(() => crypto.randomUUID());
   const [asking, setAsking] = useState(false);
@@ -115,30 +117,34 @@ const Notes = ({
           ))}
         </ul>
       )}
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (hasConsent) save(false);
-          else setAsking(true);
-        }}
-      >
-        <label className="field field-wide">
-          {t('note.label')}
-          <textarea
-            rows={3}
-            value={text}
-            maxLength={MAX_NOTE_CHARS}
-            onChange={(event) => setText(event.target.value)}
-          />
-        </label>
-        <div className="button-row">
-          <button type="submit" className="button" disabled={text.trim() === ''}>
-            {t('note.save')}
-          </button>
-        </div>
-      </form>
+      {hasEnded ? (
+        <EndedNote text="access.noAdding" />
+      ) : (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (hasConsent) save(false);
+            else setAsking(true);
+          }}
+        >
+          <label className="field field-wide">
+            {t('note.label')}
+            <textarea
+              rows={3}
+              value={text}
+              maxLength={MAX_NOTE_CHARS}
+              onChange={(event) => setText(event.target.value)}
+            />
+          </label>
+          <div className="button-row">
+            <button type="submit" className="button" disabled={text.trim() === ''}>
+              {t('note.save')}
+            </button>
+          </div>
+        </form>
+      )}
 
-      {asking && (
+      {asking && !hasEnded && (
         <ConsentDialog
           canStoreFiles={workspace.canStoreFiles}
           onAllow={() => save(true)}
@@ -184,6 +190,7 @@ export const ProjectsPage = ({
   readonly workspace: Workspace;
 }) => {
   const { t } = usePreferences();
+  const hasEnded = useHasEnded();
   const [deleting, setDeleting] = useState(false);
   const id = useId();
   const project = state.projects.find((item) => item.id === projectId);
@@ -208,7 +215,11 @@ export const ProjectsPage = ({
             ))}
           </ul>
         )}
-        <NewProject onCreate={workspace.createProject} />
+        {hasEnded ? (
+          <EndedNote text="access.noAdding" />
+        ) : (
+          <NewProject onCreate={workspace.createProject} />
+        )}
       </>
     );
   }
@@ -226,11 +237,13 @@ export const ProjectsPage = ({
       </p>
       <h1 tabIndex={-1}>{project.title}</h1>
       <div className="button-row">
-        <a className="button" href={newTaskHref(project.id)}>
-          <SquarePen size={16} aria-hidden="true" />
-          {t('project.newTask')}
-        </a>
-        {canStoreFiles && (
+        {!hasEnded && (
+          <a className="button" href={newTaskHref(project.id)}>
+            <SquarePen size={16} aria-hidden="true" />
+            {t('project.newTask')}
+          </a>
+        )}
+        {canStoreFiles && !hasEnded && (
           <a
             className="button button-secondary"
             href={routeHref({ view: 'documents', conversation: 'new', project: project.id })}
