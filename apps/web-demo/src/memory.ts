@@ -3,13 +3,13 @@ import {
   MAX_FILES_PER_PROJECT,
   MAX_UPLOAD_BYTES,
   UploadKindSchema,
-  type ErrorCode,
   type LocalState,
   type Locale,
   type Uuid,
 } from '@ai-hub/contracts';
 import { FORMAT_LOCALE } from '@ai-hub/i18n';
 import type { StoredSpace } from './extension.ts';
+import type { Failure } from './reason-text.ts';
 
 /**
  * Stored with a consent. Change it whenever the meaning of the consent text changes. The page for
@@ -52,16 +52,7 @@ export const formatSize = (locale: Locale, bytes: number): string => {
 
 /** Why a file was not stored. The first ones are found before anything is sent. */
 export type UploadProblem =
-  | 'kind'
-  | 'name'
-  | 'size'
-  | 'empty'
-  | 'not_text'
-  | 'unreadable'
-  | 'room'
-  | 'count'
-  | ErrorCode
-  | 'unexpected';
+  'kind' | 'name' | 'size' | 'empty' | 'not_text' | 'unreadable' | 'room' | 'count' | Failure;
 
 /** Endings that the server accepts. It decides in the same way, whatever the browser says. */
 const kindOf = (name: string) =>

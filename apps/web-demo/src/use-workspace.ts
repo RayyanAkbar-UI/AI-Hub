@@ -16,6 +16,7 @@ import {
   type Uuid,
 } from '@ai-hub/contracts';
 import type { PreferenceEpoch } from '@ai-hub/i18n';
+import { failureOf, type Failure } from './reason-text.ts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { RunCredits, RunService, StoredSpace } from './extension.ts';
@@ -25,7 +26,6 @@ import { openActionOf, type OpenAction } from './open-action.ts';
 import { applyRunEvent, newRun, textOf, type ActiveRun } from './run-view.ts';
 import {
   chosenModel,
-  isBrowserMissing,
   isSuggestionChanged,
   quoteTask,
   simulatedAmount,
@@ -111,13 +111,7 @@ export type Notice =
   | { readonly kind: SimpleNotice }
   | { readonly kind: 'reset_elsewhere'; readonly taskStopped: boolean }
   | { readonly kind: 'downloaded'; readonly name: string }
-  | { readonly kind: 'error'; readonly code: ErrorCode | 'storage' | 'unexpected' }
-  /** The task needed room for its file, and there is none. Not the same as too few credits. */
-  | { readonly kind: 'error'; readonly code: 'store_full' }
-  /** The computer of the service has no browser for the task. */
-  | { readonly kind: 'error'; readonly code: 'browser_not_installed' }
-  /** The task named a suggested model, and AI Hub suggests another one by now. */
-  | { readonly kind: 'error'; readonly code: 'suggestion_changed' };
+  | { readonly kind: 'error'; readonly code: Failure | 'storage' };
 
 export type DraftChange = Partial<Pick<Draft, 'text' | 'modelId' | 'taskType'>>;
 
@@ -258,17 +252,12 @@ const errorNotice = (
   fallback: 'storage' | 'unexpected',
 ): Extract<Notice, { readonly kind: 'error' }> => ({
   kind: 'error',
-  code: isSuggestionChanged(error)
-    ? 'suggestion_changed'
-    : isBrowserMissing(error)
-      ? 'browser_not_installed'
-      : error instanceof AiHubError
-        ? error.data.code === 'QUOTA_EXCEEDED' && error.data.details.reason === 'store_full'
-          ? 'store_full'
-          : error.data.code
-        : error instanceof MemoryChangedError
-          ? 'FORBIDDEN'
-          : fallback,
+  code:
+    error instanceof AiHubError
+      ? failureOf(error)
+      : error instanceof MemoryChangedError
+        ? 'FORBIDDEN'
+        : fallback,
 });
 
 /** The service refuses what comes too late as invalid. */
@@ -989,7 +978,7 @@ export const useWorkspace = (
       } catch (error) {
         if (!(error instanceof AiHubError)) return 'unexpected';
         const { code } = error.data;
-        if (code !== 'QUOTA_EXCEEDED') return code;
+        if (code !== 'QUOTA_EXCEEDED') return failureOf(error);
         // Filled from somewhere else. The state on the screen is the one after the refusal.
         return roomFor(screen.current.state) ?? 'room';
       }

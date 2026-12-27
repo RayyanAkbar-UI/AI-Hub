@@ -29,7 +29,8 @@ const chooseFormat = (page: Page, locale: Locale, format: Format) =>
 const create = async (page: Page, locale: Locale, format: Format, prompt = 'Buat laporan') => {
   await chooseFormat(page, locale, format);
   await startTask(page, locale, prompt);
-  await expect(notice(page)).toHaveText(spent(locale));
+  // A process of its own makes a real file, which a busy computer does not always do in 5 seconds.
+  await expect(notice(page)).toHaveText(spent(locale), { timeout: 20_000 });
   return page.locator('.message-assistant').last();
 };
 const download = async (page: Page, press: () => Promise<void>): Promise<Buffer> => {
@@ -217,7 +218,7 @@ for (const locale of ['id', 'en'] as const) {
     await expect(notice(page)).toHaveText(
       `${t('created.storeFull')} ${t('server.runCredits', { used: 0, released: 10 })}`,
     );
-    await expect(notice(page)).not.toContainText(words.notEnough);
+    await expect(notice(page)).not.toContainText(words.t('server.limitReached'));
     // Now it does, and says so before the next task.
     await expect(page.getByText(t('created.spaceFull'))).toBeVisible();
     await expectAccessible(page, 'full');

@@ -2,6 +2,7 @@ import type { LocalState } from '@ai-hub/contracts';
 import { formatTimestamp } from '@ai-hub/i18n';
 import { CircleAlert } from 'lucide-react';
 import { useState } from 'react';
+import { useHasEnded } from './access.tsx';
 import type { StoredSpace } from './extension.ts';
 import { activeConsentOf, formatSize, memoryConsentOf } from './memory.ts';
 import { ConfirmDialog, Modal } from './Modal.tsx';
@@ -63,7 +64,8 @@ export const UsedSpace = ({ space }: { readonly space: StoredSpace | null }) => 
 
 /**
  * Shown to a person who has agreed to an earlier text. Declining the new one changes nothing, and
- * nothing that is stored is used in a task until the person agrees.
+ * nothing that is stored is used in a task until the person agrees. Not shown after the access has
+ * ended, because no task could use anything then.
  */
 export const OutdatedConsent = ({
   state,
@@ -74,8 +76,9 @@ export const OutdatedConsent = ({
 }) => {
   const { t, locale } = usePreferences();
   const { canStoreFiles } = workspace;
+  const hasEnded = useHasEnded();
   const [asking, setAsking] = useState(false);
-  if (!activeConsentOf(state) || memoryConsentOf(state, canStoreFiles)) return null;
+  if (hasEnded || !activeConsentOf(state) || memoryConsentOf(state, canStoreFiles)) return null;
   return (
     <div className="warning outdated-consent">
       <CircleAlert size={20} aria-hidden="true" />

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useId, useState } from 'react';
 import { MessageCard } from './Conversation.tsx';
+import { EndedNote, useHasEnded } from './access.tsx';
 import { ConfirmDialog } from './Modal.tsx';
 import { usePreferences } from './preferences.tsx';
 import { navigate, routeHref } from './route.ts';
@@ -92,7 +93,7 @@ const StepResult = ({
   const { steps } = run.workflow;
   const source = steps.find(({ id }) => id === stepId);
   const cut = request ? cutLabels(request.prompt) : [];
-  const failure = failureText(t, step);
+  const failure = failureText(t, step, useHasEnded());
   const hasEnded = status === 'completed' || status === 'failed' || status === 'cancelled';
   const answers = state.messages.filter(
     (message) =>
@@ -154,6 +155,7 @@ export const WorkflowRunPage = ({
   readonly workflows: Workflows;
 }) => {
   const { t, locale } = usePreferences();
+  const hasEnded = useHasEnded();
   const id = useId();
   const [isDeleting, setIsDeleting] = useState(false);
   const [isDeciding, setIsDeciding] = useState(false);
@@ -213,8 +215,9 @@ export const WorkflowRunPage = ({
             {t('workflow.interrupted')}
           </p>
         )}
+        {hasEnded && <EndedNote text="access.noTask" />}
         <div className="button-row">
-          {isInterrupted && (
+          {isInterrupted && !hasEnded && (
             <button type="button" className="button" onClick={() => workflows.resume(run.id)}>
               <Play size={16} aria-hidden="true" />
               {t('workflow.resume')}
@@ -242,7 +245,7 @@ export const WorkflowRunPage = ({
               {t('workflow.toConversation')}
             </a>
           )}
-          {!isOpen && state.workflows.some((saved) => saved.id === workflow.id) && (
+          {!isOpen && !hasEnded && state.workflows.some((saved) => saved.id === workflow.id) && (
             <a
               className="button button-secondary"
               href={routeHref({ view: 'workflows', page: 'start', id: workflow.id })}
@@ -285,14 +288,16 @@ export const WorkflowRunPage = ({
                 <h3 id={`${id}-decision`}>{t('workflow.decisionTitle')}</h3>
                 <p>{t('workflow.decisionBody')}</p>
                 <div className="button-row">
-                  <button
-                    type="button"
-                    className="button"
-                    aria-disabled={isDeciding}
-                    onClick={() => decide(step, 'continue')}
-                  >
-                    {t('workflow.continue')}
-                  </button>
+                  {!hasEnded && (
+                    <button
+                      type="button"
+                      className="button"
+                      aria-disabled={isDeciding}
+                      onClick={() => decide(step, 'continue')}
+                    >
+                      {t('workflow.continue')}
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="button button-secondary"

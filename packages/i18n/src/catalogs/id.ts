@@ -732,7 +732,7 @@ export const id = {
   'server.heldBody':
     'Saat tugas dimulai, server menahan perkiraan tertingginya. Setelah tugas berakhir, kredit yang terpakai dihitung dan sisanya dikembalikan.',
   'server.heldUnknown':
-    'Jika pemakaian sebuah tugas tidak dapat dipastikan, kreditnya tetap ditahan, juga setelah tugas itu gagal atau dihentikan. Kredit itu belum dapat dilepas dari halaman ini.',
+    'Jika pemakaian sebuah tugas tidak dapat dipastikan, kreditnya tetap ditahan, juga setelah tugas itu gagal atau dihentikan. Hanya pengelola yang dapat membukukan pemakaian yang sebenarnya. Sisanya lalu dikembalikan kepada Anda.',
   'server.heldNow': '{runs, plural, other {{runs, number} tugas masih menahan kredit.}}',
   'server.heldNone': 'Saat ini tidak ada kredit yang ditahan.',
   'server.entriesTitle': 'Catatan kredit',
@@ -1302,4 +1302,140 @@ export const id = {
     'Tugas ini tidak dapat dijeda sekarang. Tugas mungkin menunggu keputusan Anda, menulis laporan, atau sudah selesai.',
   'pause.over': 'Jeda ini sudah berakhir, jadi tugas tidak dapat dilanjutkan.',
   'run.stopAll': 'Hentikan semua tugas di tab ini',
+
+  'access.title': 'Akses Anda',
+  'access.activeUntil': 'Akses Anda berlaku sampai {time}.',
+  'access.daysLeft': '{days, plural, other {Tersisa {days, number} hari.}}',
+  'access.lastDay': 'Tersisa kurang dari 24 jam.',
+  'access.afterEnd':
+    'Setelah itu Anda tidak dapat lagi menjalankan tugas atau menambah isi di server. Sampai {time}, Anda masih dapat masuk untuk membaca, mengekspor, dan menghapus data Anda.',
+  'access.noEnd': 'Akses pengelola tidak memiliki batas waktu.',
+  'access.expired': 'Akses Anda berakhir pada {time}.',
+  'access.revoked': 'Akses Anda diakhiri oleh pengelola pada {time}.',
+  'access.stillWorks':
+    'Anda tidak dapat lagi menjalankan tugas atau menambah isi di server. Sampai {time}, Anda masih dapat membaca, mengekspor, dan menghapus data Anda.',
+  'access.soon': 'Akses Anda berakhir pada {time}. Ekspor data yang ingin Anda simpan.',
+  'access.toAccount': 'Buka halaman Akun',
+  'access.noTask': 'Tugas baru tidak dapat dijalankan, karena akses Anda telah berakhir.',
+  'access.noAdding':
+    'Akses Anda telah berakhir, jadi tidak ada yang dapat ditambahkan di sini. Anda masih dapat membaca dan menghapus.',
+  'access.length':
+    'Akses penguji berlaku {days, number} hari sejak akun dibuat. Setelah itu akun masih dapat dibuka selama {after, number} hari untuk membaca, mengekspor, dan menghapus data.',
+  'reason.accessEnded':
+    'Akses Anda telah berakhir. Anda masih dapat membaca, mengekspor, dan menghapus data Anda.',
+  'reason.openRuns':
+    'Anda sudah memiliki {count, number} tugas yang belum selesai, dan itu batasnya. Tunggu atau hentikan salah satunya, lalu coba lagi.',
+  'reason.ledgerMismatch':
+    'Jeda tidak dapat diakhiri, karena jumlah kredit di server tidak cocok dengan catatannya.',
+  'reason.lastAdministrator': 'Akses ini tidak dapat diakhiri, karena tidak ada pengelola lain.',
+  'reason.requestChanged':
+    'Tugas ini tidak dijalankan, karena nomor permintaannya sudah dipakai untuk pertanyaan lain. Jalankan tugas lagi.',
+  'reason.contentDeleted': 'Teks jawaban ini sudah dihapus dari server.',
+  'nav.admin': 'Pengelolaan',
+  'admin.intro':
+    'Kelola batas kredit, jeda, dan undangan. Semua angka berasal dari server dan hanya simulasi. Halaman ini tidak menampilkan nama, alamat, pertanyaan, jawaban, atau berkas siapa pun.',
+  'admin.loading': 'Memuat data dari server…',
+  'admin.loadFailed': 'Data ini tidak dapat dibaca dari server.',
+  'admin.asOf': 'Data dari server pada {time}.',
+  'admin.stale': 'Data terbaru tidak dapat dibaca. Yang terlihat adalah data pada {time}.',
+  'admin.budgetTitle': 'Batas kredit untuk semua orang',
+  'admin.period': 'Periode ini berlaku dari {start} sampai {end}.',
+  'admin.periodOver':
+    'Periode ini berakhir pada {end}. Tugas baru tidak dapat dimulai sampai periode baru dibuat di komputer server.',
+  'admin.limit': 'Batas',
+  'admin.reserved': 'Ditahan untuk tugas',
+  'admin.heldPart': 'Di antaranya dengan pemakaian yang tidak diketahui',
+  'admin.left': 'Sisa',
+  'admin.share': '{percent, number}% dari batas sudah digunakan atau ditahan.',
+  'admin.alert':
+    'Peringatan: sedikitnya {percent, number}% dari batas sudah digunakan atau ditahan. Tugas yang perkiraan tertingginya melebihi sisa akan ditolak.',
+  'admin.limitFixed':
+    'Batas hanya dapat ditetapkan di komputer server, tidak dari halaman mana pun.',
+  'admin.checked': 'Pemeriksaan terakhir pada {time}: semua jumlah cocok dengan catatan kredit.',
+  'admin.checkedDifferent':
+    'Pemeriksaan terakhir pada {time} menemukan jumlah yang tidak cocok dengan catatan kredit. Periode: {periods, number}. Jatah per orang: {allowances, number}. Kredit yang ditahan: {reservations, number}.',
+  'admin.checkedBefore':
+    'Pemeriksaan terakhir pada {time} belum menemukan ini, tetapi angkanya sekarang tidak mungkin benar.',
+  'admin.neverChecked': 'Jumlah ini belum pernah diperiksa.',
+  'admin.mismatchTitle': 'Jumlah kredit tidak cocok',
+  'admin.mismatch':
+    'Angka di sini ditampilkan persis seperti yang tersimpan, juga jika salah. Tugas baru tetap dijeda, dan jeda tidak dapat diakhiri sampai angkanya diperbaiki di komputer server. Tidak ada tombol di halaman ini yang memperbaikinya.',
+  'admin.tasksTitle': 'Tugas semua orang',
+  'admin.canStart': 'Tugas baru dapat dimulai.',
+  'admin.pausedByAdmin': 'Tugas baru dijeda oleh pengelola.',
+  'admin.pausedByCharge':
+    'Tugas baru dijeda oleh server, karena sebuah tugas melaporkan pemakaian di atas kredit yang ditahan untuknya. Periksa kredit yang ditahan sebelum mengakhiri jeda.',
+  'admin.pausedByMismatch':
+    'Tugas baru dijeda oleh server, karena jumlah kredit tidak cocok dengan catatannya.',
+  'admin.pauseMeaning':
+    'Jeda berlaku untuk tugas baru semua orang, termasuk tugas Anda. Tugas yang sudah berjalan tetap diselesaikan. Tugas yang belum mulai berjalan tidak dijalankan lagi.',
+  'admin.stopMeaning': '"Hentikan semua tugas" juga menghentikan tugas yang belum selesai.',
+  'admin.pause': 'Jeda tugas baru',
+  'admin.resume': 'Akhiri jeda',
+  'admin.stopAll': 'Hentikan semua tugas',
+  'admin.stopAsk': 'Hentikan semua tugas sekarang?',
+  'admin.stopWhat':
+    'Tugas baru dijeda. Setiap tugas yang mengantre, berjalan, dijeda, atau menunggu persetujuan dihentikan, termasuk tugas Anda. Tugas yang dihentikan tidak dapat dilanjutkan.',
+  'admin.stopCredits':
+    'Bagian jawaban yang sudah selesai tetap ada dan dihitung. Kredit dengan pemakaian yang tidak diketahui tetap ditahan.',
+  'admin.pauseDone': 'Tugas baru sekarang dijeda.',
+  'admin.resumeDone': 'Jeda telah berakhir. Tugas baru dapat dimulai lagi.',
+  'admin.stopDone':
+    'Semua tugas telah dihentikan. Tugas baru dijeda sampai seorang pengelola mengakhiri jeda.',
+  'admin.stopUnsure':
+    'Server belum memastikan bahwa semua tugas berhenti. Tugas baru mungkin sudah dijeda. Hentikan semua tugas sekali lagi.',
+  'admin.heldTitle': 'Kredit dengan pemakaian yang tidak diketahui',
+  'admin.heldIntro':
+    'Server tidak tahu berapa kredit yang dipakai oleh tugas-tugas ini, jadi semuanya tetap ditahan. Bukukan pemakaian yang sebenarnya. Sisanya dikembalikan kepada orang itu. Server tidak menebak dan tidak melepas kredit sendiri.',
+  'admin.heldNone': 'Tidak ada kredit yang perlu dibukukan.',
+  'admin.heldItem': '{credits} ditahan sejak {time}',
+  'admin.heldUsed': 'Kredit yang benar-benar dipakai',
+  'admin.numberRange': 'Bilangan bulat dari {min, number} sampai {max, number}',
+  'admin.numberInvalid': 'Masukkan bilangan bulat dari {min, number} sampai {max, number}.',
+  'admin.settle': 'Bukukan pemakaian',
+  'admin.settleAsk': 'Bukukan pemakaian ini?',
+  'admin.settleWhat':
+    '{used} dibukukan sebagai terpakai dan {left} dikembalikan kepada orang itu. Ini tidak dapat diubah lagi.',
+  'admin.settleDone': 'Pemakaian telah dibukukan.',
+  'admin.settleGone':
+    'Tidak ada yang dibukukan sekarang. Kredit ini sudah dibukukan dengan jumlah lain atau tidak ditahan lagi.',
+  'admin.invitesTitle': 'Undangan',
+  'admin.inviteRule':
+    'Undangan hanya dapat dipakai sekali. Akses penguji berlaku {days, number} hari sejak undangan dipakai.',
+  'admin.inviteCredits': 'Kredit demo untuk orang ini',
+  'admin.inviteDays': 'Berapa hari undangan dapat dipakai',
+  'admin.inviteCreate': 'Buat undangan',
+  'admin.inviteReady':
+    'Undangan telah dibuat. Salin kodenya sekarang, karena kode hanya ditampilkan sekali.',
+  'admin.inviteCopy': 'Salin kode',
+  'admin.inviteCopied': 'Kode telah disalin.',
+  'admin.inviteNotCopied': 'Kode tidak dapat disalin. Pilih kodenya, lalu salin sendiri.',
+  'admin.inviteHide': 'Sembunyikan kode',
+  'admin.inviteUnsure':
+    'Server tidak menjawab. Undangan mungkin sudah dibuat, tetapi kodenya tidak dapat ditampilkan lagi. Periksa daftar di bawah dan batalkan undangan itu sebelum membuat yang baru.',
+  'admin.invitesNone': 'Belum ada undangan.',
+  'admin.stateOpen': 'Belum dipakai',
+  'admin.stateExpired': 'Kedaluwarsa',
+  'admin.stateRevoked': 'Dibatalkan',
+  'admin.stateUsed': 'Dipakai',
+  'admin.stateEnded': 'Akses berakhir',
+  'admin.inviteFacts': '{credits}, dibuat pada {time}',
+  'admin.inviteUntil': 'Dapat dipakai sampai {time}',
+  'admin.accessUntil': 'Akses berlaku sampai {time}',
+  'admin.accessEnded': 'Akses berakhir pada {time}',
+  'admin.accessNoEnd': 'Akses pengelola, tanpa batas waktu',
+  'admin.cancelInvite': 'Batalkan undangan',
+  'admin.endAccess': 'Akhiri akses',
+  'admin.cancelAsk': 'Batalkan undangan ini?',
+  'admin.cancelWhat':
+    'Kodenya tidak dapat dipakai lagi. Ini tidak dapat dibatalkan. Jika seseorang baru saja memakainya, aksesnya diakhiri.',
+  'admin.endAsk': 'Akhiri akses orang ini?',
+  'admin.endWhat':
+    'Orang ini langsung dikeluarkan dari semua perangkat, dan tugasnya yang belum selesai dihentikan. Orang itu masih dapat masuk selama {days, number} hari untuk membaca, mengekspor, dan menghapus datanya. Akses tidak dapat dipulihkan.',
+  'admin.cancelDone': 'Undangan telah dibatalkan.',
+  'admin.endDone': 'Akses telah diakhiri.',
+  'admin.endUnsure':
+    'Server belum memastikan hasilnya. Jika daftar sudah menunjukkan bahwa aksesnya berakhir, server menghentikan sisa tugasnya sendiri dalam waktu singkat. Jika belum, coba lagi.',
+  'server.limitReached':
+    'Kredit demo Anda tidak cukup untuk tugas ini, atau batas untuk semua orang telah tercapai. Pilih tugas yang lebih kecil atau lihat halaman Kredit.',
 } as const;

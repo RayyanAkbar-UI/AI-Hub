@@ -29,13 +29,20 @@ export const statusText = (t: Translate, status: keyof typeof STATUS_KEYS): stri
   t(STATUS_KEYS[status]);
 
 /** Why a step failed. The same code can mean something else in a workflow than for a question. */
-export const failureText = (t: Translate, { errorCode, request }: StepRun): string | null => {
+export const failureText = (
+  t: Translate,
+  { errorCode, request }: StepRun,
+  hasEnded: boolean,
+): string | null => {
   switch (errorCode) {
     case null:
       return null;
     case 'QUOTA_EXCEEDED':
       // Only the service refuses a request. Without one, the accepted amount was the limit.
       return t(request ? 'workflow.failedCredits' : 'workflow.failedAccepted');
+    // A step uses nothing of a project, so no consent can be the reason.
+    case 'FORBIDDEN':
+      return t(hasEnded ? 'reason.accessEnded' : 'error.unexpected');
     case 'VALIDATION_FAILED':
       return t('workflow.failedResult');
     case 'UNKNOWN_USAGE':

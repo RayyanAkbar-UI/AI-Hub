@@ -7,6 +7,7 @@ import {
 } from '@ai-hub/contracts';
 import { CircleAlert, Info, Pencil, Trash2 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
+import { EndedNote, useHasEnded } from './access.tsx';
 import { memoryConsentOf } from './memory.ts';
 import { ConsentDialog, OutdatedConsent } from './MemoryConsent.tsx';
 import { ConfirmDialog } from './Modal.tsx';
@@ -66,6 +67,7 @@ export const InstructionsPage = ({
   readonly onEdits: (change: (current: InstructionEdits) => InstructionEdits) => void;
 }) => {
   const { t, locale } = usePreferences();
+  const hasEnded = useHasEnded();
   const { canStoreFiles } = workspace;
   const { instructions } = state;
   const { shown, newId, unsaved } = edits;
@@ -172,18 +174,20 @@ export const InstructionsPage = ({
                   <p className="note-text">{one.text}</p>
                 </div>
                 <div className="item-actions">
-                  <button
-                    type="button"
-                    className="button button-secondary button-icon"
-                    aria-label={t('instruction.edit', { name: one.title })}
-                    title={t('instruction.edit', { name: one.title })}
-                    onClick={() => {
-                      show(one.id);
-                      nameField.current?.focus();
-                    }}
-                  >
-                    <Pencil size={16} aria-hidden="true" />
-                  </button>
+                  {!hasEnded && (
+                    <button
+                      type="button"
+                      className="button button-secondary button-icon"
+                      aria-label={t('instruction.edit', { name: one.title })}
+                      title={t('instruction.edit', { name: one.title })}
+                      onClick={() => {
+                        show(one.id);
+                        nameField.current?.focus();
+                      }}
+                    >
+                      <Pencil size={16} aria-hidden="true" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="button button-secondary button-icon"
@@ -200,96 +204,100 @@ export const InstructionsPage = ({
         )}
       </section>
 
-      <form
-        className="panel instruction-editor"
-        aria-labelledby={`${id}-form`}
-        noValidate
-        onSubmit={(event) => {
-          event.preventDefault();
-          submit();
-        }}
-      >
-        <h2 id={`${id}-form`}>
-          {stored ? t('instruction.edit', { name: stored.title }) : t('instruction.new')}
-        </h2>
-        {isFull && (
-          <p className="warning">
-            <CircleAlert size={20} aria-hidden="true" />
-            {t('instruction.limit')}
-          </p>
-        )}
-        <label className="field field-wide">
-          {t('instruction.name')}
-          <input
-            ref={nameField}
-            type="text"
-            autoComplete="off"
-            maxLength={MAX_TITLE_CHARS}
-            value={fields.title}
-            aria-invalid={problem === 'title'}
-            aria-describedby={problem === 'title' ? `${id}-problem` : undefined}
-            onChange={(event) => write({ title: event.target.value })}
-          />
-        </label>
-        {problem === 'title' && (
-          <p id={`${id}-problem`} className="field-error">
-            <CircleAlert size={16} aria-hidden="true" />
-            {t('instruction.needName')}
-          </p>
-        )}
-        <label className="field field-wide">
-          {t('instruction.text')}
-          <textarea
-            ref={textField}
-            rows={5}
-            maxLength={MAX_TEXT_CHARS}
-            value={fields.text}
-            aria-invalid={problem === 'text'}
-            aria-describedby={problem === 'text' ? `${id}-hint ${id}-problem` : `${id}-hint`}
-            onChange={(event) => write({ text: event.target.value })}
-          />
-        </label>
-        <p id={`${id}-hint`} className="helper">
-          {t('instruction.textHint', { limit: MAX_TEXT_CHARS })}
-        </p>
-        {problem === 'text' && (
-          <p id={`${id}-problem`} className="field-error">
-            <CircleAlert size={16} aria-hidden="true" />
-            {t('instruction.needText')}
-          </p>
-        )}
-        <label className="checkbox">
-          <input
-            type="checkbox"
-            checked={fields.isDefault}
-            aria-describedby={`${id}-default`}
-            onChange={(event) => write({ isDefault: event.target.checked })}
-          />
-          {t('instruction.default')}
-        </label>
-        <p id={`${id}-default`} className="helper">
-          {t('instruction.defaultHint')}
-        </p>
-        <div className="button-row">
-          <button type="submit" className="button" disabled={isFull}>
-            {t('instruction.save')}
-          </button>
-          {(shown !== null || unsaved[key]) && (
-            <button
-              type="button"
-              className="button button-secondary"
-              onClick={() => {
-                close();
-                nameField.current?.focus();
-              }}
-            >
-              {t(unsaved[key] ? 'instruction.discard' : 'reset.cancel')}
-            </button>
+      {hasEnded ? (
+        <EndedNote text="access.noAdding" />
+      ) : (
+        <form
+          className="panel instruction-editor"
+          aria-labelledby={`${id}-form`}
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            submit();
+          }}
+        >
+          <h2 id={`${id}-form`}>
+            {stored ? t('instruction.edit', { name: stored.title }) : t('instruction.new')}
+          </h2>
+          {isFull && (
+            <p className="warning">
+              <CircleAlert size={20} aria-hidden="true" />
+              {t('instruction.limit')}
+            </p>
           )}
-        </div>
-      </form>
+          <label className="field field-wide">
+            {t('instruction.name')}
+            <input
+              ref={nameField}
+              type="text"
+              autoComplete="off"
+              maxLength={MAX_TITLE_CHARS}
+              value={fields.title}
+              aria-invalid={problem === 'title'}
+              aria-describedby={problem === 'title' ? `${id}-problem` : undefined}
+              onChange={(event) => write({ title: event.target.value })}
+            />
+          </label>
+          {problem === 'title' && (
+            <p id={`${id}-problem`} className="field-error">
+              <CircleAlert size={16} aria-hidden="true" />
+              {t('instruction.needName')}
+            </p>
+          )}
+          <label className="field field-wide">
+            {t('instruction.text')}
+            <textarea
+              ref={textField}
+              rows={5}
+              maxLength={MAX_TEXT_CHARS}
+              value={fields.text}
+              aria-invalid={problem === 'text'}
+              aria-describedby={problem === 'text' ? `${id}-hint ${id}-problem` : `${id}-hint`}
+              onChange={(event) => write({ text: event.target.value })}
+            />
+          </label>
+          <p id={`${id}-hint`} className="helper">
+            {t('instruction.textHint', { limit: MAX_TEXT_CHARS })}
+          </p>
+          {problem === 'text' && (
+            <p id={`${id}-problem`} className="field-error">
+              <CircleAlert size={16} aria-hidden="true" />
+              {t('instruction.needText')}
+            </p>
+          )}
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={fields.isDefault}
+              aria-describedby={`${id}-default`}
+              onChange={(event) => write({ isDefault: event.target.checked })}
+            />
+            {t('instruction.default')}
+          </label>
+          <p id={`${id}-default`} className="helper">
+            {t('instruction.defaultHint')}
+          </p>
+          <div className="button-row">
+            <button type="submit" className="button" disabled={isFull}>
+              {t('instruction.save')}
+            </button>
+            {(shown !== null || unsaved[key]) && (
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => {
+                  close();
+                  nameField.current?.focus();
+                }}
+              >
+                {t(unsaved[key] ? 'instruction.discard' : 'reset.cancel')}
+              </button>
+            )}
+          </div>
+        </form>
+      )}
 
-      {asking && (
+      {asking && !hasEnded && (
         <ConsentDialog
           canStoreFiles={canStoreFiles}
           onAllow={() => save(true)}

@@ -1,11 +1,14 @@
-import { AiHubError, BROWSER_LIMITS, type Account } from '@ai-hub/contracts';
-import { ERROR_MESSAGE_KEYS, formatTimestamp } from '@ai-hub/i18n';
+import { AiHubError, BROWSER_LIMITS, type Account, type AccountAccess } from '@ai-hub/contracts';
+import { formatTimestamp } from '@ai-hub/i18n';
 import { CircleAlert, Download, LogOut, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
+import { daysUntil, endedText } from './access.tsx';
 import { saveFile } from './files.ts';
 import { Leftovers, type Leftover } from './Leftovers.tsx';
 import { Modal } from './Modal.tsx';
 import { usePreferences } from './preferences.tsx';
+import { failureMessage, failureOf } from './reason-text.ts';
+import { useNow } from './use-now.ts';
 
 type Action = 'sign_out' | 'export' | 'delete';
 interface Result {
@@ -14,8 +17,39 @@ interface Result {
   readonly error: unknown;
 }
 
+const Access = ({ access }: { readonly access: AccountAccess }) => {
+  const { t, locale } = usePreferences();
+  const now = useNow();
+  const { endsAt, deletesAt } = access;
+  if (endsAt === null || deletesAt === null) return <p>{t('access.noEnd')}</p>;
+  const until = { time: formatTimestamp(locale, deletesAt) };
+  const ended = endedText(t, locale, access);
+  if (ended !== null) {
+    return (
+      <>
+        <p className="warning">
+          <CircleAlert size={20} aria-hidden="true" />
+          {ended}
+        </p>
+        <p>{t('access.stillWorks', until)}</p>
+      </>
+    );
+  }
+  const days = daysUntil(endsAt, now);
+  return (
+    <>
+      <p>
+        {t('access.activeUntil', { time: formatTimestamp(locale, endsAt) })}{' '}
+        <strong>{days > 0 ? t('access.daysLeft', { days }) : t('access.lastDay')}</strong>
+      </p>
+      <p>{t('access.afterEnd', until)}</p>
+    </>
+  );
+};
+
 export const AccountPage = ({
   account,
+  access,
   onSignOut,
   onExport,
   onDelete,
@@ -24,6 +58,8 @@ export const AccountPage = ({
   onDeleteLeftovers,
 }: {
   readonly account: Account;
+  /** The newest one. The one of `account` is as old as the sign-in. */
+  readonly access: AccountAccess | null;
   readonly onSignOut: () => Promise<void>;
   /** Everything the server and this browser store about the person. */
   readonly onExport: () => Promise<unknown>;
@@ -65,7 +101,7 @@ export const AccountPage = ({
       if (code === 'INVALID_INPUT') return t('server.deleteRunning');
       if (code === 'SERVER_FAILED') return t('server.deleteUnclear');
     }
-    return t(code ? ERROR_MESSAGE_KEYS[code] : 'error.unexpected');
+    return failureMessage(t, failureOf(error));
   };
 
   /** Next to the button it belongs to, and always present, so that it is read out. */
@@ -121,6 +157,13 @@ export const AccountPage = ({
           </button>
         </div>
       </section>
+
+      {access && (
+        <section className="panel" aria-labelledby={`${id}-access`}>
+          <h2 id={`${id}-access`}>{t('access.title')}</h2>
+          <Access access={access} />
+        </section>
+      )}
 
       <section className="panel" aria-labelledby={`${id}-export`}>
         <h2 id={`${id}-export`}>{t('server.exportTitle')}</h2>

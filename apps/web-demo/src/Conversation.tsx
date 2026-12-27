@@ -291,6 +291,7 @@ export const Conversation = ({
   edits,
   canSendEdit,
   estimate,
+  canEdit,
   onEdit,
   onSendEdit,
   onVersion,
@@ -313,6 +314,8 @@ export const Conversation = ({
   readonly canSendEdit: boolean;
   /** What the next task costs. */
   readonly estimate: ReactNode;
+  /** False if no question can be asked any more. */
+  readonly canEdit: boolean;
   /** Null ends the editing without a new version. */
   readonly onEdit: (questionId: Uuid, text: string | null) => void;
   readonly onSendEdit: (question: Message) => void;
@@ -371,7 +374,7 @@ export const Conversation = ({
               <QuestionActions
                 turn={turn}
                 isEditing={edited !== undefined}
-                onEdit={() => onEdit(first.id, textOf(first))}
+                onEdit={canEdit ? () => onEdit(first.id, textOf(first)) : undefined}
                 onVersion={onVersion}
               />
             }

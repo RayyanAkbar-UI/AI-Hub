@@ -7,7 +7,7 @@ import {
   type StoredFile,
   type Uuid,
 } from '@ai-hub/contracts';
-import { ERROR_MESSAGE_KEYS, formatTimestamp } from '@ai-hub/i18n';
+import { formatTimestamp } from '@ai-hub/i18n';
 import { CircleAlert, CircleCheck, Download, RotateCcw, Trash2, Upload, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
@@ -20,7 +20,9 @@ import {
 import { ConsentDialog, UsedSpace } from './MemoryConsent.tsx';
 import { ConfirmDialog } from './Modal.tsx';
 import { usePreferences } from './preferences.tsx';
+import { failureMessage } from './reason-text.ts';
 import type { Workspace } from './use-workspace.ts';
+import { EndedNote, useHasEnded } from './access.tsx';
 
 /** A file that the person has chosen here. Stored ones stay in the list as a result. */
 interface Item {
@@ -48,6 +50,7 @@ export const ProjectFiles = ({
   readonly workspace: Workspace;
 }) => {
   const { t, locale } = usePreferences();
+  const hasEnded = useHasEnded();
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const choose = useRef<HTMLButtonElement>(null);
@@ -165,10 +168,8 @@ export const ProjectFiles = ({
         return t('file.refused');
       case 'FORBIDDEN':
         return t(hasConsent ? 'memory.changed' : 'file.noConsent');
-      case 'unexpected':
-        return t('error.unexpected');
       default:
-        return t(ERROR_MESSAGE_KEYS[problem]);
+        return failureMessage(t, problem);
     }
   };
 
@@ -188,7 +189,7 @@ export const ProjectFiles = ({
       className={isOver ? 'panel drop-zone drop-zone-over' : 'panel drop-zone'}
       aria-labelledby={`${id}-title`}
       onDragOver={(event) => {
-        if (!holdsFiles(event.nativeEvent)) return;
+        if (hasEnded || !holdsFiles(event.nativeEvent)) return;
         event.preventDefault();
         setIsOver(true);
       }}
@@ -200,7 +201,7 @@ export const ProjectFiles = ({
         setIsOver(false);
         if (!holdsFiles(event.nativeEvent)) return;
         event.preventDefault();
-        add([...event.dataTransfer.files]);
+        if (!hasEnded) add([...event.dataTransfer.files]);
       }}
     >
       <h2 id={`${id}-title`}>{t('file.title')}</h2>
@@ -243,42 +244,48 @@ export const ProjectFiles = ({
         </ul>
       )}
 
-      <div id={`${id}-rules`}>
-        <p>
-          {t('file.rules', {
-            size: formatSize(locale, MAX_UPLOAD_BYTES),
-            count: MAX_FILES_PER_PROJECT,
-          })}
-        </p>
-        <p className="helper">
-          <UsedSpace space={workspace.space} /> {t('file.drop')}
-        </p>
-      </div>
-      {/* Its own button speaks the language of the browser, so another one opens it. */}
-      <input
-        ref={input}
-        type="file"
-        multiple
-        hidden
-        accept={UPLOAD_KINDS.map((kind) => `.${kind}`).join(',')}
-        onChange={(event) => {
-          add([...(event.target.files ?? [])]);
-          // Choosing the same file again counts as a new choice.
-          event.target.value = '';
-        }}
-      />
-      <div className="button-row">
-        <button
-          ref={choose}
-          type="button"
-          className="button"
-          aria-describedby={`${id}-rules`}
-          onClick={() => input.current?.click()}
-        >
-          <Upload size={16} aria-hidden="true" />
-          {t('file.choose')}
-        </button>
-      </div>
+      {hasEnded ? (
+        <EndedNote text="access.noAdding" />
+      ) : (
+        <>
+          <div id={`${id}-rules`}>
+            <p>
+              {t('file.rules', {
+                size: formatSize(locale, MAX_UPLOAD_BYTES),
+                count: MAX_FILES_PER_PROJECT,
+              })}
+            </p>
+            <p className="helper">
+              <UsedSpace space={workspace.space} /> {t('file.drop')}
+            </p>
+          </div>
+          {/* Its own button speaks the language of the browser, so another one opens it. */}
+          <input
+            ref={input}
+            type="file"
+            multiple
+            hidden
+            accept={UPLOAD_KINDS.map((kind) => `.${kind}`).join(',')}
+            onChange={(event) => {
+              add([...(event.target.files ?? [])]);
+              // Choosing the same file again counts as a new choice.
+              event.target.value = '';
+            }}
+          />
+          <div className="button-row">
+            <button
+              ref={choose}
+              type="button"
+              className="button"
+              aria-describedby={`${id}-rules`}
+              onClick={() => input.current?.click()}
+            >
+              <Upload size={16} aria-hidden="true" />
+              {t('file.choose')}
+            </button>
+          </div>
+        </>
+      )}
 
       <div role="status" className="upload-status">
         {announced}
@@ -309,7 +316,7 @@ export const ProjectFiles = ({
               </div>
               {isProblem(item.status) && (
                 <div className="item-actions">
-                  {!FINAL.includes(item.status) && (
+                  {!hasEnded && !FINAL.includes(item.status) && (
                     <button
                       type="button"
                       className="button button-secondary"
@@ -338,7 +345,7 @@ export const ProjectFiles = ({
         </ul>
       )}
 
-      {asking && (
+      {asking && !hasEnded && (
         <ConsentDialog
           canStoreFiles
           onAllow={() => void answer(true)}

@@ -81,7 +81,8 @@ export const QuestionActions = ({
 }: {
   readonly turn: Turn;
   readonly isEditing: boolean;
-  readonly onEdit: () => void;
+  /** Absent if no new version can be asked. */
+  readonly onEdit: (() => void) | undefined;
   readonly onVersion: (questionId: Uuid) => void;
 }) => {
   const { t } = usePreferences();
@@ -122,7 +123,7 @@ export const QuestionActions = ({
           {step(1, t('question.next'), <ChevronRight size={16} aria-hidden="true" />)}
         </div>
       )}
-      {!isEditing && (
+      {!isEditing && onEdit && (
         <button ref={edit} type="button" className="button button-secondary" onClick={onEdit}>
           <Pencil size={16} aria-hidden="true" />
           {t('question.edit')}

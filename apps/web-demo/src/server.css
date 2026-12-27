@@ -194,3 +194,38 @@ input[aria-invalid='true'] {
   display: grid;
   gap: var(--ah-space-1);
 }
+
+/* The page of an administrator. */
+.warning h3 {
+  margin: 0;
+  font: inherit;
+  font-weight: 600;
+}
+
+.budget-bar {
+  height: 12px;
+  margin-bottom: var(--ah-space-2);
+  overflow: hidden;
+  border: 1px solid var(--ah-control-border);
+  border-radius: var(--ah-radius-medium);
+  background: var(--ah-canvas);
+}
+
+.budget-bar > div {
+  height: 100%;
+  background: var(--ah-accent);
+}
+
+.budget-bar[data-alert='true'] > div {
+  background: var(--ah-warning);
+}
+
+.held-form {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.invite-code {
+  overflow-wrap: anywhere;
+  user-select: all;
+}

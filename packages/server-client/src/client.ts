@@ -48,6 +48,7 @@ import {
   type TabSignal,
 } from '@ai-hub/mock-client/local-state';
 import { createTemporaryMemory, requireTemporaryContext } from '@ai-hub/mock-client/temporary-chat';
+import { createAdministration, type Administration } from './administration.ts';
 import {
   defaultWait,
   delayBefore,
@@ -118,6 +119,8 @@ export interface StoredSpace {
 export interface ServerClient extends AiHubClient {
   readonly account: Account;
   readonly files: FileStore;
+  /** Absent for everybody who is no administrator. */
+  readonly administration: Administration | undefined;
   readonly deletions: Observable<readonly ProjectDeletionNote[]>;
   /** Asks the server for projects, notes and files, until it answers. */
   readonly refreshLibrary: () => Promise<void>;
@@ -348,6 +351,10 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     try {
       return await work();
     } catch (error) {
+      // Reads the account again, so that the page knows it as well.
+      if (error instanceof AiHubError && error.data.details.reason === 'access_ended') {
+        void options.checkAccount();
+      }
       if (!hasCode(error, 'NOT_SIGNED_IN') && !hasCode(error, 'STATE_RESET')) throw error;
       void options.checkAccount();
       throw fail('NOT_SIGNED_IN', 'This account is no longer signed in');
@@ -1191,10 +1198,21 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     },
   };
 
+  const administration =
+    account.role === 'admin'
+      ? createAdministration({
+          http,
+          once: (work) => told(ask(() => options.withAccount(work))),
+          repeat: (work) => told(repeat(() => options.withAccount(work), START_ATTEMPTS)),
+          onChanged: () => void creditsChanged(),
+        })
+      : undefined;
+
   return {
     mode: 'mock',
     account,
     files,
+    administration,
     deletions,
     refreshLibrary: library.refresh,
     gone: { get: library.gone },
