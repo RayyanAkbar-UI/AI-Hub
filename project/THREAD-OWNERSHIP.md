@@ -97,3 +97,9 @@ Phase 5, approved by COORD on 2026-12-26. Not founder approvals.
 | P5-03, step C | `packages/contracts/src/service.ts`, `packages/mock-client/src/workflow-store.ts` and its test, `packages/server-client/src/recording.ts` and its tests, `docs/decisions/ADR-007`, `docs/decisions/ADR-022`, `docs/decisions/ADR-024` | The optional `replaces` when a workflow is saved, as for schedules in step A, what a stored conversation says about a form that was being sent when the task ended, and what the page shows of a task in another tab (agreed with the planning thread on 2026-12-26) |
 | Correction after P5-04, part 1 | `packages/storage/test/pause.test.ts` (new), one test in `apps/api/test/browsing.test.ts`, `workers/agent`, `packages/fixtures/src/browser-report.ts` with their tests, `docs/decisions/ADR-024` | Made by COORD: the findings QA-G5-01 and QA-G5-02 about the controlled browser |
 | Change after G5 | `apps/web-demo` (`AccountPage.tsx`, `app.css`, `e2e-server/tasks-under-control.spec.ts`), both catalogs, `packages/i18n/src/params.ts`, `docs/reviews/G5-REVIEW.md` | Made by COORD: QA-G5-04 and QA-G5-05, and the records of the gate |
+
+Phase 6, approved by COORD on 2026-12-27. Not founder approvals.
+
+| Task | File | Approved change |
+|---|---|---|
+| P6-00 | `packages/server-client/src/client.ts`, `apps/web-demo/e2e-server` (`people-and-faults.spec.ts`, `tasks-under-control.spec.ts`) | Made by COORD: a file of a task that is still going on can be opened at once, and two tests no longer depend on the speed of the computer |

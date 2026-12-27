@@ -144,8 +144,20 @@ interface Controlled {
 const steps = (page: Page) => page.locator('.task-log ol > li');
 const bar = (page: Page) => page.locator('.stop-bar');
 const press = (page: Page, name: string) => bar(page).getByRole('button', { name }).click();
-/** Everything that a second look at the same task has to show again. */
-const shownLog = async (page: Page) => (await steps(page).allInnerTexts()).join('\n');
+/** The browser may go on only after the server was asked. It could reach the question first. */
+const pressPause = async (page: Page, name: string): Promise<void> => {
+  const asked = page.waitForRequest('**/runs/*/pause');
+  await press(page, name);
+  await asked;
+};
+/**
+ * Everything that a second look at the same task has to show again. A slow server lets the task take
+ * its screenshot before the pause, and the buttons of a file come once it is in the library.
+ */
+const shownLog = async (page: Page): Promise<string> => {
+  await expect(steps(page).locator('.artifact:not(:has(.button-row))')).toHaveCount(0);
+  return (await steps(page).allInnerTexts()).join('\n');
+};
 
 for (const locale of ['id', 'en'] as const) {
   const t = createTranslator(locale);
@@ -242,7 +254,7 @@ for (const locale of ['id', 'en'] as const) {
       const reading = gate.holdAt('read');
       await begin(page);
       await reading.reached;
-      await press(page, t('pause.action'));
+      await pressPause(page, t('pause.action'));
       await expect(notice(page)).toHaveText(t('pause.waiting'));
       reading.release();
       await expect(notice(page)).toHaveText(t('pause.on'));
@@ -291,7 +303,7 @@ for (const locale of ['id', 'en'] as const) {
       const reading = gate.holdAt('read');
       await begin(page);
       await reading.reached;
-      await press(page, t('pause.action'));
+      await pressPause(page, t('pause.action'));
       reading.release();
       await expect(notice(page)).toHaveText(t('pause.on'));
       const address = page.url();
@@ -318,7 +330,7 @@ for (const locale of ['id', 'en'] as const) {
         const reading = gate.holdAt('read');
         await begin(page);
         await reading.reached;
-        await press(page, t('pause.action'));
+        await pressPause(page, t('pause.action'));
         reading.release();
         await expect(notice(page)).toHaveText(t('pause.on'));
         await page.setViewportSize(size);
@@ -358,9 +370,15 @@ for (const locale of ['id', 'en'] as const) {
       const picture = gate.holdAt('screenshot');
       await begin(page);
       await picture.reached;
-      await press(page, t('pause.action'));
+      await pressPause(page, t('pause.action'));
       picture.release();
       await expect(notice(page)).toHaveText(t('pause.on'));
+      // It can be looked at now, and not only once the task has ended.
+      await expect(
+        steps(page)
+          .nth(5)
+          .getByRole('button', { name: t('artifact.downloadNamed', { name: PICTURE }) }),
+      ).toBeVisible();
       await press(page, t('run.stop'));
       await expect(notice(page)).toContainText(t('server.runStopped'));
       const answer = page.locator('.message-assistant');
@@ -389,10 +407,10 @@ for (const locale of ['id', 'en'] as const) {
       const reading = gate.holdAt('read');
       await begin(page);
       await reading.reached;
-      await press(page, t('pause.action'));
+      await pressPause(page, t('pause.action'));
       await expect(notice(page)).toHaveText(t('pause.refused'));
       await page.unroute('**/runs/*/pause');
-      await press(page, t('pause.action'));
+      await pressPause(page, t('pause.action'));
       reading.release();
       await expect(notice(page)).toHaveText(t('pause.on'));
       await refuse('**/runs/*/resume');
@@ -434,7 +452,7 @@ for (const locale of ['id', 'en'] as const) {
           await expect(page.getByText(t('workflow.statusRunning')).first()).toBeVisible();
           const stopAll = page.getByRole('button', { name: t('run.stopAll') });
           if (state === 'paused') {
-            await press(page, t('pause.action'));
+            await pressPause(page, t('pause.action'));
             reading.release();
             await expect(notice(page)).toHaveText(t('pause.on'));
             await stopAll.click();
@@ -605,7 +623,7 @@ for (const locale of ['id', 'en'] as const) {
       const reading = gate.holdAt('read');
       await begin(page);
       await reading.reached;
-      await press(page, t('pause.action'));
+      await pressPause(page, t('pause.action'));
       reading.release();
       await expect(notice(page)).toHaveText(t('pause.on'));
       await fits('a pause');
@@ -673,7 +691,7 @@ for (const locale of ['id', 'en'] as const) {
     const reading = gate.holdAt('read');
     await begin(page);
     await reading.reached;
-    await press(page, t('pause.action'));
+    await pressPause(page, t('pause.action'));
     reading.release();
     await expect(notice(page)).toHaveText(t('pause.on'));
     await page.goto('/#account');

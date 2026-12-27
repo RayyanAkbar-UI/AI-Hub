@@ -156,9 +156,14 @@ for (const locale of LOCALES) {
     await expect(page.locator('.credits')).toHaveText(t.balance(100));
 
     // The task completes, but the credits cannot be read.
+    // The address is blocked before the page knows that the task has started, because its text is
+    // there for a moment only.
+    await page.route('**/api/v1/runs', async (route) => {
+      const response = await route.fetch();
+      await page.route('**/api/v1/credits', (credits) => credits.abort());
+      await route.fulfill({ response });
+    });
     await startTask(page, locale, 'Halo');
-    await expect(page.locator('.live .message-text')).not.toBeEmpty();
-    await page.route('**/api/v1/credits', (route) => route.abort());
     await expect(notice(page)).toContainText(t.creditsUnknown);
     const notices = await page.evaluate(() => Reflect.get(globalThis, 'notices') as string[]);
     expect(notices.length).toBeGreaterThan(1);
