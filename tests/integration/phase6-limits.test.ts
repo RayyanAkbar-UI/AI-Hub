@@ -566,7 +566,11 @@ describe.skipIf(!canRunPostgres)('a database that is killed', { timeout: 120_000
         .toContain('"run.not_stored"');
       await server.owner.query('ALTER ROLE aihub_app LOGIN');
       const read = async () =>
-        (await server.owner.query('SELECT status FROM runs WHERE id = $1', [id])).rows[0];
+        (
+          await server.owner.query<{ status: string }>('SELECT status FROM runs WHERE id = $1', [
+            id,
+          ])
+        ).rows[0];
       expect((await person.send('POST', `/runs/${id}/cancel`)).status).toBe(200);
       expect(await read()).toMatchObject({ status: 'cancelled' });
       const { rows } = await server.owner.query(
