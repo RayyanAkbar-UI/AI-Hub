@@ -61,7 +61,10 @@ const resume = (person: Person, id: Uuid) => person.send('POST', `/runs/${id}/re
 const untilStatus = (person: Person, id: Uuid, status: Job['status']) =>
   expect.poll(async () => (await jobOf(person, id)).status).toBe(status);
 const decide = async (person: Person, id: Uuid, decision: 'approve' | 'deny') => {
-  await untilStatus(person, id, 'waiting_approval');
+  // The run waits first, and its question is stored right after that.
+  await expect
+    .poll(async () => kindsOf(await storedEvents(person, id)))
+    .toContain('tool.approval_required');
   const asked = (await storedEvents(person, id)).find(
     (event) => event.kind === 'tool.approval_required',
   );

@@ -63,7 +63,8 @@ describe.skipIf(!canRunPostgres)('Phase 5 on the real server', LIMIT, () => {
     await expect.poll(() => server.profiles(), WAIT).toEqual([]);
   };
   const approve = async (person: RealPerson, id: Uuid, decision = 'approve') => {
-    await until(person, id, 'waiting_approval');
+    // The run waits first, and its question is stored right after that.
+    await untilEvent(id, 'tool.approval_required');
     const asked = (await eventsOf(server, id)).find(
       ({ kind }) => kind === 'tool.approval_required',
     );
