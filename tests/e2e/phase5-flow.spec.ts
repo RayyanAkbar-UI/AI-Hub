@@ -126,6 +126,8 @@ for (const locale of ['id', 'en'] as const satisfies Locale[]) {
       await page.keyboard.press('Enter');
 
       await expect(dialog(page)).toBeVisible(SLOW);
+      const address = locale === 'id' ? 'lokakarya/pendaftaran' : 'en/workshop/registration';
+      await expect(dialog(page)).toContainText(`https://balai-arunika.example/${address}`);
       await expect(dialog(page).locator('.sent-values dd')).toHaveCount(3);
       const deny = dialog(page).getByRole('button', { name: t('approval.deny') });
       await expect(deny).toBeFocused();
