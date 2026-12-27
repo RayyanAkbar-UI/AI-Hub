@@ -117,7 +117,35 @@ export const ReconciliationSchema = z.strictObject({
 });
 export type Reconciliation = z.infer<typeof ReconciliationSchema>;
 
-/** GET /admin/beta/budget, and the answer to a pause. Totals only. */
+/**
+ * Whether the amounts fit together. It is separate from the reason of a pause, because the first
+ * reason stays: an administrator may have paused before a difference was found.
+ */
+export const BudgetIntegritySchema = z.enum(['consistent', 'inconsistent']);
+export type BudgetIntegrity = z.infer<typeof BudgetIntegritySchema>;
+
+interface BudgetFacts {
+  readonly limit: SimulatedCredits;
+  readonly reserved: SimulatedCredits;
+  readonly settled: SimulatedCredits;
+  readonly held: { readonly credits: SimulatedCredits };
+  readonly reconciliation: Reconciliation | null;
+}
+
+/** `inconsistent` if the last reconciliation found a difference or the amounts themselves show one. */
+export const budgetIntegrityOf = (budget: BudgetFacts): BudgetIntegrity => {
+  const { limit, reserved, settled, held, reconciliation } = budget;
+  const fits =
+    reserved + settled <= limit &&
+    held.credits <= reserved &&
+    Object.values(reconciliation?.differences ?? {}).every((count) => count === 0);
+  return fits ? 'consistent' : 'inconsistent';
+};
+
+/**
+ * GET /admin/beta/budget, and the answer to a pause. Totals only, as they are stored: if they are
+ * wrong, the administrator has to see the wrong ones. No task can start then.
+ */
 export const BudgetStatusSchema = z
   .strictObject({
     startsAt: TimestampSchema,
@@ -131,16 +159,17 @@ export const BudgetStatusSchema = z
     alertPercent: AlertPercentSchema,
     /** Null while tasks may start. */
     pauseReason: PauseReasonSchema.nullable(),
+    integrity: BudgetIntegritySchema,
     /** Null before the first one. */
     reconciliation: ReconciliationSchema.nullable(),
   })
-  .refine(({ limit, reserved, settled }) => reserved + settled <= limit, {
-    error: 'More is used than the limit allows',
-    path: ['limit'],
+  .refine((budget) => budget.integrity === budgetIntegrityOf(budget), {
+    error: 'Amounts that do not fit together must be reported as such, and only those',
+    path: ['integrity'],
   })
-  .refine(({ held, reserved }) => held.credits <= reserved, {
-    error: 'Held credits are a part of the reserved ones',
-    path: ['held'],
+  .refine(({ integrity, pauseReason }) => integrity === 'consistent' || pauseReason !== null, {
+    error: 'No task may start while the amounts do not fit together',
+    path: ['pauseReason'],
   })
   .refine((budget) => budget.alertPercent === alertPercentOf(budget), {
     error: 'The warning does not match the amounts',
@@ -216,7 +245,10 @@ export const UsageStatisticSchema = z.strictObject({
 });
 export type UsageStatistic = z.infer<typeof UsageStatisticSchema>;
 
-/** GET /admin/beta/statistics. No rows while fewer than `minStatisticPeople` take part. */
+/**
+ * GET /admin/beta/statistics. A row needs `minStatisticPeople` different people of its own. One
+ * with fewer is left out without a hint, because a small group can tell what one person did.
+ */
 export const StatisticsSummarySchema = z
   .strictObject({
     people: CountSchema,
@@ -224,16 +256,20 @@ export const StatisticsSummarySchema = z
       z.strictObject({
         taskType: TaskTypeSchema,
         outcome: UsageStatisticSchema.shape.outcome,
+        people: CountSchema.min(BETA_LIMITS.minStatisticPeople),
         count: CountSchema,
         credits: SimulatedCreditsSchema,
         medianSeconds: CountSchema,
       }),
     ),
   })
-  .refine(({ people, rows }) => people >= BETA_LIMITS.minStatisticPeople || rows.length === 0, {
-    error: 'Too few people take part to show anything',
-    path: ['rows'],
-  });
+  .refine(
+    ({ people, rows }) => rows.every((row) => row.people <= people && row.people <= row.count),
+    {
+      error: 'A row has at most as many people as take part and as it has tasks',
+      path: ['rows'],
+    },
+  );
 export type StatisticsSummary = z.infer<typeof StatisticsSummarySchema>;
 
 /** Feedback that a person wrote and sent on purpose. Nothing is added to it. */

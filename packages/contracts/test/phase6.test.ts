@@ -106,19 +106,21 @@ describe('budget', () => {
     expect(alertPercentOf(budget(limit, held, used))).toBe(percent);
   });
 
+  const status = {
+    startsAt: at,
+    endsAt: later,
+    ...budget(1_000, 300, 300),
+    held: { count: 2, credits: 40 },
+    alertPercent: 50,
+    pauseReason: null,
+    integrity: 'consistent',
+    reconciliation: {
+      checkedAt: at,
+      differences: { periods: 0, allowances: 0, reservations: 0 },
+    },
+  };
+
   it('has amounts that fit together', () => {
-    const status = {
-      startsAt: at,
-      endsAt: later,
-      ...budget(1_000, 300, 300),
-      held: { count: 2, credits: 40 },
-      alertPercent: 50,
-      pauseReason: null,
-      reconciliation: {
-        checkedAt: at,
-        differences: { periods: 0, allowances: 0, reservations: 0 },
-      },
-    };
     expect(accepts(BudgetStatusSchema, status)).toBe(true);
     expect(accepts(BudgetStatusSchema, { ...status, reconciliation: null })).toBe(true);
     expect(accepts(BudgetStatusSchema, { ...status, pauseReason: 'ledger_mismatch' })).toBe(true);
@@ -133,6 +135,45 @@ describe('budget', () => {
     ]) {
       expect(accepts(BudgetStatusSchema, { ...status, ...wrong })).toBe(false);
     }
+  });
+
+  const found = (differences: object) => ({
+    reconciliation: {
+      checkedAt: at,
+      differences: { ...status.reconciliation.differences, ...differences },
+    },
+  });
+  it.each([
+    ['more used than the limit', { ...budget(599, 300, 300), alertPercent: 90 }],
+    ['more held than reserved', { held: { count: 1, credits: 301 } }],
+    ['a wrong period', found({ periods: 1 })],
+    ['wrong allowances', found({ allowances: 2 })],
+    ['a wrong reservation', found({ reservations: 1 })],
+    [
+      'everything wrong before the first check',
+      {
+        ...budget(100, 300, 300),
+        alertPercent: 90,
+        held: { count: 1, credits: 301 },
+        reconciliation: null,
+      },
+    ],
+  ])('shows %s as it is stored, and only while nothing can start', (_name, wrong) => {
+    const inconsistent = { ...status, ...wrong, integrity: 'inconsistent' };
+    // The first reason of a pause stays, whichever it was.
+    for (const pauseReason of ['ledger_mismatch', 'administrator', 'charge_above_reservation']) {
+      const paused = { ...inconsistent, pauseReason };
+      expect(BudgetStatusSchema.parse(paused)).toEqual(paused);
+      expect(accepts(BudgetStatusSchema, { ...paused, integrity: 'consistent' })).toBe(false);
+    }
+    expect(accepts(BudgetStatusSchema, inconsistent)).toBe(false);
+    expect(accepts(BudgetStatusSchema, { ...inconsistent, integrity: 'consistent' })).toBe(false);
+  });
+
+  it('is not called inconsistent without a difference', () => {
+    const wrong = { ...status, pauseReason: 'ledger_mismatch', integrity: 'inconsistent' };
+    expect(accepts(BudgetStatusSchema, wrong)).toBe(false);
+    expect(accepts(BudgetStatusSchema, { ...status, integrity: undefined })).toBe(false);
   });
 
   it('settles a held task with a whole amount of simulated credits', () => {
@@ -175,11 +216,25 @@ describe('privacy', () => {
   });
 
   it('shows no totals of very few people', () => {
-    const row = { taskType: 'ask', outcome: 'completed', count: 3, credits: 15, medianSeconds: 4 };
     const enough = BETA_LIMITS.minStatisticPeople;
+    const row = {
+      taskType: 'ask',
+      outcome: 'completed',
+      people: enough,
+      count: 3,
+      credits: 15,
+      medianSeconds: 4,
+    };
     expect(accepts(StatisticsSummarySchema, { people: enough, rows: [row] })).toBe(true);
     expect(accepts(StatisticsSummarySchema, { people: enough - 1, rows: [row] })).toBe(false);
     expect(accepts(StatisticsSummarySchema, { people: enough - 1, rows: [] })).toBe(true);
+    // Also if many take part, but few of them did this.
+    const few = { ...row, people: enough - 1 };
+    expect(accepts(StatisticsSummarySchema, { people: 20, rows: [few] })).toBe(false);
+    expect(accepts(StatisticsSummarySchema, { people: 20, rows: [row, few] })).toBe(false);
+    expect(accepts(StatisticsSummarySchema, { people: 20, rows: [{ ...row, count: 2 }] })).toBe(
+      false,
+    );
   });
 
   it('accepts feedback with a rating and an optional text', () => {

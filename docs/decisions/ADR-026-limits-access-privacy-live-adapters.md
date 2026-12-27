@@ -31,6 +31,10 @@ This record fixes the shared contract 2.10.0 and the rules. Rayyan approved simu
 
 - At its start and once a day, the server compares every counter with the entries of the ledger, which are never changed: periods, allowances and reservations.
 - If anything differs, new tasks are paused and the numbers of the differences are shown. The server repairs nothing by itself.
+- **Wrong amounts are shown as they are stored.** `BudgetStatus.integrity` is `inconsistent` if the last check found a difference or if the amounts themselves cannot be right. Only then may they break the rules of ordinary amounts, and only together with a pause. It is separate from the reason of the pause, because the first reason stays. The page says it clearly and does not hide, cap or correct a number.
+- The amounts and the result of the check are read in one snapshot, so that a task in the same moment does not look like a difference.
+- **Ending a pause checks again first.** The new check and the end of the pause are one transaction that keeps new reservations out. If anything still differs, the pause stays, whatever its reason is, and the request is refused with `RUNS_PAUSED` and `details.reason = "ledger_mismatch"`. After a check without differences the state is `consistent`, but tasks start only once an administrator has ended the pause.
+- No route corrects a counter. That is done on the computer of the server, from the entries of the ledger, and needs Rayyan's decision for each case. The entries themselves are never changed.
 
 ### Access
 
@@ -50,12 +54,13 @@ This record fixes the shared contract 2.10.0 and the rules. Rayyan approved simu
 - Off by default. A person can switch them on and off at any time, and nothing else depends on it.
 - What is counted is the day, the kind of task, the mode, how it ended, its duration and its credits, under a random number that is new with each consent. There is no field for a question, an answer, a file, an address, a model or a task ID.
 - Withdrawing the consent deletes everything that was counted. The rest is deleted after 60 days.
-- An administrator sees totals only, and none while fewer than 3 people take part.
+- An administrator sees totals only. **Each row needs at least 3 different people of its own**, not only 3 people overall. A row with fewer is left out, and the page says that small groups are not shown. There is no grand total from which a missing row could be calculated.
+- Two totals at different times can still tell something about a person who joined or left between them. P6-01 reduces this and says in this record what stays possible.
 - Temporary chats are never counted.
 
 ### Feedback
 
-- A rating and an optional text, sent only when the person presses the button. The page says before who reads it and how long it stays. Nothing is added to it, also no technical data.
+- Voluntary. A rating and an optional text, sent only when the person presses the button. The page says before who reads it and how long it stays. Nothing is added to it, also no technical data.
 - The administrator sees it without the person and with the day only. The person sees it in their export and can delete it. It is deleted with the content of the account.
 
 ### Consent texts
@@ -84,11 +89,11 @@ This record fixes the shared contract 2.10.0 and the rules. Rayyan approved simu
 | Area | New |
 | --- | --- |
 | Access | `AccountAccess`, `Account.access`, `InviteList`, `POST /admin/beta/invites/:id/revoke` |
-| Budget | `BudgetStatus`, `alertPercentOf`, `PauseReason`, `Reconciliation`, `HeldReservationList`, `SettleHeldRequest`, `POST /admin/beta/stop` |
+| Budget | `BudgetStatus` with its `integrity`, `budgetIntegrityOf`, `alertPercentOf`, `PauseReason`, `Reconciliation`, `HeldReservationList`, `SettleHeldRequest`, `POST /admin/beta/stop` |
 | Request IDs | `ReserveRequest` for `POST /requests` |
 | Privacy | `SetStatisticsConsentRequest`, `UsageStatistic`, `StatisticsSummary`, `Feedback`, `SendFeedbackRequest`, `FeedbackList`, three lists in `AccountExport`, `Account.statisticsConsent` |
 
-`BETA_LIMITS` holds the numbers above. The new fields of an existing body are optional, and nothing that a browser stores changes. **Until its part is built, a new route does not exist** and answers like every unknown address. `GET /admin/beta/spend` stays until `GET /admin/beta/budget` replaces it.
+`BETA_LIMITS` holds the numbers above. The new fields of an existing body are optional, so a new page can read an older answer. An older page refuses unknown fields and must not be used with a newer server; both are delivered together. Nothing that a browser stores changes. **Until its part is built, a new route does not exist** and answers like every unknown address. `GET /admin/beta/spend` stays until `GET /admin/beta/budget` replaces it.
 
 What a price record looks like is not a shared contract. It stays inside `packages/providers`, because no page and no route needs it.
 

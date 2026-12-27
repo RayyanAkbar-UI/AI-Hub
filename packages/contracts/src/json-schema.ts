@@ -237,10 +237,13 @@ const crossFieldRules = {
   ],
   InviteList: ['accessEndsAt is null for an open invite'],
   BudgetStatus: [
-    'reserved and settled together are at most limit, and held.credits is at most reserved',
+    'integrity is inconsistent exactly if reserved and settled together are above limit, held.credits is above reserved, or a number in reconciliation.differences is not 0',
+    'pauseReason is set if integrity is inconsistent',
     'alertPercent is the highest of 0, 50, 75 and 90 that reserved and settled together reach',
   ],
-  StatisticsSummary: ['rows is empty if people is below 3'],
+  StatisticsSummary: [
+    'people of a row is at most people of the summary and at most count of the row',
+  ],
 } satisfies Partial<Record<keyof typeof schemas, readonly string[]>>;
 
 const toJson = (io: 'input' | 'output'): Record<string, unknown> =>
