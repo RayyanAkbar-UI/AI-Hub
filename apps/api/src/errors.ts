@@ -1,6 +1,22 @@
 import { AiHubError, type AiHubErrorData, type ErrorCode, type Uuid } from '@ai-hub/contracts';
 import { StorageError, type StorageRefusal } from '@ai-hub/storage';
-import type { FailureReason } from './executor.ts';
+
+/**
+ * Every `details.reason` that a request or a run can have. The page builds its texts from these
+ * words, and `docs/04` explains each of them.
+ */
+export const FAILURE_REASONS = [
+  'access_ended',
+  'browser_not_installed',
+  'content_deleted',
+  'last_administrator',
+  'ledger_mismatch',
+  'open_runs',
+  'request_changed',
+  'store_full',
+  'suggestion_changed',
+] as const;
+export type FailureReason = (typeof FAILURE_REASONS)[number];
 
 /** HTTP status, English text for logs and whether the interface may offer another try. */
 const ANSWERS = {
@@ -61,12 +77,17 @@ const STORAGE: Readonly<
   estimate_mismatch: ['INVALID_INPUT'],
   estimate_expired: ['ESTIMATE_EXPIRED'],
   paused: ['RUNS_PAUSED'],
+  ledger_mismatch: ['RUNS_PAUSED', 503, 'ledger_mismatch'],
+  open_runs: ['QUOTA_EXCEEDED', 402, 'open_runs'],
   person_limit: ['QUOTA_EXCEEDED'],
   period_limit: ['QUOTA_EXCEEDED'],
   invite_refused: ['INVALID_INPUT'],
   not_an_admin: ['FORBIDDEN'],
+  access_ended: ['FORBIDDEN', 403, 'access_ended'],
+  last_administrator: ['INVALID_INPUT', 409, 'last_administrator'],
   unfinished_runs: ['INVALID_INPUT', 409],
   result_conflict: ['INVALID_INPUT', 409],
+  above_reservation: ['INVALID_INPUT', 409],
   memory_refused: ['FORBIDDEN'],
   // The next two say no more than that something in the request is wrong.
   unknown_context: ['INVALID_INPUT'],

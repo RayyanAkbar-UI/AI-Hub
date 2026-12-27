@@ -1,11 +1,14 @@
-import type {
-  ErrorCode,
-  Job,
-  JobStatus,
-  RunEvent,
-  SimulatedCredits,
-  TaskType,
-  Uuid,
+import {
+  alertPercentOf,
+  BETA_LIMITS,
+  simulatedCredits,
+  type ErrorCode,
+  type Job,
+  type JobStatus,
+  type RunEvent,
+  type SimulatedCredits,
+  type TaskType,
+  type Uuid,
 } from '@ai-hub/contracts';
 import {
   availableCredits,
@@ -18,7 +21,18 @@ import {
   type UsageOutcome,
 } from '@ai-hub/ledger';
 import { requireContext, type ContextNeed } from './context.ts';
-import { asAccount, single, StorageError, type Client, type Pool } from './database.ts';
+import {
+  actAs,
+  asAccount,
+  HAS_ACCESS,
+  pauseFor,
+  requireAdmin,
+  requireAccess,
+  single,
+  StorageError,
+  type Client,
+  type Pool,
+} from './database.ts';
 
 export interface StoredRun {
   readonly id: Uuid;
@@ -126,6 +140,7 @@ export interface NewEstimate {
 export const saveEstimate = (app: Pool, estimate: NewEstimate): Promise<Date> =>
   asAccount(app, estimate.ownerId, async (client) => {
     await requireEpoch(client, estimate.ownerId, estimate.epoch);
+    await requireAccess(client, estimate.ownerId);
     if (estimate.context) await requireContext(client, estimate.ownerId, estimate.context);
     // Most estimates are only looked at. A run keeps the ID, not the row.
     await client.query('DELETE FROM estimates WHERE owner_id = $1 AND expires_at < now()', [
@@ -188,20 +203,52 @@ export interface NewRun {
 }
 
 /**
- * Whether this request ID belongs to a temporary run of this person, also after its text is deleted.
+ * Gives the ID to one kind of chat, once. Whoever comes second with the other kind waits here until
+ * the first one is stored, and is then refused.
  */
-export const isTemporaryRequest = (
-  app: Pool,
+const claimRequestId = async (
+  client: Client,
   ownerId: Uuid,
   clientRequestId: Uuid,
-): Promise<boolean> =>
-  asAccount(app, ownerId, async (client) => {
-    const { rowCount } = await client.query(
-      'SELECT FROM runs WHERE owner_id = $1 AND client_request_id = $2 AND is_temporary',
-      [ownerId, clientRequestId],
-    );
-    return rowCount === 1;
+  isTemporary: boolean,
+): Promise<void> => {
+  await client.query(
+    `INSERT INTO request_ids (owner_id, client_request_id, is_temporary)
+     VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+    [ownerId, clientRequestId, isTemporary],
+  );
+  // The run remembers the kind for ever, also after the row above is forgotten.
+  const { rows } = await client.query<{ is_temporary: boolean }>(
+    `SELECT is_temporary FROM request_ids WHERE owner_id = $1 AND client_request_id = $2
+     UNION ALL
+     SELECT is_temporary FROM runs WHERE owner_id = $1 AND client_request_id = $2`,
+    [ownerId, clientRequestId],
+  );
+  if (rows.some((row) => row.is_temporary !== isTemporary)) {
+    throw new StorageError('request_changed');
+  }
+};
+
+/** Before a page stores a question. The same kind again changes nothing. */
+export const reserveRequestId = (
+  app: Pool,
+  request: {
+    readonly ownerId: Uuid;
+    readonly epoch: Uuid;
+    readonly clientRequestId: Uuid;
+    readonly isTemporary: boolean;
+  },
+): Promise<void> =>
+  asAccount(app, request.ownerId, async (client) => {
+    await requireEpoch(client, request.ownerId, request.epoch);
+    await requireAccess(client, request.ownerId);
+    await claimRequestId(client, request.ownerId, request.clientRequestId, request.isTemporary);
   });
+
+/** Forgets reserved IDs of everybody after this time. A task that used one still knows its kind. */
+export const forgetRequestIds = async (app: Pool, ageSeconds: number): Promise<void> => {
+  await app.query('SELECT forget_request_ids($1)', [ageSeconds]);
+};
 
 /**
  * Creates a run and reserves its worst case, or returns the run that the same request created
@@ -213,7 +260,12 @@ export const isTemporaryRequest = (
 export const reserveRun = (
   app: Pool,
   run: NewRun,
-): Promise<{ readonly run: StoredRun; readonly isNew: boolean }> =>
+): Promise<{
+  readonly run: StoredRun;
+  readonly isNew: boolean;
+  /** Warnings about the period that this reservation was the first to reach. */
+  readonly alerts: readonly number[];
+}> =>
   asAccount(app, run.ownerId, async (client) => {
     const { ownerId } = run;
     const { rows: periods } = await client.query<CreditAccount & { id: Uuid }>(
@@ -238,8 +290,11 @@ export const reserveRun = (
       return {
         run: await readRun(client, ownerId, earlier[0].id),
         isNew: false,
+        alerts: [],
       };
     }
+    await requireAccess(client, ownerId);
+    await claimRequestId(client, ownerId, run.clientRequestId, run.isTemporary ?? false);
     if (run.refusal) throw run.refusal;
     if (run.context) await requireContext(client, ownerId, run.context);
 
@@ -264,12 +319,21 @@ export const reserveRun = (
     const [period] = periods;
     // The shared lock makes a pause wait for this reservation, or this one for the pause.
     const { rows: states } = await client.query<{ is_paused: boolean }>(
-      'SELECT is_paused FROM service_state FOR SHARE',
+      'SELECT pause_reason IS NOT NULL AS is_paused FROM service_state FOR SHARE',
     );
     const isPaused = single(states).is_paused;
+    // Again, because this was the last lock that it may have waited for.
+    await requireAccess(client, ownerId);
     if (!period) throw new StorageError(isPaused ? 'paused' : 'period_limit');
     const amount = estimate.worst_case;
-    const refusal = refuseReservation({ isPaused, period, person, amount });
+    // The lock on the allowance lets only one start of this person count at a time.
+    const { rows: unfinished } = await client.query<{ count: number }>(
+      'SELECT count(*) AS count FROM runs WHERE owner_id = $1 AND finished_at IS NULL',
+      [ownerId],
+    );
+    const openRuns = single(unfinished).count;
+    const maxOpenRuns = BETA_LIMITS.openRunsPerPerson;
+    const refusal = refuseReservation({ isPaused, openRuns, maxOpenRuns, period, person, amount });
     if (refusal) throw new StorageError(refusal);
 
     await client.query('UPDATE budget_periods SET reserved = reserved + $2 WHERE id = $1', [
@@ -303,21 +367,34 @@ export const reserveRun = (
       [run.reservationId, ownerId, period.id, run.id, amount],
     );
     await addEntry(client, ownerId, 'reserve', run.reservationId, amount);
+    const reached = alertPercentOf({
+      ...period,
+      reserved: simulatedCredits(period.reserved + amount),
+    });
+    // The lock on the period lets nobody else record the same warning in the same moment.
+    const { rows: alerts } = await client.query<{ percent: number }>(
+      `INSERT INTO budget_alerts (period_id, percent)
+       SELECT $1, percent FROM unnest($2::int[]) AS percent
+       ON CONFLICT DO NOTHING RETURNING percent`,
+      [period.id, BETA_LIMITS.alertPercents.filter((percent) => percent <= reached)],
+    );
     return {
       run: await readRun(client, ownerId, run.id),
       isNew: true,
+      alerts: alerts.map(({ percent }) => percent),
     };
   });
 
 /**
- * Notes that work is about to start. False if the run has ended or was started before, and then
- * the caller must not start it.
+ * Notes that work is about to start. False if the run has ended or was started before, or if the
+ * access of the person has ended. Then the caller must not start it.
  */
 export const markDispatched = (app: Pool, ownerId: Uuid, runId: Uuid): Promise<boolean> =>
   asAccount(app, ownerId, async (client) => {
     const { rowCount } = await client.query(
       `UPDATE runs SET status = 'running', dispatched_at = now(), updated_at = now()
-       WHERE owner_id = $1 AND id = $2 AND status = 'queued' AND NOT cancel_requested`,
+       WHERE owner_id = $1 AND id = $2 AND status = 'queued' AND NOT cancel_requested
+         AND EXISTS (SELECT FROM accounts WHERE id = $1 AND ${HAS_ACCESS})`,
       [ownerId, runId],
     );
     return rowCount === 1;
@@ -386,7 +463,7 @@ const book = async (
     );
   }
   if (closing.kind === 'overrun') {
-    await client.query('UPDATE service_state SET is_paused = true, changed_at = now()');
+    await pauseFor(client, 'charge_above_reservation');
     await client.query(
       `INSERT INTO audit_events (actor_id, action, resource_id)
        VALUES ($1, 'charge.above_reservation', $2)`,
@@ -526,6 +603,42 @@ export const finishRun = (
   });
 
 /**
+ * Books what an administrator found out about a task whose credits are held. It counts as nothing
+ * used if it is zero. The same amount again changes nothing.
+ */
+export const settleHeld = (
+  app: Pool,
+  adminId: Uuid,
+  reservationId: Uuid,
+  usedCredits: SimulatedCredits,
+): Promise<void> =>
+  asAccount(app, adminId, async (client) => {
+    await requireAdmin(client, adminId);
+    const { rows } = await client.query<{ ownerId: Uuid; runId: Uuid }>(
+      'SELECT owner_id AS "ownerId", run_id AS "runId" FROM reservation_owner($1)',
+      [reservationId],
+    );
+    const { ownerId, runId } = single(rows);
+    // Row security lets only the person change their own balance.
+    await actAs(client, ownerId);
+    const reservation = await lockReservation(client, ownerId, runId);
+    // The task still goes on and will say itself what it used.
+    if (reservation.status === 'active') throw new StorageError('not_found');
+    if (usedCredits > reservation.amount) throw new StorageError('above_reservation');
+    const usage: UsageOutcome =
+      usedCredits === 0 ? { kind: 'none' } : { kind: 'confirmed', credits: usedCredits };
+    const booking = await book(client, ownerId, reservation, usage);
+    if (booking === 'conflict') throw new StorageError('result_conflict');
+    if (booking === 'repeated') return;
+    await actAs(client, adminId);
+    await client.query(
+      `INSERT INTO audit_events (actor_id, action, resource_id)
+       VALUES ($1, 'reservation.settled', $2)`,
+      [adminId, reservationId],
+    );
+  });
+
+/**
  * Books usage that became known after the run had ended without it. The same result again
  * changes nothing. Another one is refused, because entries are never changed.
  */
@@ -580,6 +693,8 @@ export type DecidedEvent = Extract<RunEvent, { kind: 'tool.decided' }>;
  * The lock on the run puts this and a stop in one order. Only after this has returned may the
  * caller confirm the decision or let the action happen. It locks nothing else, so it cannot wait
  * in a circle with a function that also locks a balance.
+ *
+ * Only the server itself wants `expired`. A person needs an access that has not ended.
  */
 export const decideAction = (
   app: Pool,
@@ -605,6 +720,7 @@ export const decideAction = (
       [ownerId, runId, toolCallId],
     );
     for (const { event } of rows) if (event.kind === 'tool.decided') return event;
+    if (wanted !== 'expired') await requireAccess(client, ownerId);
     const [asked] = rows;
     if (!isOpen || asked?.event.kind !== 'tool.approval_required') return undefined;
     const isLate = asked.now.getTime() >= Date.parse(asked.event.payload.expiresAt);
@@ -702,13 +818,14 @@ export type PauseEnd =
 
 /**
  * Ends a pause, once. The lock on the run decides whether the person came before the end of the
- * time. Whoever comes second learns what counts. `isTimeOver` is asked by the server itself.
+ * time. Whoever comes second learns what counts. `isTimeOver` is asked by the server itself. A
+ * person needs an access that has not ended.
  */
 export const endPause = (
   app: Pool,
   ownerId: Uuid,
   runId: Uuid,
-  { isTimeOver }: { readonly isTimeOver: boolean },
+  { isTimeOver, isPerson = false }: { readonly isTimeOver: boolean; readonly isPerson?: boolean },
 ): Promise<PauseEnd> =>
   asAccount(app, ownerId, async (client) => {
     const pause = await lockPause(client, ownerId, runId);
@@ -719,6 +836,7 @@ export const endPause = (
     if (status !== 'paused') {
       return last.kind === 'run.resumed' ? { kind: 'resumed', event: last } : { kind: 'none' };
     }
+    if (isPerson) await requireAccess(client, ownerId);
     const isLate =
       last.kind === 'run.paused' && now.getTime() >= Date.parse(last.payload.expiresAt);
     if (isTimeOver || isLate) {
@@ -802,6 +920,16 @@ export const deleteRunContent = (app: Pool, ownerId: Uuid, runId: Uuid): Promise
     );
   });
 
+/** Unfinished runs of people whose access has ended. */
+export const listRunsWithoutAccess = async (
+  app: Pool,
+): Promise<{ readonly runId: Uuid; readonly ownerId: Uuid }[]> => {
+  const { rows } = await app.query<{ runId: Uuid; ownerId: Uuid }>(
+    'SELECT run_id AS "runId", owner_id AS "ownerId" FROM runs_without_access()',
+  );
+  return rows;
+};
+
 /** Temporary runs of everybody that ended at least this long ago and still have their text. */
 export const listDueTemporaryRuns = async (
   app: Pool,
@@ -862,7 +990,7 @@ export const readCredits = (app: Pool, ownerId: Uuid, limit?: number): Promise<C
   asAccount(app, ownerId, async (client) => {
     const balance = await readAllowance(client, ownerId);
     const { rows: states } = await client.query<{ is_paused: boolean }>(
-      'SELECT is_paused FROM service_state',
+      'SELECT pause_reason IS NOT NULL AS is_paused FROM service_state',
     );
     const { rows: entries } = await client.query<CreditOverview['entries'][number]>(
       `SELECT ledger_entries.id, type, ledger_entries.amount, run_id AS "runId",

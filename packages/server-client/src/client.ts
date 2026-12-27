@@ -1009,10 +1009,11 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
       await enqueue(() => local.requireEpoch(epoch));
       noted().forEach(requireSame);
       // The text of a normal question is stored before it is sent. If its ID belongs to a temporary
-      // task, the server refuses it, and then nothing of it may ever have been in the browser.
-      if (home.chatId === undefined) {
-        await repeat(() => http.send('GET', `/requests/${clientRequestId}`), START_ATTEMPTS);
-      }
+      // task, the server refuses it, and then nothing of it may ever have been in the browser. The
+      // first of two browsers gets the ID, so both kinds have to reserve it.
+      const kind = home.chatId === undefined ? 'normal' : 'temporary';
+      const body = { clientRequestId, kind, epoch: account.epoch };
+      await repeat(() => http.send('POST', '/requests', { body }), START_ATTEMPTS);
     } catch (error) {
       release(clientRequestId);
       throw error;

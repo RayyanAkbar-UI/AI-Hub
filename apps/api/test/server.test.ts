@@ -1,7 +1,7 @@
 import {
   AccountExportSchema,
   AccountSchema,
-  BetaSpendSchema,
+  BudgetStatusSchema,
   CreditStatementSchema,
   ErrorSchema,
   EstimateSchema,
@@ -18,6 +18,7 @@ import { canRunPostgres } from '@ai-hub/storage/test-cluster';
 import { randomUUID } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ROUTES } from './routes.ts';
 import {
   createTestServer,
   redeemBody,
@@ -272,7 +273,7 @@ describe.skipIf(!canRunPostgres)('local server', () => {
     });
 
     it('never exceed the credits of a person with 30 different requests', async () => {
-      const person = await server.addPerson(45);
+      const person = await server.addPerson(25);
       const { epoch } = person.account;
       const bodies = await Promise.all(
         Array.from({ length: 30 }, async () => {
@@ -285,9 +286,9 @@ describe.skipIf(!canRunPostgres)('local server', () => {
         }),
       );
       const responses = await Promise.all(bodies.map((body) => person.send('POST', '/runs', body)));
-      expect(responses.filter(({ status }) => status === 201)).toHaveLength(4);
-      expect(responses.filter(({ status }) => status === 402)).toHaveLength(26);
-      expect((await credits(person)).balance).toMatchObject({ reserved: 40, available: 5 });
+      expect(responses.filter(({ status }) => status === 201)).toHaveLength(2);
+      expect(responses.filter(({ status }) => status === 402)).toHaveLength(28);
+      expect((await credits(person)).balance).toMatchObject({ reserved: 20, available: 5 });
     });
 
     it('stop without a charge, and stopping again changes nothing', async () => {
@@ -488,51 +489,6 @@ describe.skipIf(!canRunPostgres)('local server', () => {
   });
 
   describe('other people', () => {
-    /** Every route under /api/v1. The test below fails if the server gets one that is missing. */
-    const routes: readonly [
-      method: string,
-      path: string,
-      kind: 'open' | 'own' | 'run' | 'item' | 'admin',
-    ][] = [
-      ['POST', '/auth/invite/redeem', 'open'],
-      ['POST', '/auth/sign-in', 'open'],
-      ['POST', '/auth/sign-out', 'open'],
-      ['GET', '/me', 'own'],
-      ['GET', '/me/data', 'own'],
-      ['DELETE', '/me/data', 'own'],
-      ['GET', '/models', 'own'],
-      ['POST', '/models/suggestion', 'own'],
-      ['GET', '/credits', 'own'],
-      ['POST', '/estimates', 'own'],
-      ['POST', '/runs', 'own'],
-      // `temporary.test.ts` has the test between two people.
-      ['GET', '/requests/:id', 'own'],
-      ['GET', '/runs/:id', 'run'],
-      ['GET', '/runs/:id/events', 'run'],
-      ['POST', '/runs/:id/cancel', 'run'],
-      ['POST', '/runs/:id/pause', 'run'],
-      ['POST', '/runs/:id/resume', 'run'],
-      ['POST', '/runs/:id/decision', 'run'],
-      ['DELETE', '/runs/:id/content', 'run'],
-      // `library.test.ts` has the tests between two people for these.
-      ['GET', '/library', 'own'],
-      ['POST', '/projects', 'own'],
-      ['DELETE', '/projects/:id', 'item'],
-      ['PUT', '/projects/:id/notes/:noteId', 'item'],
-      ['DELETE', '/projects/:id/notes/:noteId', 'item'],
-      ['POST', '/projects/:id/files', 'item'],
-      ['DELETE', '/files/:id', 'item'],
-      ['GET', '/files/:id/download', 'item'],
-      ['DELETE', '/artifacts/:id', 'item'],
-      ['PUT', '/instructions/:id', 'item'],
-      ['DELETE', '/instructions/:id', 'item'],
-      ['GET', '/artifacts/:id/download', 'item'],
-      ['GET', '/artifacts/:id/preview', 'item'],
-      ['PUT', '/consents/project-memory', 'own'],
-      ['GET', '/admin/beta/spend', 'admin'],
-      ['POST', '/admin/beta/pause', 'admin'],
-      ['POST', '/admin/beta/invites', 'admin'],
-    ];
     const send = (browser: Browser, method: string, path: string, id: Uuid = randomUUID()) =>
       browser.send(
         method,
@@ -551,12 +507,12 @@ describe.skipIf(!canRunPostgres)('local server', () => {
         .filter(({ method }) => method !== 'ALL')
         .map(({ method, path }) => `${method} ${path}`);
       expect(found.sort()).toEqual(
-        routes.map(([method, path]) => `${method} /api/v1${path}`).sort(),
+        ROUTES.map(([method, path]) => `${method} /api/v1${path}`).sort(),
       );
     });
 
     it('need to sign in', async () => {
-      for (const [method, path, kind] of routes) {
+      for (const [method, path, kind] of ROUTES) {
         if (kind === 'open') continue;
         const response = await send(server.browser(), method, path);
         expect([path, ...(await refusalOf(response))]).toEqual([path, ...NOT_SIGNED_IN]);
@@ -566,7 +522,7 @@ describe.skipIf(!canRunPostgres)('local server', () => {
     it('cannot see or stop a run, and learn nothing about it', async () => {
       const [victim, attacker] = [await server.addPerson(), await server.addPerson()];
       const { id } = await start(victim, taskRequest('wait'));
-      for (const [method, path, kind] of routes) {
+      for (const [method, path, kind] of ROUTES) {
         if (kind !== 'run') continue;
         const foreign = await send(attacker, method, path, id);
         const missing = await send(attacker, method, path);
@@ -597,7 +553,7 @@ describe.skipIf(!canRunPostgres)('local server', () => {
 
     it('cannot use the routes of an administrator', async () => {
       const person = await server.addPerson();
-      for (const [method, path, kind] of routes) {
+      for (const [method, path, kind] of ROUTES) {
         if (kind !== 'admin') continue;
         expect(await refusalOf(await send(person, method, path))).toEqual([403, 'FORBIDDEN']);
       }
@@ -609,8 +565,8 @@ describe.skipIf(!canRunPostgres)('local server', () => {
     const { epoch } = person.account;
     const request = taskRequest('answer');
     const { estimateId } = await person.json<Estimate>('POST', '/estimates', { request, epoch });
-    const spend = await server.admin.json('POST', '/admin/beta/pause', { isPaused: true });
-    expect(BetaSpendSchema.parse(spend).isPaused).toBe(true);
+    const budget = await server.admin.json('POST', '/admin/beta/pause', { isPaused: true });
+    expect(BudgetStatusSchema.parse(budget).pauseReason).toBe('administrator');
     expect((await credits(person)).isPaused).toBe(true);
     const body = { request, estimateId, epoch };
     expect(await refusalOf(await person.send('POST', '/runs', body))).toEqual(PAUSED);

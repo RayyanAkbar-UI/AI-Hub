@@ -1,7 +1,21 @@
 import { createHash } from 'node:crypto';
-import { type Locale, type SimulatedCredits, type Uuid } from '@ai-hub/contracts';
+import {
+  BETA_LIMITS,
+  type AccountAccess,
+  type Locale,
+  type SimulatedCredits,
+  type Uuid,
+} from '@ai-hub/contracts';
 import { entryKey } from '@ai-hub/ledger';
-import { actAs, asAccount, inTransaction, single, StorageError, type Pool } from './database.ts';
+import {
+  actAs,
+  asAccount,
+  HAS_ACCESS,
+  inTransaction,
+  single,
+  StorageError,
+  type Pool,
+} from './database.ts';
 
 export type Role = 'tester' | 'admin';
 
@@ -9,6 +23,7 @@ export interface StoredAccount {
   readonly id: Uuid;
   readonly role: Role;
   readonly epoch: Uuid;
+  readonly access: AccountAccess;
 }
 
 export interface StoredConsent {
@@ -17,6 +32,8 @@ export interface StoredConsent {
   readonly grantedAt: Date;
   readonly revokedAt: Date | null;
 }
+
+const DAY_MS = 86_400_000;
 
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
 
@@ -39,7 +56,8 @@ const insertInvite = `INSERT INTO invites
 export const createInvite = (auth: Pool, adminId: Uuid, invite: NewInvite): Promise<void> =>
   asAccount(auth, adminId, async (client) => {
     const { rowCount } = await client.query(
-      "SELECT FROM accounts WHERE id = $1 AND role = 'admin' AND status = 'active'",
+      `SELECT FROM accounts
+       WHERE id = $1 AND role = 'admin' AND status = 'active' AND access_ends_at IS NULL`,
       [adminId],
     );
     if (rowCount !== 1) throw new StorageError('not_an_admin');
@@ -87,7 +105,7 @@ const isUniqueViolation = (error: unknown): boolean =>
 
 /**
  * Uses up the invite and creates the account with its first credits, all or nothing. An unknown,
- * used or expired invite and an address that is taken give the same refusal, so that nobody can
+ * used, revoked or expired invite and an address that is taken give the same refusal, so that nobody can
  * find out which one it was.
  */
 export const redeemInvite = async (auth: Pool, redemption: Redemption): Promise<void> => {
@@ -98,17 +116,18 @@ export const redeemInvite = async (auth: Pool, redemption: Redemption): Promise<
       // A second attempt waits here until the first one is stored, and then finds nothing.
       const { rows } = await client.query<{ id: Uuid; role: Role; simulated_credits: number }>(
         `SELECT id, role, simulated_credits FROM invites
-         WHERE token_hash = $1 AND used_by IS NULL AND expires_at > clock_timestamp()
+         WHERE token_hash = $1 AND used_by IS NULL AND revoked_at IS NULL
+           AND expires_at > clock_timestamp()
          FOR UPDATE`,
         [tokenHash],
       );
       const [invite] = rows;
       if (!invite) throw new StorageError('invite_refused');
-      await client.query('INSERT INTO accounts (id, role, epoch) VALUES ($1, $2, $3)', [
-        accountId,
-        invite.role,
-        redemption.epoch,
-      ]);
+      await client.query(
+        `INSERT INTO accounts (id, role, epoch, access_ends_at) VALUES ($1, $2, $3,
+           CASE WHEN $2 = 'admin' THEN NULL ELSE clock_timestamp() + make_interval(hours => $4) END)`,
+        [accountId, invite.role, redemption.epoch, BETA_LIMITS.accessDays * 24],
+      );
       await client.query('INSERT INTO auth."user" (id, name, email) VALUES ($1, $2, $3)', [
         accountId,
         redemption.displayName,
@@ -187,11 +206,27 @@ export const grantCredits = (
 /** Undefined if the account was deleted, even if a session is left. */
 export const findAccount = (app: Pool, accountId: Uuid): Promise<StoredAccount | undefined> =>
   asAccount(app, accountId, async (client) => {
-    const { rows } = await client.query<StoredAccount>(
-      "SELECT id, role, epoch FROM accounts WHERE id = $1 AND status = 'active'",
+    const { rows } = await client.query<
+      Omit<StoredAccount, 'access'> & {
+        readonly state: AccountAccess['state'];
+        readonly endsAt: Date | null;
+      }
+    >(
+      `SELECT id, role, epoch, access_ends_at AS "endsAt", CASE WHEN ${HAS_ACCESS} THEN 'active'
+         WHEN access_revoked_at IS NULL THEN 'expired' ELSE 'revoked' END AS state
+       FROM accounts WHERE id = $1 AND status = 'active'`,
       [accountId],
     );
-    return rows[0];
+    const [found] = rows;
+    if (!found) return undefined;
+    const { state, endsAt, ...account } = found;
+    const deletesAt = endsAt && new Date(endsAt.getTime() + BETA_LIMITS.contentDays * DAY_MS);
+    const access = {
+      state,
+      endsAt: endsAt?.toISOString() ?? null,
+      deletesAt: deletesAt?.toISOString() ?? null,
+    };
+    return { ...account, access };
   });
 
 export const listConsents = (app: Pool, accountId: Uuid): Promise<StoredConsent[]> =>
@@ -206,7 +241,7 @@ export const listConsents = (app: Pool, accountId: Uuid): Promise<StoredConsent[
   });
 
 /**
- * Deletes the name, address, password, sessions, estimates, runs with their events, projects,
+ * Deletes the name, address, password, sessions, estimates, reserved request IDs, runs with their events, projects,
  * notes, files, instructions and everything about the memory consent. The ledger, reservations, consents to the
  * test and audit records stay under an ID that leads to nobody.
  * Repeating it changes nothing.
@@ -231,8 +266,9 @@ export const deleteAccountData = (app: Pool, accountId: Uuid): Promise<void> =>
     for (const table of tables) {
       await client.query(`DELETE FROM ${table} WHERE owner_id = $1`, [accountId]);
     }
-    await client.query('DELETE FROM runs WHERE owner_id = $1', [accountId]);
-    await client.query('DELETE FROM estimates WHERE owner_id = $1', [accountId]);
+    for (const table of ['runs', 'estimates', 'request_ids']) {
+      await client.query(`DELETE FROM ${table} WHERE owner_id = $1`, [accountId]);
+    }
     await client.query(
       'UPDATE consents SET revoked_at = now() WHERE owner_id = $1 AND revoked_at IS NULL',
       [accountId],

@@ -530,12 +530,15 @@ describe.skipIf(!canRunPostgres)('created files, projects and memory', { timeout
 
   it('adds up after the server was killed at many moments of tasks that create files', async () => {
     const { server, owner } = await open();
-    const people = [await server.addPerson(5_000), await server.addPerson(5_000)];
+    const people = await Promise.all(Array.from({ length: 4 }, () => server.addPerson(5_000)));
     const seen: Record<string, number> = {};
     const startAll = () =>
       Promise.all(
-        people.flatMap((person) =>
-          FORMATS.map((outputFormat) => start(person, createTask('Laporan', { outputFormat }))),
+        // Two for each person, because nobody has more than three unfinished ones.
+        people.flatMap((person, index) =>
+          [index, index + 1].map((format) =>
+            start(person, createTask('Laporan', { outputFormat: FORMATS[format % 4] ?? 'pdf' })),
+          ),
         ),
       );
     // How much eight tasks write if nobody disturbs them.
@@ -640,10 +643,15 @@ describe.skipIf(!canRunPostgres)('created files, projects and memory', { timeout
         ...Array.from({ length: 12 }, () => upload(person, big, Buffer.alloc(150_000, 'b'))),
         ...Array.from({ length: 12 }, () => upload(person, small, 'kopi')),
       ]);
+      // As many at the same time as one person may have, and the next one as soon as one ends.
       const tasks = Promise.all(
-        Array.from({ length: 24 }, (_, index) =>
-          start(person, createTask('Laporan', { outputFormat: FORMATS[index % 4] ?? 'pdf' })),
-        ),
+        Array.from({ length: 3 }, async (_, line) => {
+          for (let index = line; index < 24; index += 3) {
+            const outputFormat = FORMATS[index % 4] ?? 'pdf';
+            const { id } = await start(person, createTask('Laporan', { outputFormat }));
+            await person.events(id);
+          }
+        }),
       );
       const [answers] = await Promise.all([uploads, tasks]);
       await finish(owner);
@@ -689,10 +697,10 @@ describe.skipIf(!canRunPostgres)('created files, projects and memory', { timeout
     };
     // One byte less than three files need, next to the one that is there.
     await fill(MAX_STORED_BYTES - 4 * each + 1);
-    for (let round = 0; round < 8; round += 1) {
+    for (let round = 0; round < 20; round += 1) {
       const { artifacts } = await libraryOf(person);
       for (const { id } of artifacts.slice(1)) await remove(person, `/artifacts/${id}`);
-      await Promise.all(Array.from({ length: 8 }, () => start(person, createTask('Laporan'))));
+      await Promise.all(Array.from({ length: 3 }, () => start(person, createTask('Laporan'))));
       await finish(owner);
       expect((await libraryOf(person)).artifacts, `round ${round}`).toHaveLength(3);
       expect(await bytesOf(owner, person)).toBe(MAX_STORED_BYTES - each + 1);

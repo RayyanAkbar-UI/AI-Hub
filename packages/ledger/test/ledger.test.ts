@@ -26,8 +26,20 @@ const reservation = (
 const used = (amount: number) => ({ kind: 'confirmed', credits: credits(amount) }) as const;
 
 describe('reserving', () => {
-  const ask = (amount: number, person: CreditAccount, period: CreditAccount, isPaused = false) =>
-    refuseReservation({ amount: credits(amount), person, period, isPaused });
+  const ask = (
+    amount: number,
+    person: CreditAccount,
+    period: CreditAccount,
+    { isPaused = false, openRuns = 0 } = {},
+  ) =>
+    refuseReservation({
+      amount: credits(amount),
+      person,
+      period,
+      isPaused,
+      openRuns,
+      maxOpenRuns: 3,
+    });
 
   it('allows exactly what is left, and not one credit more', () => {
     expect(ask(4, account(10, 3, 3), account(100))).toBeUndefined();
@@ -37,7 +49,14 @@ describe('reserving', () => {
   });
 
   it('refuses everything during a pause', () => {
-    expect(ask(0, account(10), account(100), true)).toBe('paused');
+    expect(ask(0, account(10), account(100), { isPaused: true })).toBe('paused');
+    expect(ask(0, account(10), account(100), { isPaused: true, openRuns: 3 })).toBe('paused');
+  });
+
+  it('refuses a fourth unfinished task, whatever it costs', () => {
+    expect(ask(1, account(10), account(100), { openRuns: 2 })).toBeUndefined();
+    expect(ask(0, account(10), account(100), { openRuns: 3 })).toBe('open_runs');
+    expect(ask(0, account(10), account(100), { openRuns: 4 })).toBe('open_runs');
   });
 
   it('reports a damaged ledger instead of a negative number', () => {
