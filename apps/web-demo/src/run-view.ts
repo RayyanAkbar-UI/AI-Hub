@@ -212,6 +212,18 @@ export const creditsIn = ({ charge }: Pick<Message, 'charge'>): number | null =>
 export const textOf = ({ contentParts }: Message): string =>
   contentParts.map((part) => (part.type === 'text' ? part.text : '')).join('');
 
+/**
+ * A report of a research or a browser task. A model or a page has a part in its text, so it is shown
+ * with `plainText`, live as well as stored.
+ */
+export const isReport = ({ contentParts }: Pick<Message, 'contentParts'>): boolean =>
+  contentParts.some(
+    ({ type }) => type === 'citation_ref' || type === 'source_check' || type === 'browser_step',
+  );
+
+export const isReportTask = (taskType: TaskType): boolean =>
+  taskType === 'research' || taskType === 'agent';
+
 /** The answers of one comparison stand side by side. Every other message stands alone. */
 export const groupMessages = (messages: readonly Message[]): readonly (readonly Message[])[] => {
   const groups: Message[][] = [];

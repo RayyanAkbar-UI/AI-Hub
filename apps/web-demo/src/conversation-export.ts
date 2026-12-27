@@ -14,7 +14,8 @@ import {
   sourceOutcomeText,
   sourceReasonText,
 } from './browser-text.ts';
-import { creditsIn } from './run-view.ts';
+import { plainText } from './plain-text.ts';
+import { creditsIn, isReport } from './run-view.ts';
 
 export interface ConversationExport {
   readonly conversation: Conversation;
@@ -55,10 +56,10 @@ const verbatim = (text: string): string => {
 };
 
 /** The text as the page shows it, with the numbers of its sources. */
-const shownText = ({ contentParts }: Message, cited: readonly Uuid[]): string =>
-  contentParts
+const shownText = (message: Message, cited: readonly Uuid[]): string =>
+  message.contentParts
     .map((part) => {
-      if (part.type === 'text') return part.text;
+      if (part.type === 'text') return isReport(message) ? plainText(part.text) : part.text;
       const number = part.type === 'citation_ref' ? cited.indexOf(part.citationId) + 1 : 0;
       return number > 0 ? `[${number}]` : '';
     })

@@ -145,11 +145,11 @@ export const App = ({
     return () => document.removeEventListener('keydown', stopOnEscape);
   }, [running, stop]);
 
-  const openRuns = state?.workflowRuns.filter(({ finishedAt }) => finishedAt === null) ?? [];
-  const hasSeveral = openRuns.length + (running ? 1 : 0) > 1;
+  // Only what this tab carries on. A task of another tab goes on there.
+  const hasSeveral = workflows.countHere + (running ? 1 : 0) > 1;
   const stopAll = (): void => {
     stop();
-    for (const { id } of openRuns) workflows.stop(id);
+    workflows.stopHere();
   };
   const pausedUntil = run?.pausedUntil ?? null;
 

@@ -20,6 +20,7 @@ import { usePreferences } from './preferences.tsx';
 import { simulatedAmount } from './task-request.ts';
 import { setEditing } from './unsaved.ts';
 import type { ChangeState } from './use-workspace.ts';
+import { watchLocks } from './watch-locks.ts';
 import type { WorkflowDraft } from './workflow-draft.ts';
 
 /** What an ended task has cost whose events do not say it. Null if nobody knows. */
@@ -59,6 +60,10 @@ export interface Workflows {
   }) => Promise<Uuid | null>;
   readonly decide: (run: WorkflowRun, stepId: Uuid, decision: 'continue' | 'end') => Promise<void>;
   readonly stop: (runId: Uuid) => void;
+  /** How many runs this tab carries on. A run of another tab, or one that waits, is not among them. */
+  readonly countHere: number;
+  /** Ends the runs that this tab carries on at this moment, and no others. */
+  readonly stopHere: () => void;
   readonly isStopping: (runId: Uuid) => boolean;
   /** This tab lost the service or the storage, and nothing goes on until `resume`. */
   readonly isInterrupted: (run: WorkflowRun) => boolean;
@@ -85,6 +90,9 @@ export const useWorkflows = (
   const runner = useRef<WorkflowRunner | null>(null);
   /** Runs that this tab carries on now, or waits for because another tab does. */
   const active = useRef(new Set<Uuid>());
+  /** Runs whose lock this tab holds, so that no other tab carries them on. */
+  const held = useRef(new Set<Uuid>());
+  const [countHere, setCountHere] = useState(0);
   /** For callbacks that outlive a render. */
   const latest = useRef({ locale, state });
   useEffect(() => {
@@ -117,9 +125,15 @@ export const useWorkflows = (
 
   useEffect(() => {
     const carried = active.current;
+    const holding = new Set<Uuid>();
+    held.current = holding;
     const own = createWorkflowRunner({
       client,
-      locks: navigator.locks,
+      locks: watchLocks(navigator.locks, (runId, isHeld) => {
+        if (isHeld) holding.add(runId);
+        else holding.delete(runId);
+        if (held.current === holding) setCountHere(holding.size);
+      }),
       now: () => new Date(),
       newId: () => crypto.randomUUID(),
       language: () => ({ uiLocale: latest.current.locale, responseLanguage: 'auto' }),
@@ -130,6 +144,7 @@ export const useWorkflows = (
       own.close();
       runner.current = null;
       carried.clear();
+      setCountHere(0);
     };
   }, [client, costOf]);
 
@@ -161,6 +176,20 @@ export const useWorkflows = (
       if (status === 'running' && interrupted.get(id) !== revision) carryOn(id, state.epoch);
     }
   }, [state, interrupted, carryOn, client, costOf]);
+
+  const stop = useCallback(
+    (runId: Uuid): void => {
+      const own = runner.current;
+      if (!own || epoch === undefined) return;
+      setStopping((current) => new Map(current).set(runId, true));
+      void own.stop({ runId, epoch }).then((result) => {
+        if (runner.current !== own) return;
+        setStopping((current) => without(current, runId));
+        note(runId, result);
+      });
+    },
+    [epoch, note],
+  );
 
   const store = client.workflows;
   return {
@@ -246,7 +275,10 @@ export const useWorkflows = (
               ...(planned && { planned }),
               epoch: now,
             });
-            outcome.runId = run?.id ?? null;
+            if (!run) return;
+            outcome.runId = run.id;
+            // At once, before another tab sees the run and carries it on.
+            carryOn(run.id, now);
           },
           null,
           { INVALID_INPUT: planned ? refusalOf : 'workflow_run_limit' },
@@ -254,7 +286,7 @@ export const useWorkflows = (
         if (isDone && outcome.refusal) await change(async () => undefined, outcome.refusal);
         return outcome.runId;
       },
-      [client, change, readBalance],
+      [client, change, readBalance, carryOn],
     ),
     decide: useCallback(
       async ({ id, revision }, stepId, decision) => {
@@ -267,19 +299,12 @@ export const useWorkflows = (
       },
       [change],
     ),
-    stop: useCallback(
-      (runId) => {
-        const own = runner.current;
-        if (!own || epoch === undefined) return;
-        setStopping((current) => new Map(current).set(runId, true));
-        void own.stop({ runId, epoch }).then((result) => {
-          if (runner.current !== own) return;
-          setStopping((current) => without(current, runId));
-          note(runId, result);
-        });
-      },
-      [epoch, note],
-    ),
+    stop,
+    countHere,
+    // The locks say it at the click. What is on the screen may be older.
+    stopHere: useCallback(() => {
+      for (const runId of [...held.current]) stop(runId);
+    }, [stop]),
     isStopping: (runId) => stopping.has(runId),
     isInterrupted: ({ id, revision }) => interrupted.get(id) === revision,
     // The effect above carries it on again.

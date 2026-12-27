@@ -25,6 +25,7 @@ ADR-019 fixes what a workflow is and what a stored run may look like. It leaves 
 - Two tabs may work on the same task of the demo. The end that is stored first is the only one. Every write that ends a task looks in the same transaction whether its answers are stored or its step has ended. If so, it writes nothing, and its tab reports the stored end with the cost that was booked. So a late completion after a stop costs nothing, and a late stop or failure after a completion does not end the step.
 - The stored answers alone tell how a task of the demo has ended. A task can be stopped in the moment after its last answer and before its completion is stored. Nothing is charged then, so its last complete answer is stored as stopped.
 - The editor saves a workflow with the version that the person has seen (`replaces`, step C of P5-03). If another tab has changed or deleted it since, nothing is saved, and the page says so first. Only then can the person replace it. As with schedules, the store makes `updatedAt` later with every change, so it names one version.
+- “Stop all tasks in this tab” ends only the runs whose lock this tab holds at the click, and its own task. A run of another tab goes on there, and one that waits for the person stays as it is. Its own page can still stop any run.
 - The page of the local server leaves the open tasks of a workflow to the tab that carries the workflow on. `restore` does not touch them.
 
 ### Before every start

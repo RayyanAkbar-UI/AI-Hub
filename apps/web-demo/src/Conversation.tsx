@@ -19,7 +19,15 @@ import { plainText } from './plain-text.ts';
 import { QuestionActions, QuestionEditor } from './Question.tsx';
 import { BrowserLog, CheckedSources, ScreenshotsStay } from './TaskLog.tsx';
 import { UsedContext } from './UsedContext.tsx';
-import { creditsIn, groupMessages, textOf, type ActiveRun, type LiveAnswer } from './run-view.ts';
+import {
+  creditsIn,
+  groupMessages,
+  isReport,
+  isReportTask,
+  textOf,
+  type ActiveRun,
+  type LiveAnswer,
+} from './run-view.ts';
 
 const Sources = ({ citations }: { readonly citations: readonly Citation[] }) => {
   const { t } = usePreferences();
@@ -30,7 +38,7 @@ const Sources = ({ citations }: { readonly citations: readonly Citation[] }) => 
       <ol>
         {citations.map((citation) => (
           <li key={citation.id}>
-            <span>{citation.linkedClaim}</span>
+            <span>{plainText(citation.linkedClaim)}</span>
             {/* Text and not a link, because the address of a sample source is invented. */}
             <span className="helper">
               {plainText(citation.title)} ·{' '}
@@ -87,7 +95,10 @@ const AnswerNote = ({
 const classOf = (stage: AnswerStage | null | undefined): string =>
   stage === 'review' ? 'message message-assistant message-review' : 'message message-assistant';
 
-/** Saved text is shown as it was written. Only the labels around it are localized. */
+/**
+ * Saved text is shown as it was written, except that a report names what no one sees. Only the labels
+ * around it are localized.
+ */
 export const MessageCard = ({
   message,
   state,
@@ -118,6 +129,7 @@ export const MessageCard = ({
     part.type === 'source_check' ? [part.source] : [],
   );
   const screenshots = new Set(log.map(({ screenshotId }) => screenshotId));
+  const isFromOutside = isReport(message);
   const time = (
     <time dateTime={message.createdAt}>{formatTimestamp(locale, message.createdAt)}</time>
   );
@@ -143,7 +155,7 @@ export const MessageCard = ({
       {editor || (
         <p className="message-text">
           {message.contentParts.map((part, index) => {
-            if (part.type === 'text') return part.text;
+            if (part.type === 'text') return isFromOutside ? plainText(part.text) : part.text;
             if (part.type !== 'citation_ref') return null;
             const number = cited.findIndex(({ id }) => id === part.citationId) + 1;
             return number > 0 ? <sup key={index}>[{number}]</sup> : null;
@@ -171,7 +183,7 @@ export const MessageCard = ({
           case 'tool_call_result':
             return (
               <p key={index} className="helper">
-                <strong>{t(`tool.${part.outcome}`)}</strong> {part.summary}
+                <strong>{t(`tool.${part.outcome}`)}</strong> {plainText(part.summary)}
               </p>
             );
           default:
@@ -197,7 +209,10 @@ export const MessageCard = ({
 const LiveCard = ({
   answer,
   modelName,
+  isFromOutside,
 }: {
+  /** The text of a report. */
+  readonly isFromOutside: boolean;
   readonly answer: LiveAnswer;
   readonly modelName: string;
 }) => {
@@ -214,7 +229,7 @@ const LiveCard = ({
           t('run.running')
         ) : null}
       </AnswerMeta>
-      <p className="message-text">{answer.text}</p>
+      <p className="message-text">{isFromOutside ? plainText(answer.text) : answer.text}</p>
       <AnswerNote stage={answer.stage} hasFailed={answer.status === 'failed'} />
     </article>
   );
@@ -390,6 +405,7 @@ export const Conversation = ({
               key={answer.messageId}
               answer={answer}
               modelName={modelName(answer.modelId)}
+              isFromOutside={isReportTask(run.taskType)}
             />
           ))}
         </div>

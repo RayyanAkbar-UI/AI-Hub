@@ -72,6 +72,7 @@ ADR-023 fixes the actions, the limits and the approval of a browser task. It lea
 - Only the texts of a page are read. There are no scripts, so a page that needs them stays empty.
 - Tested on Linux with Chrome. **Not tested on Windows or macOS.**
 - While one tab carries a task, another open tab does not show its plan, pause or question. It shows them after the first tab is closed, and the stored log is the same everywhere (step C of P5-03).
+- The page names every invisible character, such as `[U+202E]`, in what a page, a form or a model wrote: values, addresses, passages, claims and the text of a research or browser report, live and stored. Lines stay lines. The exported file names them in the text of a report, and replaces them by a space in its lists.
 
 ## Rollback
 

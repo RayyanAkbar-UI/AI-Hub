@@ -251,6 +251,23 @@ describe('the file of one conversation', () => {
     expect(text).toContain('1. Klaim · Sumber · https\\:\\/\\/contoh\\.invalid\\/a');
   });
 
+  it('names what no one sees in a report, and leaves an ordinary answer as it is', () => {
+    const text = 'Satu\u202E\nDua';
+    const source = {
+      url: 'https://a.example/',
+      title: null,
+      outcome: 'used' as const,
+      reason: null,
+    };
+    const of = (parts: Message['contentParts']): string =>
+      write([
+        question(2, null),
+        answer(3, 2, { contentParts: [{ type: 'text', text }, ...parts] }),
+      ]);
+    expect(of([{ type: 'source_check', source }])).toContain('Satu[U+202E]\nDua');
+    expect(of([])).toContain(text);
+  });
+
   it('has the pages, the passages and the log, as plain text in one line each', () => {
     const step = (index: number, change: object) => ({
       type: 'browser_step' as const,

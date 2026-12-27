@@ -32,6 +32,8 @@ const FIELDS: PreparedForm['fields'] = [
 ];
 
 interface Gate {
+  /** What a model puts before each claim of its next research report. */
+  readonly claimWith: (text: string) => void;
   /** The browser waits at the next action of this kind until `release`. */
   readonly holdAt: (type: string) => { readonly reached: Promise<unknown>; release: () => void };
   /** The next action of this kind ends like this. */
@@ -42,11 +44,12 @@ interface Gate {
 
 const createControlledBrowser = (): Gate & {
   readonly browser: BrowserWorker;
-  readonly pause: () => Promise<void>;
+  readonly provider: ReturnType<typeof createMockProvider>;
 } => {
   let held: { at: string; reached: () => void; open: Promise<unknown> } | undefined;
   const answers = new Map<string, ActResult>();
   let pauseMs = 5;
+  let beforeClaim = '';
   const fake = createFakeBrowser(async (type) => {
     if (held?.at === type) {
       const { reached, open } = held;
@@ -57,6 +60,9 @@ const createControlledBrowser = (): Gate & {
     const answer = answers.get(type);
     answers.delete(type);
     return answer ?? (type === 'screenshot' ? { outcome: 'done', image: PNG } : undefined);
+  });
+  const mock = createMockProvider({
+    pause: () => new Promise((resolve) => setTimeout(resolve, pauseMs)),
   });
   return {
     browser: {
@@ -82,7 +88,25 @@ const createControlledBrowser = (): Gate & {
     writeEvery: (milliseconds) => {
       pauseMs = milliseconds;
     },
-    pause: () => new Promise((resolve) => setTimeout(resolve, pauseMs)),
+    claimWith: (text) => {
+      beforeClaim = text;
+    },
+    provider: {
+      ...mock,
+      async *stream(request, signal, call) {
+        const start = '"claim":"';
+        // Writes nothing until somebody stops it.
+        if (request.prompt.includes('hang') && !signal.aborted) {
+          await new Promise((resolve) => signal.addEventListener('abort', resolve));
+        }
+        for await (const event of mock.stream(request, signal, call)) {
+          if (event.kind === 'text.delta' && call?.sources && beforeClaim !== '') {
+            const text = event.payload.text.replaceAll(start, `${start}${beforeClaim}`);
+            yield { ...event, payload: { ...event.payload, text } };
+          } else yield event;
+        }
+      },
+    },
   };
 };
 
@@ -90,12 +114,12 @@ const test = base.extend<object, { gate: Gate; server: TestServer; controlled: C
   controlled: [
     // eslint-disable-next-line no-empty-pattern -- Playwright reads the names of the fixtures here.
     async ({}, use) => {
-      const { browser, pause, ...gate } = createControlledBrowser();
+      const { browser, provider, ...gate } = createControlledBrowser();
       const server = await createTestServer({
         engine: createEngine({
           pauseMs: 20,
           browser,
-          provider: createMockProvider({ pause }),
+          provider,
         }),
         pageDirectory: PAGE_DIRECTORY,
       });
@@ -394,6 +418,117 @@ for (const locale of ['id', 'en'] as const) {
       expect(await claims.count()).toBeGreaterThan(1);
       await expectAccessible(page, 'research');
     });
+
+    test('names what no one sees in a claim, while the report is written and afterwards', async ({
+      page,
+      gate,
+    }) => {
+      gate.claimWith(String.raw`\u202E\u200B`);
+      try {
+        await page.goto('/#research');
+        // Looks at every text that the page ever shows.
+        await page.evaluate(() => {
+          const look = (): void => {
+            const text = document.querySelector('main')?.textContent ?? '';
+            if (/[\u202E\u200B]/.test(text)) document.body.dataset['raw'] = 'yes';
+            const live = document.querySelector('.live .message-text')?.textContent ?? '';
+            if (live.includes('[U+202E][U+200B]')) document.body.dataset['live'] = 'yes';
+          };
+          new MutationObserver(look).observe(document.body, {
+            childList: true,
+            characterData: true,
+            subtree: true,
+          });
+        });
+        await startTask(page, locale, 'Rangkum kebiasaan minum kopi');
+        await expect(notice(page)).toContainText(t('server.runCompleted'));
+        const answer = page.locator('.message-assistant');
+        await expect(answer.locator('.message-text')).toContainText('[U+202E][U+200B]');
+        await expect(answer.locator('.sources li').first()).toContainText('[U+202E][U+200B]');
+        await expect(page.locator('body')).toHaveAttribute('data-live', 'yes');
+        await expect(page.locator('body')).not.toHaveAttribute('data-raw');
+        await page.reload();
+        await expect(answer.locator('.message-text')).toContainText('[U+202E][U+200B]');
+        expect(await page.locator('main').textContent()).not.toMatch(/[\u202E\u200B]/);
+      } finally {
+        gate.claimWith('');
+      }
+    });
+
+    for (const from of ['the bar', 'the question'] as const) {
+      test(`${from} stops the tasks of this tab, and a workflow of another tab goes on`, async ({
+        page,
+        context,
+        gate,
+      }) => {
+        const startWorkflow = async (own: Page, title: string): Promise<void> => {
+          await own.goto('/#workflows/new');
+          await own.getByRole('textbox', { name: t('workflow.name') }).fill(title);
+          for (const [index, prompt] of ['hang', 'Dua'].entries()) {
+            if (index > 0) await own.getByRole('button', { name: t('workflow.addStep') }).click();
+            const step = own.locator('.workflow-step').nth(index);
+            await step.getByRole('textbox', { name: t('workflow.stepTitle') }).fill(`L${index}`);
+            await step
+              .getByRole('textbox', { name: t('workflow.partText', { number: 1 }) })
+              .fill(prompt);
+          }
+          await own.getByRole('button', { name: t('workflow.save'), exact: true }).click();
+          await own.getByRole('button', { name: t('workflow.check') }).click();
+          await own.getByRole('button', { name: t('workflow.accept', { credits: 10 }) }).click();
+          await expect(own).toHaveURL(/#workflows\/run\//);
+          await expect(own.getByRole('link', { name: t('workflow.toConversation') })).toBeVisible();
+        };
+        /** What is stored of the run of the other tab, whatever a page shows. */
+        const stored = async (): Promise<string> => other.locator('.workflow-run').innerText();
+        await startWorkflow(page, 'Milik tab lain');
+        const other = page;
+        const address = other.url();
+        const before = await stored();
+        const stops: string[] = [];
+        other.on('request', (request) => {
+          if (request.url().endsWith('/cancel')) stops.push(request.url());
+        });
+        const own = await context.newPage();
+        // One task here and one there are not several in this tab.
+        const reading = gate.holdAt(from === 'the bar' ? 'read' : 'submit');
+        await begin(own);
+        const dialog = own.getByRole('dialog');
+        const all = { name: t('run.stopAll') };
+        if (from === 'the bar') {
+          await reading.reached;
+          await own.goto('/#settings');
+          await expect(bar(own)).toBeVisible();
+        } else await expect(dialog).toBeVisible();
+        await expect(own.getByRole('button', all)).toHaveCount(0);
+        if (from === 'the question') {
+          await dialog.getByRole('button', { name: t('approval.stopTask') }).click();
+          await expect(notice(own)).toContainText(t('server.runStopped'));
+        }
+        await startWorkflow(own, 'Milik tab ini');
+        const ownAddress = own.url();
+        if (from === 'the question') {
+          await begin(own);
+          await expect(dialog).toBeVisible();
+          await dialog.getByRole('button', all).click();
+        } else await bar(own).getByRole('button', all).click();
+        reading.release();
+        await expect(notice(own)).toContainText(t('server.runStopped'));
+        await own.goto(ownAddress);
+        await expect(own.locator('.page-title')).toContainText(t('workflow.statusCancelled'), {
+          timeout: 15_000,
+        });
+        // The other one is the same in both tabs, and nobody has asked the server to stop it.
+        await own.goto(address);
+        await expect(own.locator('.page-title')).toContainText('Milik tab lain');
+        for (const one of [own, other]) {
+          await expect(one.locator('.page-title')).toContainText(t('workflow.statusRunning'));
+          expect(await one.locator('.workflow-run').innerText()).toBe(before);
+        }
+        expect(stops).toEqual([]);
+        await other.getByRole('button', { name: t('workflow.stop') }).click();
+        await expect(other.locator('.page-title')).toContainText(t('workflow.statusCancelled'));
+      });
+    }
 
     test('the plan, a pause, the question, the log and the pages fit every width in both themes', async ({
       page,
