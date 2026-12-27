@@ -38,6 +38,7 @@ export const messageParams = {
   'server.runCredits': { used: 'number', released: 'number' },
   'server.runHeld': { held: 'number' },
   'server.accountConsentAt': { time: 'string' },
+  'server.signOutBody': { minutes: 'number' },
   'server.localLeft': { time: 'string' },
   'server.localUnconfirmed': { time: 'string' },
   'memory.statusOn': { time: 'string' },

@@ -1351,3 +1351,11 @@ dialog h2 {
   gap: var(--ah-space-2);
   justify-items: start;
 }
+
+/* A strong zoom leaves little height. What stays on top there would hide the control in focus. */
+@media (height < 420px) {
+  .status,
+  .stop-bar {
+    position: static;
+  }
+}
