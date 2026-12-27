@@ -99,21 +99,24 @@ for (const locale of ['id', 'en'] as const) {
       await enterAs(page, server.admin);
       await page.goto('/#admin');
       const invites = page.getByRole('region', { name: t('admin.invitesTitle'), exact: true });
-      // The list does not say whose access a row is (P6-05), so this ends them until it was theirs.
-      for (;;) {
-        const end = invites.getByRole('button', { name: t('admin.endAccess') }).first();
-        await end.click();
-        const dialog = page.getByRole('dialog');
-        await expect(dialog).toContainText(t('admin.endWhat', { days: 30 }));
-        await dialog.getByRole('button', { name: t('admin.endAccess') }).click();
-        await expect(invites).toContainText(t('admin.endDone'));
-        const [ended] = await asOwner(
-          server,
-          'SELECT (access_revoked_at IS NOT NULL)::text AS id FROM accounts WHERE id = $1',
-          [person.account.id],
-        );
-        if (ended?.id === 'true') break;
-      }
+      // QA-G6-05: the number of the invite says whose access a row is. The others must stay.
+      const [invite] = await asOwner(server, 'SELECT id FROM invites WHERE used_by = $1', [
+        person.account.id,
+      ]);
+      const id = (invite?.id ?? '').toUpperCase();
+      const number = t('admin.inviteNumber', { number: `${id.slice(0, 4)}-${id.slice(4, 8)}` });
+      const active = async () =>
+        (await asOwner(server, 'SELECT id FROM accounts WHERE access_revoked_at IS NULL')).length;
+      const before = await active();
+      await invites
+        .getByRole('button', { name: `${t('admin.endAccess')} ${number}`, exact: true })
+        .click();
+      const dialog = page.getByRole('dialog');
+      await expect(dialog).toContainText(number);
+      await expect(dialog).toContainText(t('admin.endWhat', { days: 30 }));
+      await dialog.getByRole('button', { name: t('admin.endAccess') }).click();
+      await expect(invites).toContainText(t('admin.endDone'));
+      expect(await active()).toBe(before - 1);
       // Signed out on every device at once, but the person can come back, read and export.
       expect((await person.send('GET', '/me')).status).toBe(401);
       await theirs.reload();
@@ -131,6 +134,25 @@ for (const locale of ['id', 'en'] as const) {
     } finally {
       await context.close();
     }
+  });
+
+  test(`the number beside a new code is the one in the list (${locale})`, async ({
+    page,
+    server,
+  }) => {
+    await enterAs(page, server.admin);
+    await page.goto('/#admin');
+    const invites = page.getByRole('region', { name: t('admin.invitesTitle'), exact: true });
+    await invites.getByLabel(t('admin.inviteCredits')).fill('77');
+    await invites.getByRole('button', { name: t('admin.inviteCreate') }).click();
+    const box = invites.getByRole('group').filter({ hasText: t('admin.inviteReady') });
+    const start = t('admin.inviteNumber', { number: '|' }).split('|')[0] ?? '';
+    const shown = await box.getByText(start).innerText();
+    expect(shown).toMatch(/[0-9A-F]{4}-[0-9A-F]{4}$/);
+    const code = (await box.locator('.invite-code').innerText()).trim();
+    expect(code.toUpperCase()).not.toContain(shown.slice(-9).replace('-', ''));
+    await expect(invites.getByRole('listitem').filter({ hasText: shown })).toHaveCount(1);
+    await expectAccessible(page, 'a new invite');
   });
 
   test(`nothing of the administrator stays for the next person (${locale})`, async ({
@@ -160,7 +182,7 @@ for (const locale of ['id', 'en'] as const) {
     test.setTimeout(120_000);
     const person = await server.addPerson(100);
     for (const [who, views] of [
-      [person, ['feedback', 'account']],
+      [person, ['feedback', 'account', 'settings']],
       [server.admin, ['admin']],
     ] as const) {
       await page.setViewportSize({ width: 1280, height: 900 });

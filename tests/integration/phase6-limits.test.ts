@@ -516,11 +516,66 @@ describe.skipIf(!canRunPostgres)('a database that is killed', { timeout: 120_000
       await Promise.all(work);
       expect(hasEnded, server.output.join('').slice(-2_000)).toBe(false);
       expect(failed).toBeGreaterThan(0);
-      const unfinished = async () =>
-        (await server.owner.query('SELECT FROM runs WHERE finished_at IS NULL')).rowCount;
-      await expect.poll(unfinished, { timeout: 40_000 }).toBe(0);
+      // The server tries three times within about 0.6 seconds to store the end of a task. If the
+      // database is away for all of them, the task stays open (QA-G6-06), and only such a task may.
+      const notStored = () =>
+        new Set(
+          server.output
+            .join('')
+            .split('\n')
+            .filter((line) => line.includes('"run.not_stored"'))
+            .map((line) => (JSON.parse(line.slice(line.indexOf('{'))) as { runId: string }).runId),
+        );
+      const open = async () =>
+        (
+          await server.owner.query<{ id: string; owner_id: string }>(
+            'SELECT id, owner_id FROM runs WHERE finished_at IS NULL',
+          )
+        ).rows;
+      await expect
+        .poll(async () => (await open()).filter(({ id }) => !notStored().has(id)), {
+          timeout: 40_000,
+        })
+        .toEqual([]);
+      // Its owner can still end it. What it used is not known, so its credits stay held.
+      for (const { id, owner_id: ownerId } of await open()) {
+        const person = people.find(({ account }) => account.id === ownerId);
+        expect((await person?.send('POST', `/runs/${id}/cancel`))?.status).toBe(200);
+      }
+      expect(await open()).toEqual([]);
       expect((await auditLedger(server.owner)).problems).toEqual([]);
       expect(server.output.join('')).not.toContain('stderr');
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it('lets a person end a task whose end could not be stored', async () => {
+    const server = await createRealServer();
+    try {
+      const person = await server.addPerson(5_000);
+      const { id } = await start(person, taskRequest('Halo', allowing('ask', 'text')));
+      // The database accepts no new connection for longer than all three attempts take together.
+      await server.owner.query('ALTER ROLE aihub_app NOLOGIN');
+      await server.owner.query(
+        `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'aihub_app'
+           AND pid NOT IN (SELECT pid FROM pg_locks WHERE locktype = 'advisory')`,
+      );
+      await expect
+        .poll(() => server.output.join(''), { timeout: 20_000 })
+        .toContain('"run.not_stored"');
+      await server.owner.query('ALTER ROLE aihub_app LOGIN');
+      const read = async () =>
+        (await server.owner.query('SELECT status FROM runs WHERE id = $1', [id])).rows[0];
+      expect((await person.send('POST', `/runs/${id}/cancel`)).status).toBe(200);
+      expect(await read()).toMatchObject({ status: 'cancelled' });
+      const { rows } = await server.owner.query(
+        'SELECT status FROM reservations WHERE run_id = $1',
+        [id],
+      );
+      // What it used is not known. The administrator can settle it.
+      expect(rows).toEqual([{ status: 'unresolved' }]);
+      expect((await auditLedger(server.owner)).problems).toEqual([]);
     } finally {
       await server.stop();
     }
