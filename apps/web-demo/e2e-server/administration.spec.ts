@@ -177,6 +177,24 @@ for (const locale of ['id', 'en'] as const) {
     });
   });
 
+  test(`stays accessible with two held amounts that look the same (${locale})`, async ({
+    page,
+    server,
+  }) => {
+    const heldSince = '2026-12-27T04:00:00.000Z';
+    const reservations = [1, 2].map((n) => ({
+      id: `00000000-0000-4000-8000-00000000000${n}`,
+      credits: 5,
+      heldSince,
+    }));
+    await page.route('**/api/v1/admin/beta/held', (route) =>
+      route.fulfill({ json: { reservations } }),
+    );
+    await openAsAdmin(page, server, locale);
+    await expect(section(page, 'admin.heldTitle').getByRole('listitem')).toHaveCount(2);
+    await expectAccessible(page, 'two equal amounts');
+  });
+
   test(`says that held credits were booked by somebody else (${locale})`, async ({
     page,
     server,

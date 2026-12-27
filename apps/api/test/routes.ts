@@ -45,6 +45,7 @@ export const ROUTES: readonly [
   ['GET', '/artifacts/:id/preview', 'item', 'works'],
   ['PUT', '/consents/project-memory', 'own', 'refused'],
   ['PUT', '/consents/usage-statistics', 'own', 'refused'],
+  ['GET', '/feedback', 'own', 'works'],
   ['POST', '/feedback', 'own', 'refused'],
   // `privacy.test.ts` has the test between two people.
   ['DELETE', '/feedback/:id', 'item', 'works'],

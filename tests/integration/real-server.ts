@@ -128,6 +128,8 @@ export const createRealServer = async ({ prefix = [] as readonly string[] } = {}
       running.child.kill(signal);
       return running.exited;
     },
+    /** Resolves with the exit code and the signal once the process has ended by itself. */
+    ended: () => running.exited,
     begin: async () => {
       running = await begin();
     },

@@ -20,4 +20,5 @@ export {
   type SessionView,
   type SignedOutReason,
 } from './session.ts';
+export type { Privacy, ReadText } from './privacy.ts';
 export type { Observable } from './observable.ts';

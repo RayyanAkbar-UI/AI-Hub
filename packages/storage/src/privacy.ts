@@ -1,5 +1,6 @@
 import {
   UsageStatisticSchema,
+  type ExportedFeedback,
   type Feedback,
   type FeedbackList,
   type Locale,
@@ -167,6 +168,24 @@ export const listOwnFeedback = (app: Pool, ownerId: Uuid): Promise<Feedback[]> =
       [ownerId],
     );
     return rows.map(toFeedback);
+  });
+
+/** The same with the explanation that the person read, for the export. */
+export const exportOwnFeedback = (app: Pool, ownerId: Uuid): Promise<ExportedFeedback[]> =>
+  asAccount(app, ownerId, async (client) => {
+    const { rows } = await client.query<
+      StoredFeedback & Pick<ExportedFeedback, 'consentVersion' | 'displayedLocale'>
+    >(
+      `SELECT id, rating, text, created_at AS "createdAt", consent_version AS "consentVersion",
+         displayed_locale AS "displayedLocale"
+       FROM feedback WHERE owner_id = $1 ORDER BY created_at, id`,
+      [ownerId],
+    );
+    return rows.map(({ consentVersion, displayedLocale, ...stored }) => ({
+      ...toFeedback(stored),
+      consentVersion,
+      displayedLocale,
+    }));
   });
 
 /** For an administrator: the newest day first, without the person or the time. */

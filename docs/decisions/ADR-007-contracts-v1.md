@@ -17,6 +17,7 @@ After an approved change, raise `CONTRACT_VERSION`, run `pnpm contracts:write` a
 - Patch: a correction that only rejects data the contract already meant to forbid.
 - Minor: a compatible addition, such as an optional field.
 - Major: a removed, renamed or reinterpreted field, or a newly required one. It gets a new schema file.
+- A page checks an answer strictly and refuses fields that it does not know. So a new field in such an answer, also an optional one, needs a request of the caller, or a new major version.
 
 | Version | Change |
 | --- | --- |
@@ -33,6 +34,7 @@ After an approved change, raise `CONTRACT_VERSION`, run `pnpm contracts:write` a
 | 2.8.0 | `cleanSelection`: the text and the title of a `SelectionHandoff` have no hidden or direction characters and no space at their ends, for P4-02. `SELECTION_STATE_ATTRIBUTE`: the page of AI Hub says whether it takes a selection. [ADR-021](ADR-021-browser-extension.md) has the reasons. |
 | 2.9.0 | The cost of an answer in a stored message, research sources, the plan and the log of a browser task, a pause, options for media, and schedules, for Phase 5. [ADR-023](ADR-023-research-browser-media-schedules.md) lists them. With step A of P5-03, before any release, the store of schedules got `setActive` and the optional `replaces` of `save`, and with step C the store of workflows got the same `replaces` ([ADR-025](ADR-025-voice-schedules-media.md)). No stored data and no message changed, so the number stays. |
 | 2.10.0 | Access that ends, the state of the budget, held credits, reserved request IDs, opt-in statistics and feedback on the local server, for Phase 6. [ADR-026](ADR-026-limits-access-privacy-live-adapters.md) lists them. No stored data of a browser changed. |
+| 2.11.0 | `GET /feedback` with `OwnFeedbackList`, so that a person sees their feedback without the whole export. With `include=feedback-explanation`, the export also has the version and the language of the explanation of each piece of feedback. Without it, the export is as in 2.10.0. [ADR-026](ADR-026-limits-access-privacy-live-adapters.md) |
 
 ### Error codes of 2.2.0
 

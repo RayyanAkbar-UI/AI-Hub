@@ -229,3 +229,8 @@ input[aria-invalid='true'] {
   overflow-wrap: anywhere;
   user-select: all;
 }
+
+.feedback-words {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

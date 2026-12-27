@@ -142,6 +142,7 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
       ['POST', '/projects', { id: project, title: 'x', epoch }],
       ['PUT', '/consents/project-memory', { ...consent, memoryRevision: 1, epoch }],
       ['PUT', '/consents/usage-statistics', { ...consent, epoch }],
+      ['GET', '/feedback'],
       ['POST', '/feedback', { ...opinion, id: feedback, epoch }],
       ...changes,
       ['GET', '/me'],
@@ -241,11 +242,14 @@ describe.skipIf(!canRunPostgres)('the data of another person', { timeout: 60_000
         '/credits',
         '/library',
       ].includes(path);
+      const isOwnList = method === 'GET' && path === '/feedback';
       // As for an ID that nobody uses.
       const isOwnId =
         path === '/requests' &&
         (body as { epoch?: Uuid } | undefined)?.epoch === second.account.epoch;
-      expect(response.ok, `${method} ${path}: ${response.status}`).toBe(isOwnData || isOwnId);
+      expect(response.ok, `${method} ${path}: ${response.status}`).toBe(
+        isOwnData || isOwnList || isOwnId,
+      );
     }
     expect(await rowsOfFirst()).toBe(before);
   };

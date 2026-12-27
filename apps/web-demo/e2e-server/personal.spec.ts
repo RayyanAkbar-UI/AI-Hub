@@ -84,11 +84,11 @@ for (const locale of ['id', 'en'] as const) {
       const person = await newPerson(server);
       await page.goto('/');
       if (locale === 'en') await page.getByRole('radio', { name: 'English' }).check();
-      await expect(page.getByText(t('server.consentBody'))).toBeVisible();
+      await expect(page.getByText(t('server.consentBody', { after: 30 }))).toBeVisible();
       const sending = page.waitForRequest('**/api/v1/auth/invite/redeem');
       await redeem(page, person, locale);
       expect((await sending).postDataJSON()).toMatchObject({
-        consentVersion: 'local-server-4',
+        consentVersion: 'local-server-5',
       });
     });
 

@@ -111,8 +111,13 @@ export const createPool = ({
     options: `-c search_path=${searchPath}`,
     types,
   });
-  // An idle connection that breaks is replaced on the next use. Without a listener, Node stops.
+  // A connection can break at any time, and Node ends the process if nobody listens. The pool
+  // listens only to idle ones, so each connection also gets a listener for as long as it lives. A
+  // query that was waiting fails by itself, and the pool replaces a broken connection.
   pool.on('error', () => undefined);
+  pool.on('connect', (client) => {
+    client.on('error', () => undefined);
+  });
   return pool;
 };
 
@@ -122,8 +127,7 @@ export const inTransaction = async <T>(
 ): Promise<T> => {
   const client = await pool.connect();
   let broken: Error | undefined;
-  // The pool listens only to idle connections. Without this, a connection that breaks during a
-  // transaction would end the whole server. The query that is waiting fails by itself.
+  // Remembers that the connection broke, also between two queries.
   const onError = (error: Error): void => {
     broken = error;
   };

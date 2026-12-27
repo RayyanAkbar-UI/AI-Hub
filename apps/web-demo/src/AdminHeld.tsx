@@ -33,7 +33,6 @@ const HeldItem = ({
     <li>
       <form
         className="held-form"
-        aria-labelledby={`${id}-title`}
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
@@ -65,7 +64,12 @@ const HeldItem = ({
           }}
         />
         <div className="button-row">
-          <button type="submit" className="button button-secondary" aria-disabled={isWorking}>
+          <button
+            type="submit"
+            className="button button-secondary"
+            aria-disabled={isWorking}
+            aria-describedby={`${id}-title`}
+          >
             {t(isWorking ? 'server.working' : 'admin.settle')}
           </button>
         </div>

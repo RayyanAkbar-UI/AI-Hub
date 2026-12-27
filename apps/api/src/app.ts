@@ -1,4 +1,5 @@
 import {
+  EXPORT_EXPLANATIONS,
   AiHubError,
   CreateEstimateRequestSchema,
   CreateInviteRequestSchema,
@@ -37,6 +38,7 @@ import {
   type Job,
   type LedgerEntry,
   type Library,
+  type OwnFeedbackList,
   type StatisticsSummary,
   type TaskRequest,
   type Uuid,
@@ -46,6 +48,7 @@ import {
   createProject,
   deleteAccountData,
   deleteFeedback,
+  exportOwnFeedback,
   deleteItem,
   deleteRunContent,
   findAccount,
@@ -443,6 +446,9 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
 
   routes.get('/me/data', async (c) => {
     const account = await requireAccount(c);
+    const include = c.req.queries('include');
+    const withExplanations = include?.length === 1 && include[0] === EXPORT_EXPLANATIONS;
+    if (include && !withExplanations) throw new Refusal('INVALID_INPUT');
     const { entries } = await readCredits(pool, account.id);
     const { library, contentOf } = await readLibraryContents(pool, account.id);
     const { projects, notes, instructions, memoryConsents, files, artifacts } = toLibrary(
@@ -471,7 +477,9 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
       })),
       statisticsConsents: (await listStatisticsConsents(pool, account.id)).map(toConsent),
       statistics: await listOwnStatistics(pool, account.id),
-      feedback: await listOwnFeedback(pool, account.id),
+      feedback: withExplanations
+        ? await exportOwnFeedback(pool, account.id)
+        : await listOwnFeedback(pool, account.id),
     };
     return c.json(data);
   });
@@ -541,6 +549,12 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
     requireStorable(decision.consentVersion);
     await setStatisticsConsent(pool, { ownerId: account.id, ...decision });
     return c.json(await describeAccount(account));
+  });
+
+  routes.get('/feedback', async (c) => {
+    const { id } = await requireAccount(c);
+    const list: OwnFeedbackList = { feedback: (await listOwnFeedback(pool, id)).reverse() };
+    return c.json(list);
   });
 
   routes.post('/feedback', async (c) => {

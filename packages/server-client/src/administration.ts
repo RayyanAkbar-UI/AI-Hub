@@ -1,13 +1,17 @@
 import {
   BudgetStatusSchema,
   CreatedInviteSchema,
+  FeedbackListSchema,
   HeldReservationListSchema,
   InviteListSchema,
+  StatisticsSummarySchema,
   type BudgetStatus,
   type CreatedInvite,
   type CreateInviteRequest,
+  type FeedbackList,
   type HeldReservation,
   type InviteSummary,
+  type StatisticsSummary,
   type Uuid,
 } from '@ai-hub/contracts';
 import type { Http } from './http.ts';
@@ -31,6 +35,10 @@ export interface Administration {
   readonly createInvite: (input: CreateInviteRequest) => Promise<CreatedInvite>;
   /** Cancels an unused invite, or ends the access of the person who used it. */
   readonly revoke: (id: Uuid) => Promise<readonly InviteSummary[]>;
+  /** Totals of the testers who agreed. Small groups are left out without a hint. */
+  readonly readStatistics: () => Promise<StatisticsSummary>;
+  /** Without the person, with the day only. */
+  readonly readFeedback: () => Promise<FeedbackList['feedback']>;
 }
 
 /** The server waits until the end of every task is stored. */
@@ -93,5 +101,12 @@ export const createAdministration = ({
         });
         return invites;
       }),
+    readStatistics: () =>
+      repeat(() => http.send('GET', '/admin/beta/statistics', { schema: StatisticsSummarySchema })),
+    readFeedback: () =>
+      repeat(
+        async () =>
+          (await http.send('GET', '/admin/beta/feedback', { schema: FeedbackListSchema })).feedback,
+      ),
   };
 };

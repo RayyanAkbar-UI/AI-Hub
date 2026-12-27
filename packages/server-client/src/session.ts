@@ -1,10 +1,12 @@
 import {
   AccountExportSchema,
+  EXPORT_EXPLANATIONS,
   AccountSchema,
   AiHubError,
   type Account,
   type AccountAccess,
   type AccountExport,
+  type ConsentRecord,
   type LocalState,
   type RedeemInviteRequest,
   type SignInRequest,
@@ -23,6 +25,7 @@ import {
   type Wait,
 } from './http.ts';
 import { createObservable, type Observable } from './observable.ts';
+import { createPrivacy, type Privacy } from './privacy.ts';
 
 export type SignedOutReason =
   | 'signed_out'
@@ -42,7 +45,13 @@ const DeletionSchema = z.object({
   isConfirmed: z.boolean(),
 });
 /** A deletion that is not finished in this browser. */
-export type PendingDeletion = Readonly<z.infer<typeof DeletionSchema>>;
+export type PendingDeletion = Readonly<z.infer<typeof DeletionSchema>> & {
+  /**
+   * Nobody asked for it here: the server deletes an account some time after the end of its access,
+   * and by the clock of this computer that time, `at`, is over.
+   */
+  readonly isExpired?: true;
+};
 
 /**
  * This browser cannot keep the note about a deletion. Nothing was sent to the server, because an
@@ -80,7 +89,10 @@ export interface ServerSession {
    * account stays signed in, so `view` keeps the one of the sign-in. Null if there is no limit.
    */
   readonly access: Observable<AccountAccess | null>;
-  /** Asks the server for it again. The time of this computer decides nothing. */
+  /** The consent to usage statistics that counts now. Null if there is none. */
+  readonly statisticsConsent: Observable<ConsentRecord | null>;
+  readonly privacy: Privacy;
+  /** Asks the server for the access again. The time of this computer decides nothing. */
   readonly refreshAccess: () => Promise<void>;
   /**
    * Deletions of any account that left data in this browser, the oldest first. Without the
@@ -139,6 +151,12 @@ export interface SessionOptions {
 
 /** One note for each account, so that no deletion can replace the note of another. */
 const DELETION_KEY = 'ai-hub.server.deletion.';
+/**
+ * The day on which the server deletes an account that was open here, and nothing else. Afterwards
+ * the server answers as if the session were over, so without it nobody would say that the data in
+ * this browser is still there.
+ */
+const ACCESS_KEY = 'ai-hub.server.access.';
 
 const parseJson = (text: string | null): unknown => {
   try {
@@ -169,9 +187,21 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
   const connection = createObservable<ConnectionState>('ok');
   const pending = createObservable<readonly PendingDeletion[]>([]);
   const access = createObservable<AccountAccess | null>(null);
-  const noteAccess = (account: Account): void => {
+  const statisticsConsent = createObservable<ConsentRecord | null>(null);
+  const noteAccount = (account: Account): void => {
     const next = account.access ?? null;
     if (JSON.stringify(next) !== JSON.stringify(access.get())) access.set(next);
+    const consent = account.statisticsConsent ?? null;
+    if (JSON.stringify(consent) !== JSON.stringify(statisticsConsent.get())) {
+      statisticsConsent.set(consent);
+    }
+    const key = ACCESS_KEY + account.epoch;
+    try {
+      if (!next?.deletesAt) storage.removeItem(key);
+      else if (storage.getItem(key) !== next.deletesAt) storage.setItem(key, next.deletesAt);
+    } catch {
+      // Only the reminder on the entrance is missing then.
+    }
   };
   const closing = new AbortController();
   const isClosed = (): boolean => closing.signal.aborted;
@@ -249,8 +279,27 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
       return [];
     }
   };
+  const readExpired = (): readonly PendingDeletion[] => {
+    try {
+      const now = (options.now?.() ?? new Date()).getTime();
+      return storage.keys().flatMap((key) => {
+        if (!key.startsWith(ACCESS_KEY)) return [];
+        const at = storage.getItem(key);
+        const { data } = DeletionSchema.safeParse({
+          epoch: key.slice(ACCESS_KEY.length),
+          at,
+          isConfirmed: false,
+        });
+        return data && Date.parse(data.at) < now ? [{ ...data, isExpired: true }] : [];
+      });
+    } catch {
+      return [];
+    }
+  };
   const readDeletions = (): readonly PendingDeletion[] => {
-    const found = new Map(readNotes().map((deletion) => [deletion.epoch, deletion]));
+    // What a person has asked for says more, so it takes the place of the other one.
+    const found = new Map<Uuid, PendingDeletion>();
+    for (const deletion of [...readExpired(), ...readNotes()]) found.set(deletion.epoch, deletion);
     for (const deletion of unstored.values()) found.set(deletion.epoch, deletion);
     return [...found.values()].sort((a, b) => a.at.localeCompare(b.at));
   };
@@ -276,6 +325,13 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
       // It is shown again. To delete the same data twice does no harm.
     }
   };
+  const forgetAccess = (epoch: Uuid): void => {
+    try {
+      storage.removeItem(ACCESS_KEY + epoch);
+    } catch {
+      // As above.
+    }
+  };
   /** This account answers, so nothing was deleted. */
   const accountExists = ({ epoch }: Account): void => {
     if (readDeletions().some((one) => one.epoch === epoch && !one.isConfirmed)) {
@@ -298,6 +354,7 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
         options.deleteStore(epoch),
       );
       forgetDeletion(epoch);
+      forgetAccess(epoch);
       return true;
     } catch {
       return false;
@@ -363,7 +420,7 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
       ? client !== undefined && client !== emptied && client.account.epoch === account.epoch
       : status === 'signed_out';
     if (isSame) {
-      if (account) noteAccess(account);
+      if (account) noteAccount(account);
       publishPending(account);
       return;
     }
@@ -387,11 +444,11 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
         return;
       }
       releaseAccount = release;
-      noteAccess(account);
+      noteAccount(account);
       view.set({ status: 'signed_in', account, client: next });
       return;
     }
-    const own = deletions.find(({ epoch }) => epoch === previous);
+    const own = deletions.find(({ epoch, isExpired }) => epoch === previous && !isExpired);
     view.set({
       status: 'signed_out',
       reason: ((): SignedOutReason | null => {
@@ -457,7 +514,7 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
         if (account?.epoch !== epoch) {
           throw refusal('NOT_SIGNED_IN', 'This account is no longer signed in');
         }
-        if (clientOf()?.account.epoch === epoch) noteAccess(account);
+        if (clientOf()?.account.epoch === epoch) noteAccount(account);
         return work();
       });
     } catch (error) {
@@ -484,6 +541,24 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
     tabs?.post();
   };
 
+  const privacy = createPrivacy({
+    http,
+    repeat: async (work) => {
+      const { account } = requireClient();
+      try {
+        return await repeat(() => withAccount(account, 'shared', () => work(account.epoch)));
+      } catch (error) {
+        // The access may have ended.
+        if (hasCode(error, 'FORBIDDEN')) void check();
+        throw error;
+      }
+    },
+    onAccount: (account) => {
+      if (clientOf()?.account.epoch === account.epoch) noteAccount(account);
+      tabs?.post();
+    },
+  });
+
   // The note can arrive after the signal, so both are watched.
   const unsubscribeStorage = storage.subscribe?.(leaveIfDeleted);
   const unsubscribe = tabs?.subscribe(() => {
@@ -497,6 +572,8 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
     view,
     connection,
     access,
+    statisticsConsent,
+    privacy,
     refreshAccess: async () => {
       await check();
     },
@@ -542,7 +619,9 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
       const client = requireClient();
       const server = await repeat(() =>
         withAccount(client.account, 'shared', () =>
-          http.send('GET', '/me/data', { schema: AccountExportSchema }),
+          http.send('GET', `/me/data?include=${EXPORT_EXPLANATIONS}`, {
+            schema: AccountExportSchema,
+          }),
         ),
       );
       const {

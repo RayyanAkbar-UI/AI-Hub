@@ -1,7 +1,7 @@
 import { AiHubError, BROWSER_LIMITS, type Account, type AccountAccess } from '@ai-hub/contracts';
 import { formatTimestamp } from '@ai-hub/i18n';
 import { CircleAlert, Download, LogOut, Trash2 } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { daysUntil, endedText } from './access.tsx';
 import { saveFile } from './files.ts';
 import { Leftovers, type Leftover } from './Leftovers.tsx';
@@ -32,6 +32,7 @@ const Access = ({ access }: { readonly access: AccountAccess }) => {
           {ended}
         </p>
         <p>{t('access.stillWorks', until)}</p>
+        <p>{t('access.browserKeeps')}</p>
       </>
     );
   }
@@ -43,6 +44,7 @@ const Access = ({ access }: { readonly access: AccountAccess }) => {
         <strong>{days > 0 ? t('access.daysLeft', { days }) : t('access.lastDay')}</strong>
       </p>
       <p>{t('access.afterEnd', until)}</p>
+      <p>{t('access.browserKeeps')}</p>
     </>
   );
 };
@@ -56,6 +58,7 @@ export const AccountPage = ({
   isNotStorable,
   pending,
   onDeleteLeftovers,
+  statistics,
 }: {
   readonly account: Account;
   /** The newest one. The one of `account` is as old as the sign-in. */
@@ -68,6 +71,7 @@ export const AccountPage = ({
   readonly isNotStorable: (error: unknown) => boolean;
   readonly pending: readonly Leftover[];
   readonly onDeleteLeftovers: (epoch: string) => Promise<void>;
+  readonly statistics: ReactNode;
 }) => {
   const { t, locale } = usePreferences();
   const id = useId();
@@ -164,6 +168,8 @@ export const AccountPage = ({
           <Access access={access} />
         </section>
       )}
+
+      {statistics}
 
       <section className="panel" aria-labelledby={`${id}-export`}>
         <h2 id={`${id}-export`}>{t('server.exportTitle')}</h2>

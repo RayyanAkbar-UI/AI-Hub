@@ -152,6 +152,9 @@ describe.skipIf(!canRunPostgres)('the session of a browser', () => {
   });
 
   describe('deletes an account', () => {
+    /** Without the day on which the server deletes an account that is still in use. */
+    const notesIn = ({ storage }: Profile): readonly string[] =>
+      [...storage.keys()].filter((key) => key.startsWith('ai-hub.server.deletion.'));
     const prepare = async () => {
       const profile = newProfile();
       const tab = await profile.openTab();
@@ -187,7 +190,7 @@ describe.skipIf(!canRunPostgres)('the session of a browser', () => {
       });
       expect(tab.view().status).toBe('signed_in');
       expect(profile.stores.has(epoch)).toBe(true);
-      expect(profile.storage.size).toBe(0);
+      expect(notesIn(profile)).toEqual([]);
       await client.cancel(id);
     });
 
@@ -265,7 +268,7 @@ describe.skipIf(!canRunPostgres)('the session of a browser', () => {
       expect(tab.client().account.epoch).toBe(epoch);
       expect((await tab.client().loadState()).messages).toHaveLength(2);
       expect(tab.session.pending.get()).toEqual([]);
-      expect(profile.storage.size).toBe(0);
+      expect(notesIn(profile)).toEqual([]);
       await tab.session.deleteAccount();
       expect(tab.view()).toEqual({ status: 'signed_out', reason: 'deleted' });
       expect(profile.stores.has(epoch)).toBe(false);
@@ -438,7 +441,7 @@ describe.skipIf(!canRunPostgres)('the session of a browser', () => {
       expect(epochs()).toEqual([]);
       expect([...profile.stores.keys()]).toEqual([third]);
       expect(next.view()).toMatchObject({ status: 'signed_in', account: { epoch: third } });
-      expect(profile.storage.size).toBe(0);
+      expect(notesIn(profile)).toEqual([]);
     });
   });
 

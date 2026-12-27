@@ -64,6 +64,10 @@ const tabTo = async (page: Page, name: string): Promise<void> => {
   throw new Error(`The keyboard does not reach "${name}".`);
 };
 
+/** The page moves the focus to its heading just after it is shown. A key pressed before is lost. */
+const arrive = (page: Page, title: string): Promise<void> =>
+  expect(page.getByRole('heading', { level: 1, name: title })).toBeFocused();
+
 for (const locale of ['id', 'en'] as const) {
   const t = createTranslator(locale);
 
@@ -96,8 +100,10 @@ for (const locale of ['id', 'en'] as const) {
     test('is created, answered and run with the keyboard alone', async ({ page }) => {
       await setUp(page);
       await page.goto('/#schedules');
+      await arrive(page, t('nav.schedules'));
       await tabTo(page, t('schedule.new'));
       await page.keyboard.press('Enter');
+      await arrive(page, t('schedule.new'));
       await tabTo(page, t('schedule.save'));
       await page.keyboard.press('Enter');
       await expect(page.getByRole('status')).toHaveText(t('schedule.savedNotice'));
@@ -106,6 +112,7 @@ for (const locale of ['id', 'en'] as const) {
       await expect(page.getByText(t('schedule.waiting')).first()).toBeVisible();
       await tabTo(page, t('schedule.run'));
       await page.keyboard.press('Enter');
+      await arrive(page, t('workflow.startTitle', { title: 'Laporan' }));
       await tabTo(page, t('workflow.check'));
       await page.keyboard.press('Enter');
       await expect(page.getByRole('heading', { name: t('workflow.planTitle') })).toBeFocused();

@@ -7,9 +7,11 @@ import {
   BETA_LIMITS,
   BudgetStatusSchema,
   FeedbackListSchema,
+  ExportedFeedbackSchema,
   FeedbackSchema,
   HeldReservationListSchema,
   InviteListSchema,
+  OwnFeedbackListSchema,
   ReserveRequestSchema,
   SendFeedbackRequestSchema,
   SettleHeldRequestSchema,
@@ -264,6 +266,16 @@ describe('privacy', () => {
   it('gives an administrator the feedback without the person and the time', () => {
     const item = { id: uuid(1), rating: 4, text: 'Bagus', day: '2026-12-27' };
     expect(accepts(FeedbackListSchema, { feedback: [item] })).toBe(true);
+    const own = { id: uuid(1), rating: 4, text: '', createdAt: at };
+    expect(accepts(OwnFeedbackListSchema, { feedback: [own] })).toBe(true);
+    expect(accepts(OwnFeedbackListSchema, { feedback: [item] })).toBe(false);
+    // Only the export can name the explanation, and never one half of it.
+    const exported = { ...own, consentVersion: 'feedback-1', displayedLocale: 'id' };
+    expect(accepts(ExportedFeedbackSchema, exported)).toBe(true);
+    expect(accepts(ExportedFeedbackSchema, own)).toBe(true);
+    expect(accepts(ExportedFeedbackSchema, { ...own, consentVersion: 'feedback-1' })).toBe(false);
+    expect(accepts(ExportedFeedbackSchema, { ...own, displayedLocale: 'id' })).toBe(false);
+    expect(accepts(OwnFeedbackListSchema, { feedback: [exported] })).toBe(false);
     expect(accepts(FeedbackListSchema, { feedback: [{ ...item, ownerId: uuid(2) }] })).toBe(false);
     expect(accepts(FeedbackListSchema, { feedback: [{ ...item, createdAt: at }] })).toBe(false);
   });

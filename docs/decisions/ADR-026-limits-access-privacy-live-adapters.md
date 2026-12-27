@@ -165,6 +165,7 @@ What a price record looks like is not a shared contract. It stays inside `packag
   - A row that appears when a third person joins the group, or disappears when one leaves, shows that somebody did this kind of task. If only one person did anything that day, the change of the day is theirs.
   - In a group of three, one person can have done almost everything. Two people of a group who tell each other what they did know the rest.
   - An administrator who redeems invites for themselves can fill a group with their own accounts.
+  - The administrator also sees the budget as it is now, the exact time of held credits and the exact end of each access. In a small group, that can show when somebody works.
   - So these totals protect against a casual look. They are not anonymous in the strict sense, and the texts of a real test have to say that.
 
 **Feedback**
@@ -189,7 +190,7 @@ What a price record looks like is not a shared contract. It stays inside `packag
 
 **Not covered**
 
-- The browser of the person keeps its conversations after the server has deleted the account. The page has to delete them, and the person can do it with the data of the browser.
+- The browser of the person keeps its conversations after the server has deleted the account. Step A2 of P6-04 offers to delete them.
 - The deletion does not reach copies of the database, such as backups. There are none today. They belong to the decision about hosting.
 - If a page repeats an old request to agree after the person has withdrawn in another one, the consent begins again, with nothing counted before. The account shows it, and it can be withdrawn again.
 
@@ -206,7 +207,20 @@ What a price record looks like is not a shared contract. It stays inside `packag
 - Every reason in `details.reason` has a text. A test compares the list of the page with the list of the server.
 - **A refusal for credits names both limits**, the own one and the one for everyone, because the server does not say which one it was.
 - **A step of a workflow keeps only the code of its failure, not the reason.** For `QUOTA_EXCEEDED` it therefore names all three possible causes: the own credits, the limit for everyone and 3 unfinished tasks. For `FORBIDDEN` it names the end of the access if the access has ended. The contract stays as it is.
-- The page does not say yet that the server deletes content by itself. That comes with step A2.
+
+### Step A2: statistics, feedback, totals and the deletion
+
+- **Nothing about statistics or feedback is sent before a click.** Statistics are a panel on the account page and nowhere else. "No" sends nothing, because nothing changes. Both answers look the same. Switching off needs no second question, so that it is as easy as switching on. A test looks at the requests.
+- The texts that the person reads have the versions `statistics-1` and `feedback-1`. They say what these totals can't promise: the administrator also sees how many people agreed, and a change in the totals can give a hint about one person.
+- An administrator gets neither the question nor the form, because no total ever includes them. Before the first consent the account page says so in one line.
+- **Contract 2.11.0 adds `GET /feedback`** with `OwnFeedbackList`. Without it, the page would need the whole export with all files to show a person what they have sent. Only the owner gets it, also after the end of the access. **The export can name the version and the language of the explanation beside each piece of feedback** (`consentVersion`, `displayedLocale`), because the server stores them. The page asks for them with `include=feedback-explanation`. Without that, the answer is exactly the one of 2.10.0, so a page that is still open from before can export, also after the end of an access. The new page can also read the answer of an older server.
+- **A broken database connection no longer ends the server.** Every connection has a listener for as long as it lives. The request that used it fails, and the next one gets another connection. A test breaks 40 of each role during parallel requests and checks the ledger afterwards. The connection that holds the place of the server is the exception, as before: the server stops without it.
+- A sign-in that meets the deletion of its account gets the same refusal as for an unknown account.
+- The page chooses the ID of a feedback and keeps it while the rating and the words stay the same. So the same feedback is stored once although its answer was lost, and changed words get a new ID.
+- Beside the totals the page says that only finished days in UTC count, that small groups are not shown, and that tasks with held credits count as 0.
+- **The text of the consent to the test is `local-server-5`.** It names statistics, feedback, the deletion 30 days after the access and what stays. Accounts that exist already are not asked again. This is acceptable only because all of them are invented: **a real test has to ask everybody again when the meaning changes.**
+- **The deletion by the server does not reach the browser.** The server answers for a deleted account as for a session that is over or an unknown address, and it stays like that, because another answer would tell strangers who had an account. So the browser remembers the random number of each account that was open in it, with the day of its deletion, and nothing else. After that day the entrance offers to delete what is left. Nothing goes without the person, because the clock of the computer can be wrong and this can be the only copy. A sign-in that works, or a clock that is right again, makes the offer disappear. Both values are forgotten with the data.
+- Not covered: a browser that was not opened after this version came does not know the day, and one that cannot store it does not offer anything. The data can still be deleted with the data of the browser.
 
 ## Order of the work
 

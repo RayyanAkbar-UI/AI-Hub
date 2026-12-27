@@ -49,7 +49,7 @@ export interface RunService {
 export interface ExtraPage {
   readonly view: ExtraView;
   readonly icon: LucideIcon;
-  readonly label: 'nav.credits' | 'nav.account' | 'nav.admin';
+  readonly label: 'nav.credits' | 'nav.account' | 'nav.feedback' | 'nav.admin';
   readonly content: ReactNode;
 }
 

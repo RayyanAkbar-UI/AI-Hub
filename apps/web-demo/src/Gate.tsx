@@ -23,7 +23,7 @@ import { usePreferences } from './preferences.tsx';
 import { LanguageChoice, ThemeChoice } from './Segmented.tsx';
 
 /** Stored with the account. Change it whenever the meaning of the consent text changes. */
-const CONSENT_VERSION = 'local-server-4';
+const CONSENT_VERSION = 'local-server-5';
 
 type PlainText = Extract<MessageKey, `server.${string}` | `error.${string}`>;
 type GateText = Exclude<
@@ -35,6 +35,8 @@ type GateText = Exclude<
   | 'server.accountConsentAt'
   | 'server.localLeft'
   | 'server.localUnconfirmed'
+  | 'server.localPast'
+  | 'server.consentBody'
 >;
 
 /** The entrance and every other screen without a workspace. It says that all is simulated. */
@@ -384,7 +386,7 @@ const Consent = ({ error }: { readonly error: GateText | undefined }) => {
   return (
     <div className="consent">
       <h3>{t('server.consentTitle')}</h3>
-      <p id={`${id}-body`}>{t('server.consentBody')}</p>
+      <p id={`${id}-body`}>{t('server.consentBody', { after: BETA_LIMITS.contentDays })}</p>
       <label className="checkbox">
         <input
           type="checkbox"

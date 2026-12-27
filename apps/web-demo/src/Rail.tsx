@@ -253,7 +253,8 @@ export const Rail = ({
         label={t('nav.settings')}
         current={route.view === 'settings'}
       />
-      <FeedbackButton />
+      {/* The questionnaire of the demo. The local server has a page for feedback. */}
+      {extraPages.length === 0 && <FeedbackButton />}
       {state && state.conversations.length > 0 && (
         <div className="rail-conversations">
           <p className="rail-heading">{t('nav.conversations')}</p>
