@@ -14,6 +14,7 @@ import {
   isSensitiveAddress,
   isSensitiveForm,
   isSensitiveLink,
+  isSensitiveName,
   looksLikeCardNumber,
 } from './sensitive.ts';
 
@@ -52,12 +53,17 @@ const withValues = (action: string, values: readonly FormValue[]): string => {
   return url.href;
 };
 
+const plain = (text: string): string => text.replace(/\s+/g, ' ').trim();
+/** Capital letters can come from the style of the page. */
+const isSameName = (one: string, other: string): boolean =>
+  plain(one).toLowerCase() === plain(other).toLowerCase();
+
 const prepared = ({ element, form }: ElementFacts, { action, values }: FormFacts): PreparedForm => {
   // Two fields can have the same name, so each value takes the next field that fits.
   const open = [...(form?.controls ?? [])];
   return {
     destination: action,
-    button: (element.text || element.value).replace(/\s+/g, ' ').trim(),
+    button: plain(element.shown),
     fields: values.map(([name, value]) => {
       const index = open.findIndex((control) => control.name === name && control.value === value);
       const [control] = index < 0 ? [] : open.splice(index, 1);
@@ -152,7 +158,8 @@ export const createSession = async (
     const link = await only(page.getByRole('link', { name: target, exact: true }));
     if (!link) return failed('not_found');
     const facts = await inspect(link);
-    if (isSensitiveLink(facts)) return blocked('sensitive_action');
+    // The browser can take the name from a picture or a style, which `facts` does not have.
+    if (isSensitiveName(target) || isSensitiveLink(facts)) return blocked('sensitive_action');
     const { href, writtenHref } = facts.element;
     if (!isAllowed(writtenHref, href, facts.address)) return blocked('address_not_allowed');
     // The address is opened as if it had been typed. The link itself is never pressed.
@@ -165,7 +172,11 @@ export const createSession = async (
     );
     if (!field) return failed('not_found');
     const { element, ...facts } = await inspect(field);
-    if (isSensitiveForm({ element, ...facts }) || looksLikeCardNumber(value)) {
+    if (
+      isSensitiveName(target) ||
+      isSensitiveForm({ element, ...facts }) ||
+      looksLikeCardNumber(value)
+    ) {
       return blocked('sensitive_action');
     }
     if (!TEXT_FIELDS.has(element.type) || !(await field.isEditable())) return failed('page_error');
@@ -200,7 +211,7 @@ export const createSession = async (
     if (!button) return failed('not_found');
     const facts = await inspect(button);
     const { form, element } = facts;
-    if (isSensitiveForm(facts)) return blocked('sensitive_action');
+    if (isSensitiveName(target) || isSensitiveForm(facts)) return blocked('sensitive_action');
     if (!form || !['submit', 'image'].includes(element.type)) return failed('not_found');
     if (!isAllowed(form.writtenAction, form.action, facts.address)) {
       return blocked('address_not_allowed');
@@ -212,6 +223,8 @@ export const createSession = async (
       ['', '_self'].includes(form.target.toLowerCase()) &&
       ['', 'utf-8'].includes(form.charset.trim().toLowerCase());
     if (!isPlain || !form.isValid) return failed('page_error');
+    // The person has to be asked about the button that the browser found, by the name that it shows.
+    if (!isSameName(element.shown, target)) return failed('page_error');
     ready = { button, facts };
     return prepared(facts, form);
   };
