@@ -42,11 +42,18 @@ export const adoptPreferences = (stores: PreferenceStores, epoch: PreferenceEpoc
   document.documentElement.dataset.theme = stores.theme.get();
 };
 
-/** Other texts for the same places. Both need the same parameters. */
-export type Replacements = {
-  readonly [K in MessageKey]?: {
-    [R in MessageKey]: ParamsFor<K> extends ParamsFor<R> ? R : never;
-  }[MessageKey];
+/** Other texts for the same places. `Fitting` checks that each needs the same parameters. */
+export type Replacements = Readonly<Partial<Record<MessageKey, MessageKey>>>;
+
+/** The same replacements, without those that need other parameters. Compares only listed keys. */
+export type Fitting<M> = {
+  readonly [K in keyof M]: K extends MessageKey
+    ? M[K] extends MessageKey
+      ? ParamsFor<K> extends ParamsFor<M[K]>
+        ? M[K]
+        : never
+      : never
+    : never;
 };
 
 const NO_REPLACEMENTS: Replacements = {};
@@ -90,7 +97,7 @@ export const PreferencesProvider = ({
   const t = useMemo((): Translate => {
     const translate = createTranslator(locale);
     return (key, ...args) =>
-      // The type of `Replacements` makes sure that the parameters fit.
+      // The type `Fitting` makes sure that the parameters fit.
       translate((replacements[key] ?? key) as typeof key, ...args);
   }, [locale, replacements]);
 

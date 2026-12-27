@@ -10,6 +10,7 @@ import {
   type Estimate,
   type LocalState,
   type Locale,
+  type MediaOptions,
   type ModelDescriptor,
   type OutputFormat,
   type RoutePreference,
@@ -60,7 +61,9 @@ const capabilitiesOf = (taskType: TaskType, format: OutputFormat | null): Capabi
     case 'research':
       return ['search'];
     case 'studio':
-      return [format === 'video' ? 'video_output' : 'image_output'];
+      return [
+        format === 'video' ? 'video_output' : format === 'audio' ? 'audio_out' : 'image_output',
+      ];
     case 'agent':
       return ['computer'];
     case 'code':
@@ -74,11 +77,8 @@ const capabilitiesOf = (taskType: TaskType, format: OutputFormat | null): Capabi
   }
 };
 
-/** `audio` is in the contract, but no service makes it yet. */
 export const formatsOf = (taskType: TaskType): readonly OutputFormat[] =>
-  taskType === 'create' || taskType === 'studio'
-    ? OUTPUT_FORMATS[taskType].filter((format) => format !== 'audio')
-    : [];
+  taskType === 'create' || taskType === 'studio' ? OUTPUT_FORMATS[taskType] : [];
 
 export const samplePrompts = (sample: DemoSample): readonly string[] =>
   (['id', 'en'] as const).map((locale) => createTranslator(locale)(`sample.${sample}`));
@@ -107,6 +107,9 @@ export const chosenModel = (
 export const isSuggestionChanged = (error: unknown): boolean =>
   error instanceof AiHubError && error.data.details.reason === 'suggestion_changed';
 
+export const isBrowserMissing = (error: unknown): boolean =>
+  error instanceof AiHubError && error.data.details.reason === 'browser_not_installed';
+
 /** Choices on the screen that are not part of the stored draft. */
 export interface TaskOptions {
   readonly taskType: TaskType;
@@ -119,6 +122,8 @@ export interface TaskOptions {
   /** Checks the answer. Only for a question to one model. */
   readonly reviewModelId?: string | null;
   readonly outputFormat: OutputFormat | null;
+  /** Number and shape, or length. Only for a format of the task type `studio`. */
+  readonly media?: MediaOptions | undefined;
   /** A sample file. */
   readonly attachmentId: Uuid | null;
   /** Files of the project that the person has chosen one by one. */
@@ -166,6 +171,7 @@ export const buildRequest = ({
     isTemporary,
     suggested,
     reviewModelId,
+    media,
   } = options;
   const severalModels = taskType === 'compare' || taskType === 'council';
   return {
@@ -185,6 +191,7 @@ export const buildRequest = ({
     ...(demoSample && { demoSample }),
     attachmentIds: [...(attachmentId ? [attachmentId] : []), ...fileIds],
     ...(outputFormat && { outputFormat }),
+    ...(media && { media }),
     memoryScope: useNotes ? 'project' : 'none',
     // Never of a newer state, so that a task never uses data under a consent nobody saw.
     ...((useNotes || fileIds.length > 0 || instructionId) &&

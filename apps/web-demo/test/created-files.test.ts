@@ -43,6 +43,7 @@ const createdWith = (...items: Artifact[]): Files['created'] => ({
   download: unused,
   remove: unused,
   preview: unused,
+  read: unused,
 });
 
 describe.each(['id', 'en'] as const)('created files in %s', (locale) => {
@@ -163,7 +164,7 @@ describe.each(['id', 'en'] as const)('created files in %s', (locale) => {
       kind: 'ended',
       ending: { kind: 'error', code: 'store_full' },
       credits: { used: 0, released: 10, held: 0 },
-      hasMissedAction: false,
+      openAction: null,
     } as const;
     expect(noticeText(t, notice)).toBe(
       `${t('created.storeFull')} ${t('server.runCredits', { used: 0, released: 10 })}`,

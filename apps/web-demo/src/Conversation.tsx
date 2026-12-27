@@ -14,9 +14,20 @@ import type { Branch } from './branches.ts';
 import { stageText } from './demo-text.ts';
 import { useFiles } from './files.ts';
 import { usePreferences } from './preferences.tsx';
+import { ReadAloud } from './ReadAloud.tsx';
+import { plainText } from './plain-text.ts';
 import { QuestionActions, QuestionEditor } from './Question.tsx';
+import { BrowserLog, CheckedSources, ScreenshotsStay } from './TaskLog.tsx';
 import { UsedContext } from './UsedContext.tsx';
-import { creditsIn, groupMessages, textOf, type ActiveRun, type LiveAnswer } from './run-view.ts';
+import {
+  creditsIn,
+  groupMessages,
+  isReport,
+  isReportTask,
+  textOf,
+  type ActiveRun,
+  type LiveAnswer,
+} from './run-view.ts';
 
 const Sources = ({ citations }: { readonly citations: readonly Citation[] }) => {
   const { t } = usePreferences();
@@ -27,11 +38,17 @@ const Sources = ({ citations }: { readonly citations: readonly Citation[] }) => 
       <ol>
         {citations.map((citation) => (
           <li key={citation.id}>
-            <span>{citation.linkedClaim}</span>
+            <span>{plainText(citation.linkedClaim)}</span>
             {/* Text and not a link, because the address of a sample source is invented. */}
             <span className="helper">
-              {citation.title} · <span className="mono">{citation.sourceUrl}</span>
+              {plainText(citation.title)} ·{' '}
+              <span className="mono">{plainText(citation.sourceUrl)}</span>
             </span>
+            {citation.excerpt !== undefined && (
+              <span className="helper">
+                {t('research.passage', { text: plainText(citation.excerpt) })}
+              </span>
+            )}
           </li>
         ))}
       </ol>
@@ -78,7 +95,10 @@ const AnswerNote = ({
 const classOf = (stage: AnswerStage | null | undefined): string =>
   stage === 'review' ? 'message message-assistant message-review' : 'message message-assistant';
 
-/** Saved text is shown as it was written. Only the labels around it are localized. */
+/**
+ * Saved text is shown as it was written, except that a report names what no one sees. Only the labels
+ * around it are localized.
+ */
 export const MessageCard = ({
   message,
   state,
@@ -102,6 +122,14 @@ export const MessageCard = ({
       ? citations.filter((citation) => citation.id === part.citationId)
       : [],
   );
+  const log = message.contentParts.flatMap((part) =>
+    part.type === 'browser_step' ? [part.step] : [],
+  );
+  const checked = message.contentParts.flatMap((part) =>
+    part.type === 'source_check' ? [part.source] : [],
+  );
+  const screenshots = new Set(log.map(({ screenshotId }) => screenshotId));
+  const isFromOutside = isReport(message);
   const time = (
     <time dateTime={message.createdAt}>{formatTimestamp(locale, message.createdAt)}</time>
   );
@@ -127,7 +155,7 @@ export const MessageCard = ({
       {editor || (
         <p className="message-text">
           {message.contentParts.map((part, index) => {
-            if (part.type === 'text') return part.text;
+            if (part.type === 'text') return isFromOutside ? plainText(part.text) : part.text;
             if (part.type !== 'citation_ref') return null;
             const number = cited.findIndex(({ id }) => id === part.citationId) + 1;
             return number > 0 ? <sup key={index}>[{number}]</sup> : null;
@@ -137,7 +165,10 @@ export const MessageCard = ({
       {message.contentParts.map((part, index) => {
         switch (part.type) {
           case 'artifact_ref':
-            return <ArtifactReference key={index} id={part.artifactId} />;
+            // A screenshot stands at its step.
+            return screenshots.has(part.artifactId) ? null : (
+              <ArtifactReference key={index} id={part.artifactId} />
+            );
           case 'attachment_ref': {
             const isIt = ({ id }: { readonly id: Uuid }): boolean => id === part.fileId;
             const file = samples.find(isIt) ?? stored?.find(isIt);
@@ -152,7 +183,7 @@ export const MessageCard = ({
           case 'tool_call_result':
             return (
               <p key={index} className="helper">
-                <strong>{t(`tool.${part.outcome}`)}</strong> {part.summary}
+                <strong>{t(`tool.${part.outcome}`)}</strong> {plainText(part.summary)}
               </p>
             );
           default:
@@ -163,7 +194,13 @@ export const MessageCard = ({
         <AnswerNote stage={message.stage ?? null} hasFailed={message.ending === 'failed'} />
       )}
       <Sources citations={cited} />
+      <CheckedSources sources={checked} />
+      <BrowserLog log={log} />
+      {message.ending && log.some(({ screenshotId }) => screenshotId !== null) && (
+        <ScreenshotsStay />
+      )}
       {message.usedContext && <UsedContext items={message.usedContext} state={state} />}
+      {message.role === 'assistant' && <ReadAloud id={message.id} text={textOf(message)} />}
       {actions}
     </article>
   );
@@ -172,7 +209,10 @@ export const MessageCard = ({
 const LiveCard = ({
   answer,
   modelName,
+  isFromOutside,
 }: {
+  /** The text of a report. */
+  readonly isFromOutside: boolean;
   readonly answer: LiveAnswer;
   readonly modelName: string;
 }) => {
@@ -189,7 +229,7 @@ const LiveCard = ({
           t('run.running')
         ) : null}
       </AnswerMeta>
-      <p className="message-text">{answer.text}</p>
+      <p className="message-text">{isFromOutside ? plainText(answer.text) : answer.text}</p>
       <AnswerNote stage={answer.stage} hasFailed={answer.status === 'failed'} />
     </article>
   );
@@ -204,7 +244,10 @@ const Progress = ({ run }: { readonly run: ActiveRun }) => {
       <p className="sources-title">{t('run.steps')}</p>
       <ol aria-live="polite">
         {run.steps.map((step, index) => {
-          const isCurrent = index === run.steps.length - 1 && step.kind === 'progress';
+          const isCurrent =
+            index === run.steps.length - 1 &&
+            step.kind === 'progress' &&
+            (step.total === null || step.completed !== step.total);
           return (
             <li key={index}>
               {isCurrent ? (
@@ -219,10 +262,13 @@ const Progress = ({ run }: { readonly run: ActiveRun }) => {
                 {step.kind === 'progress' && step.completed !== null && step.total !== null && (
                   <span className="helper">
                     {' '}
-                    {t('run.step', {
-                      current: Math.min(step.completed + 1, step.total),
-                      total: step.total,
-                    })}
+                    {/* The parts of media are counted when they are finished. */}
+                    {step.stage === 'rendering'
+                      ? t('media.finished', { done: step.completed, total: step.total })
+                      : t('run.step', {
+                          current: Math.min(step.completed + 1, step.total),
+                          total: step.total,
+                        })}
                   </span>
                 )}
               </span>
@@ -359,15 +405,20 @@ export const Conversation = ({
               key={answer.messageId}
               answer={answer}
               modelName={modelName(answer.modelId)}
+              isFromOutside={isReportTask(run.taskType)}
             />
           ))}
         </div>
       )}
       <Progress run={run} />
-      {run.artifacts.map((artifact) => (
-        <ArtifactReference key={artifact.id} id={artifact.id} arrived={artifact} />
-      ))}
+      <BrowserLog plan={run.plan} log={run.log} arrived={run.artifacts} />
+      {run.artifacts
+        .filter(({ id: file }) => run.log.every(({ screenshotId }) => screenshotId !== file))
+        .map((artifact) => (
+          <ArtifactReference key={artifact.id} id={artifact.id} arrived={artifact} />
+        ))}
       <Sources citations={run.citations} />
+      <CheckedSources sources={run.sources} />
       {run.usedContext && <UsedContext items={run.usedContext} state={state} />}
       <div ref={liveEndRef} className="live-end" />
     </li>

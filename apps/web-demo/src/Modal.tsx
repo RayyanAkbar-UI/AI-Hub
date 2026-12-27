@@ -22,6 +22,8 @@ export const Modal = ({
   useLayoutEffect(() => {
     const element = dialog.current;
     element?.showModal();
+    // The first button has the focus, but a long dialog is read from its beginning.
+    if (element) element.scrollTop = 0;
     return () => element?.close();
   }, []);
   return (

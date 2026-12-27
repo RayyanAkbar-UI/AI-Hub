@@ -115,6 +115,7 @@ for (const locale of ['id', 'en'] as const) {
       ['documents', 'sales_report', 'pdf', 'img'],
       ['studio', 'tasting_poster', 'image', 'img'],
       ['studio', 'tasting_poster', 'video', 'video'],
+      ['studio', 'tasting_poster', 'audio', 'audio'],
     ] as const) {
       test(`${view} makes a ${format} file that can be seen and downloaded`, async ({ page }) => {
         await open(page, locale, view);
@@ -134,12 +135,14 @@ for (const locale of ['id', 'en'] as const) {
             media.evaluate((element) =>
               element instanceof HTMLVideoElement
                 ? element.videoWidth
-                : (element as HTMLImageElement).naturalWidth,
+                : element instanceof HTMLAudioElement
+                  ? element.duration * 100
+                  : (element as HTMLImageElement).naturalWidth,
             ),
           )
           .toBeGreaterThan(100);
         await showsNoOverflow(page);
-        if (format === 'docx' || tag === 'video') await passesAxe(page, locale);
+        if (format === 'docx' || tag === 'video' || tag === 'audio') await passesAxe(page, locale);
         const download = page.waitForEvent('download');
         await file.locator('.button-row .button').last().click();
         expect((await download).suggestedFilename()).toMatch(/\.\w{3,4}$/);

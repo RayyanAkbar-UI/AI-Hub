@@ -36,6 +36,8 @@ ADR-023 fixes the actions, the limits and the approval of a browser task. It lea
 - The approval shows the destination, the button and **every** value, also those that the page hides, with the real name of each field. A form that is too large to be shown is refused.
 - After the approval, the page, the form and its values have to be the same as before. What the browser then sends is compared once more with what was approved. If anything differs, nothing arrives.
 - Signing in, passwords, codes, uploads, payments, purchases, transfers and deletions are refused, also with an approval. The rules read the real element, its whole form, the headings and the address, in Indonesian and English, and not the plan. **In doubt they refuse**, so a harmless form can be refused as well.
+- **The name of a link, a field or a button is checked as the browser found it.** It can come from a picture or a style of the page. A button that shows no text, or another one than this name, is not asked about, because the approval could not say what it does. The value of a button counts as shown only for an `input` of the types submit, button and reset. Text that is transparent, too small or outside the button does not count. Words such as `hapus` and `pay` also count with their usual beginnings and ends, and a value that the page hides counts too (findings QA-G5-01, corrected on 2026-12-26).
+- If the site does not answer in time, the form may have arrived all the same. The report says so (QA-G5-02).
 - The 120 seconds count only while the browser works, and one action has 10 seconds.
 
 ### Screenshots
@@ -63,13 +65,14 @@ ADR-023 fixes the actions, the limits and the approval of a browser task. It lea
 
 ## Limits
 
-- The rules for sensitive forms read words and properties of a page. They cannot understand every page, for example text inside a picture. They are enough for the practice site and **not for real websites**, which need an independent security review and a stronger separation first (ADR-023).
+- The rules for sensitive forms read words and properties of a page. They cannot understand every page, for example text inside a picture, a sentence next to the form that only describes a payment, a word that is not in the list, the description of a picture inside the form, a description for screen readers, the chosen entry of a list, a style that shows a text which is not part of a name, or a text on a button in the color of its background. The approval still shows every value. They are enough for the practice site and **not for real websites**, which need an independent security review and a stronger separation first (ADR-023).
 - The browser runs as the same user as the server. An error in the browser itself is not contained by AI Hub.
 - Rules that a company sets for its browsers on a computer apply here as well.
 - If the server is ended by force, the profile of that moment can stay in the folder for temporary files. It holds only practice pages.
 - Only the texts of a page are read. There are no scripts, so a page that needs them stays empty.
 - Tested on Linux with Chrome. **Not tested on Windows or macOS.**
-- The page has no screens for this until P5-03.
+- While one tab carries a task, another open tab does not show its plan, pause or question. It shows them after the first tab is closed, and the stored log is the same everywhere (step C of P5-03).
+- The page names every invisible character, such as `[U+202E]`, in what a page, a form or a model wrote: values, addresses, passages, claims and the text of a research or browser report, live and stored. Lines stay lines. The exported file names them in the text of a report, and replaces them by a space in its lists.
 
 ## Rollback
 

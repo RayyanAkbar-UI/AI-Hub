@@ -5,8 +5,9 @@ import {
   type DocumentBlock,
 } from '@ai-hub/contracts';
 import { Info } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { CreatedFiles } from './files.ts';
+import { Media } from './Media.tsx';
 import { usePreferences } from './preferences.tsx';
 
 const SECTION_LEVEL = 3;
@@ -142,22 +143,14 @@ export const PreviewContent = ({
   );
 };
 
-export const CreatedPreview = ({
-  artifact,
-  load,
-}: {
-  readonly artifact: Artifact;
-  readonly load: CreatedFiles['preview'];
-}) => {
-  const { t } = usePreferences();
-  const [content, setContent] = useState<ArtifactPreview | 'failed' | 'deleted' | null>(null);
-  const { id } = artifact;
-
+/** What was loaded for a file, or why there is nothing. */
+const useLoaded = <T extends object>(load: () => Promise<T>): T | 'failed' | 'deleted' | null => {
+  const [content, setContent] = useState<T | 'failed' | 'deleted' | null>(null);
   useEffect(() => {
     let ignore = false;
-    load(id).then(
-      (preview) => {
-        if (!ignore) setContent(preview);
+    load().then(
+      (loaded) => {
+        if (!ignore) setContent(loaded);
       },
       (error: unknown) => {
         const isGone = error instanceof AiHubError && error.data.code === 'INVALID_INPUT';
@@ -167,20 +160,68 @@ export const CreatedPreview = ({
     return () => {
       ignore = true;
     };
-  }, [id, load]);
+  }, [load]);
+  return content;
+};
 
-  if (content === null || typeof content === 'string') {
-    return (
-      <p role="status" className="preview helper">
-        {t(
-          content === null
-            ? 'created.previewLoading'
-            : content === 'deleted'
-              ? 'created.deleted'
-              : 'created.previewFailed',
-        )}
-      </p>
-    );
-  }
+const NoPreview = ({ reason }: { readonly reason: 'failed' | 'deleted' | null }) => {
+  const { t } = usePreferences();
+  return (
+    <p role="status" className="preview helper">
+      {t(
+        reason === null
+          ? 'created.previewLoading'
+          : reason === 'deleted'
+            ? 'created.deleted'
+            : 'created.previewFailed',
+      )}
+    </p>
+  );
+};
+
+export const CreatedPreview = ({
+  artifact,
+  load,
+}: {
+  readonly artifact: Artifact;
+  readonly load: CreatedFiles['preview'];
+}) => {
+  const { id } = artifact;
+  const content = useLoaded(useCallback(() => load(id), [id, load]));
+  if (content === null || typeof content === 'string') return <NoPreview reason={content} />;
   return <PreviewContent artifact={artifact} preview={content} />;
+};
+
+/** An image, a video or a sound, and what the server says about it. It never plays by itself. */
+export const CreatedMedia = ({
+  artifact,
+  load,
+  read,
+}: {
+  readonly artifact: Artifact;
+  readonly load: CreatedFiles['preview'];
+  readonly read: CreatedFiles['read'];
+}) => {
+  const { t } = usePreferences();
+  const { id, displayName: name } = artifact;
+  const content = useLoaded(
+    useCallback(async () => {
+      const [{ bytes }, { sections }] = await Promise.all([read(id), load(id)]);
+      const facts = sections.flatMap(({ blocks }) =>
+        blocks.flatMap((block) => (block.type === 'paragraph' ? [block.text] : [])),
+      );
+      return { bytes, facts };
+    }, [id, load, read]),
+  );
+  if (content === null || typeof content === 'string') return <NoPreview reason={content} />;
+  return (
+    <figure className="created-media">
+      <Media
+        mime={artifact.mime}
+        bytes={content.bytes}
+        label={t('artifact.previewAlt', { name })}
+      />
+      <figcaption className="helper">{content.facts.join(' ')}</figcaption>
+    </figure>
+  );
 };

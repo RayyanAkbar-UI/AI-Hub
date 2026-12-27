@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { About } from './About.tsx';
 import { ApprovalDialog } from './ApprovalDialog.tsx';
 import type { ExtraPage, Extension } from './extension.ts';
+import { useBrowserVoice, VoiceContext } from './voice.ts';
 import { FilesContext, type CreatedFiles } from './files.ts';
 import { Header } from './Header.tsx';
 import { isErrorNotice, noticeText } from './notice-text.ts';
@@ -13,7 +14,7 @@ import { ConversationList, newestFirst, Rail } from './Rail.tsx';
 import { navigate, onMoved, parseRoute, useHash } from './route.ts';
 import { ScheduleQuestions, SchedulesPage } from './SchedulesPage.tsx';
 import { SettingsPage } from './SettingsPage.tsx';
-import { StopBar } from './StopBar.tsx';
+import { TaskBar } from './TaskBar.tsx';
 import { TaskPage } from './TaskPage.tsx';
 import { VIEW_TASK, viewOfTask } from './task-request.ts';
 import { useSchedules } from './use-schedules.ts';
@@ -132,7 +133,7 @@ export const App = ({
     [clearNotice],
   );
 
-  const { stop } = workspace;
+  const { stop, pausing } = workspace;
   const running = run !== null;
   useEffect(() => {
     if (!running) return;
@@ -143,6 +144,14 @@ export const App = ({
     document.addEventListener('keydown', stopOnEscape);
     return () => document.removeEventListener('keydown', stopOnEscape);
   }, [running, stop]);
+
+  // Only what this tab carries on. A task of another tab goes on there.
+  const hasSeveral = workflows.countHere + (running ? 1 : 0) > 1;
+  const stopAll = (): void => {
+    stop();
+    workflows.stopHere();
+  };
+  const pausedUntil = run?.pausedUntil ?? null;
 
   const stored = client.files ? state?.files : undefined;
   const { downloadCreated, deleteCreated, gone } = workspace;
@@ -155,6 +164,7 @@ export const App = ({
       download: downloadCreated,
       remove: deleteCreated,
       preview: (id) => store.previewArtifact(id),
+      read: (id) => store.downloadArtifact(id),
     };
   }, [client, createdItems, downloadCreated, deleteCreated]);
   const files = useMemo(
@@ -168,6 +178,8 @@ export const App = ({
     }),
     [samples, stored, created, gone, download, client],
   );
+
+  const voice = useBrowserVoice(state?.epoch);
 
   const onDelete = (id: Uuid): void => void workspace.deleteConversation(id);
   const onReset = (): void => {
@@ -209,178 +221,198 @@ export const App = ({
   };
 
   return (
-    <FilesContext value={files}>
-      <a
-        className="skip-link"
-        href="#main"
-        onClick={(event) => {
-          // The fragment of the address names the view, so it must not change.
-          event.preventDefault();
-          main.current?.focus();
-        }}
-      >
-        {t('app.skipToContent')}
-      </a>
-      <Header
-        credits={state?.simulatedCreditBalance ?? null}
-        // The introduction has its own. While loading, one here would vanish under the focus.
-        showLanguage={!((state || isLoading) && route.view === 'chat' && intro === 'pending')}
-        railOpen={railOpen}
-        onToggleRail={() => setRailOpen(!railOpen)}
-      />
-      <div className="layout" data-rail={railOpen ? 'open' : 'closed'}>
-        <Rail
-          route={route}
-          conversationId={conversationId}
-          state={state}
-          open={railOpen}
-          extraPages={extraPages}
-          hasWorkflows={client.workflows !== undefined}
-          hasSchedules={client.schedules !== undefined}
-          onDelete={onDelete}
+    <VoiceContext value={voice}>
+      <FilesContext value={files}>
+        <a
+          className="skip-link"
+          href="#main"
+          onClick={(event) => {
+            // The fragment of the address names the view, so it must not change.
+            event.preventDefault();
+            main.current?.focus();
+          }}
+        >
+          {t('app.skipToContent')}
+        </a>
+        <Header
+          credits={state?.simulatedCreditBalance ?? null}
+          // The introduction has its own. While loading, one here would vanish under the focus.
+          showLanguage={!((state || isLoading) && route.view === 'chat' && intro === 'pending')}
+          railOpen={railOpen}
+          onToggleRail={() => setRailOpen(!railOpen)}
         />
-        <main id="main" ref={main} tabIndex={-1}>
-          {extension?.banner}
-          {/* Always present, so screen readers announce each change. */}
-          <div role="status" className={isErrorNotice(notice) ? 'status status-error' : 'status'}>
-            {isErrorNotice(notice) && <CircleAlert size={16} aria-hidden="true" />}
-            {notice ? noticeText(t, notice) : run ? t('run.running') : null}
-            {!state && !notice && t('app.loading')}
-          </div>
+        <div className="layout" data-rail={railOpen ? 'open' : 'closed'}>
+          <Rail
+            route={route}
+            conversationId={conversationId}
+            state={state}
+            open={railOpen}
+            extraPages={extraPages}
+            hasWorkflows={client.workflows !== undefined}
+            hasSchedules={client.schedules !== undefined}
+            onDelete={onDelete}
+          />
+          <main id="main" ref={main} tabIndex={-1}>
+            {extension?.banner}
+            {/* Always present, so screen readers announce each change. */}
+            <div role="status" className={isErrorNotice(notice) ? 'status status-error' : 'status'}>
+              {isErrorNotice(notice) && <CircleAlert size={16} aria-hidden="true" />}
+              {notice
+                ? noticeText(t, notice)
+                : run
+                  ? t(
+                      pausedUntil !== null
+                        ? 'pause.on'
+                        : pausing?.isAsked
+                          ? 'pause.waiting'
+                          : 'run.running',
+                    )
+                  : null}
+              {!state && !notice && t('app.loading')}
+            </div>
 
-          {state && draft && Selection && (
-            <Selection
-              question={isTemporary ? temporary.draft.text : draft.text}
-              onUse={useSelection}
-              onDismiss={focusQuestion}
-            />
-          )}
+            {state && draft && Selection && (
+              <Selection
+                question={isTemporary ? temporary.draft.text : draft.text}
+                onUse={useSelection}
+                onDismiss={focusQuestion}
+              />
+            )}
 
-          {/* The views with a composer have their own stop button. */}
-          {running && !('conversation' in route) && !isTemporary && <StopBar onStop={stop} />}
+            {/* The views with a composer have their own stop button, which is enough for a short task. */}
+            {(pausing || hasSeveral || (running && !('conversation' in route) && !isTemporary)) && (
+              <TaskBar
+                onStop={running ? stop : undefined}
+                pausing={pausing}
+                pausedUntil={pausedUntil}
+                onStopAll={hasSeveral ? stopAll : undefined}
+              />
+            )}
 
-          {state && client.schedules && (
-            <ScheduleQuestions route={route} state={state} schedules={schedules} />
-          )}
+            {state && client.schedules && (
+              <ScheduleQuestions route={route} state={state} schedules={schedules} />
+            )}
 
-          {state && route.view !== 'workflows' && (
-            <WorkflowBanner runs={state.workflowRuns} workflows={workflows} />
-          )}
+            {state && route.view !== 'workflows' && (
+              <WorkflowBanner runs={state.workflowRuns} workflows={workflows} />
+            )}
 
-          {state && temporary && !isTemporary && <TemporaryBanner temporary={temporary} />}
+            {state && temporary && !isTemporary && <TemporaryBanner temporary={temporary} />}
 
-          {!state && (
-            <>
-              <h1>{t('home.title')}</h1>
-              {notice?.kind === 'error' && notice.code === 'storage' && (
-                <section className="panel" aria-labelledby="storage-title">
-                  <h2 id="storage-title">{t('error.storageBlockedTitle')}</h2>
-                  <p>{t('error.storageBlockedBody')}</p>
-                  <div className="button-row">
-                    <button type="button" className="button" onClick={() => location.reload()}>
-                      {t('error.reload')}
-                    </button>
-                  </div>
-                </section>
-              )}
-            </>
-          )}
+            {!state && (
+              <>
+                <h1>{t('home.title')}</h1>
+                {notice?.kind === 'error' && notice.code === 'storage' && (
+                  <section className="panel" aria-labelledby="storage-title">
+                    <h2 id="storage-title">{t('error.storageBlockedTitle')}</h2>
+                    <p>{t('error.storageBlockedBody')}</p>
+                    <div className="button-row">
+                      <button type="button" className="button" onClick={() => location.reload()}>
+                        {t('error.reload')}
+                      </button>
+                    </div>
+                  </section>
+                )}
+              </>
+            )}
 
-          {state && 'conversation' in route && (
-            <TaskPage
-              key={route.view}
-              client={client}
-              view={route.view}
-              conversationId={conversationId}
-              projectId={route.project}
-              branchId={(conversationId && branches[conversationId]) ?? null}
-              onBranch={showBranch}
-              state={state}
-              workspace={workspace}
-              estimateKey={extension?.estimateKey}
-            />
-          )}
-          {state && isTemporary && (
-            <TaskPage
-              key="temporary"
-              client={client}
-              view="chat"
-              conversationId={temporary.chat?.conversation.id ?? null}
-              projectId={null}
-              branchId={temporary.chat && (branches[temporary.chat.conversation.id] ?? null)}
-              onBranch={showBranch}
-              state={temporaryState ?? state}
-              workspace={temporaryWorkspace}
-              estimateKey={extension?.estimateKey}
-              isTemporary
-            />
-          )}
-          {state && route.view === 'instructions' && client.instructions && (
-            <InstructionsPage
-              state={state}
-              workspace={workspace}
-              edits={instructionEdits}
-              onEdits={setInstructionEdits}
-            />
-          )}
-          {state && extraPages.find(({ view }) => view === route.view)?.content}
-          {state && route.view === 'conversations' && (
-            <>
-              <h1 tabIndex={-1}>{t('nav.conversations')}</h1>
-              <p className="intro">{t('view.conversationsIntro')}</p>
-              {state.conversations.length === 0 ? (
-                <p className="helper">{t('empty.history')}</p>
-              ) : (
-                <ConversationList
-                  conversations={state.conversations}
-                  runs={state.workflowRuns}
-                  currentId={null}
-                  onDelete={onDelete}
-                />
-              )}
-            </>
-          )}
-          {state && route.view === 'projects' && (
-            <ProjectsPage projectId={route.project} state={state} workspace={workspace} />
-          )}
-          {state && route.view === 'workflows' && client.workflows && (
-            <WorkflowsPage
-              route={route}
-              state={state}
-              models={workspace.models}
-              workflows={workflows}
-            />
-          )}
-          {state && route.view === 'schedules' && client.schedules && (
-            <SchedulesPage
-              route={route}
-              state={state}
-              models={workspace.models}
-              workflows={workflows}
-              schedules={schedules}
-            />
-          )}
-          {state && route.view === 'settings' && (
-            <SettingsPage
-              state={state}
-              workspace={workspace}
-              hasInstructions={client.instructions !== undefined}
-            />
-          )}
+            {state && 'conversation' in route && (
+              <TaskPage
+                key={route.view}
+                client={client}
+                view={route.view}
+                conversationId={conversationId}
+                projectId={route.project}
+                branchId={(conversationId && branches[conversationId]) ?? null}
+                onBranch={showBranch}
+                state={state}
+                workspace={workspace}
+                estimateKey={extension?.estimateKey}
+              />
+            )}
+            {state && isTemporary && (
+              <TaskPage
+                key="temporary"
+                client={client}
+                view="chat"
+                conversationId={temporary.chat?.conversation.id ?? null}
+                projectId={null}
+                branchId={temporary.chat && (branches[temporary.chat.conversation.id] ?? null)}
+                onBranch={showBranch}
+                state={temporaryState ?? state}
+                workspace={temporaryWorkspace}
+                estimateKey={extension?.estimateKey}
+                isTemporary
+              />
+            )}
+            {state && route.view === 'instructions' && client.instructions && (
+              <InstructionsPage
+                state={state}
+                workspace={workspace}
+                edits={instructionEdits}
+                onEdits={setInstructionEdits}
+              />
+            )}
+            {state && extraPages.find(({ view }) => view === route.view)?.content}
+            {state && route.view === 'conversations' && (
+              <>
+                <h1 tabIndex={-1}>{t('nav.conversations')}</h1>
+                <p className="intro">{t('view.conversationsIntro')}</p>
+                {state.conversations.length === 0 ? (
+                  <p className="helper">{t('empty.history')}</p>
+                ) : (
+                  <ConversationList
+                    conversations={state.conversations}
+                    runs={state.workflowRuns}
+                    currentId={null}
+                    onDelete={onDelete}
+                  />
+                )}
+              </>
+            )}
+            {state && route.view === 'projects' && (
+              <ProjectsPage projectId={route.project} state={state} workspace={workspace} />
+            )}
+            {state && route.view === 'workflows' && client.workflows && (
+              <WorkflowsPage
+                route={route}
+                state={state}
+                models={workspace.models}
+                workflows={workflows}
+              />
+            )}
+            {state && route.view === 'schedules' && client.schedules && (
+              <SchedulesPage
+                route={route}
+                state={state}
+                models={workspace.models}
+                workflows={workflows}
+                schedules={schedules}
+              />
+            )}
+            {state && route.view === 'settings' && (
+              <SettingsPage
+                state={state}
+                workspace={workspace}
+                hasInstructions={client.instructions !== undefined}
+              />
+            )}
 
-          {(route.view === 'chat' || route.view === 'settings') && (
-            <About running={running} onReset={onReset} />
-          )}
-        </main>
-      </div>
-      {run?.approval && (
-        <ApprovalDialog
-          key={run.approval.toolCallId}
-          approval={run.approval}
-          onDecide={(decision) => void workspace.decide(decision)}
-          onStop={workspace.stop}
-        />
-      )}
-    </FilesContext>
+            {(route.view === 'chat' || route.view === 'settings') && (
+              <About running={running} onReset={onReset} />
+            )}
+          </main>
+        </div>
+        {run?.approval && (
+          <ApprovalDialog
+            key={run.approval.toolCallId}
+            approval={run.approval}
+            onDecide={(decision) => void workspace.decide(decision)}
+            onStop={workspace.stop}
+            onStopAll={hasSeveral ? stopAll : undefined}
+          />
+        )}
+      </FilesContext>
+    </VoiceContext>
   );
 };

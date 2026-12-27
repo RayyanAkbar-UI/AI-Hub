@@ -26,6 +26,8 @@ export interface CreatedFiles {
   /** Returns whether it is gone. */
   readonly remove: (id: Uuid) => Promise<boolean>;
   readonly preview: (id: Uuid) => Promise<ArtifactPreview>;
+  /** The file itself, to show an image, a video or a sound. */
+  readonly read: (id: Uuid) => Promise<ArtifactDownload>;
 }
 
 export const FilesContext = createContext<Files | null>(null);
@@ -51,7 +53,7 @@ export const listedFiles = (samples: readonly Artifact[]): readonly Artifact[] =
   return samples.filter(({ id }) => !previews.has(id));
 };
 
-export const isMedia = ({ mime }: Artifact): boolean => /^(?:image|video)\//.test(mime);
+export const isMedia = ({ mime }: Artifact): boolean => /^(?:image|video|audio)\//.test(mime);
 
 /** Hands a file to the browser's own download. */
 export const saveFile = (name: string, mime: string, bytes: Uint8Array<ArrayBuffer>): void => {

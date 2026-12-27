@@ -67,11 +67,11 @@ export const en = {
   'view.researchIntro': 'A sample report with sample sources. No web search takes place.',
   'view.documentsIntro':
     'Prepared sample files. Their content is not created from your instructions.',
-  'view.studioIntro': 'Prepared sample images and videos. No new media is created.',
+  'view.studioIntro': 'Prepared sample images, videos and audio. No new media is created.',
   'view.developerIntro': 'A sample of how coding help could work. No code is run.',
   'view.agentIntro': 'A simulated agent on a sample site. No real site is opened or changed.',
   'view.voiceIntro':
-    'A sample voice interaction. The microphone is not used and your voice is not recorded.',
+    'A sample voice interaction. This task does not use the microphone. To fill in the instructions by voice, choose Speak.',
   'view.automationIntro':
     'A sample scheduled task. It creates no schedule, and no task runs on its own. Schedules for your workflows are under Schedules.',
   'view.conversationsIntro': 'All conversations stored on this device.',
@@ -757,6 +757,8 @@ export const en = {
     'The question could not be stored in this browser, so its task was stopped on the server.',
   'server.actionMissed':
     'You approved the action, but it was not carried out because the task had ended.',
+  'server.actionUnknown':
+    'You approved the form, and the task ended while it was being sent. It may have been sent all the same.',
   'server.notStarted':
     'The last task did not reach the server, so it did not run and used no credits. Run it again if you still need it.',
   'server.notEnough':
@@ -916,7 +918,7 @@ export const en = {
   'created.intro':
     'Creates a real Word, Excel, PowerPoint or PDF file. The content is always the same prepared sample and is not made from your instructions, notes or files.',
   'created.mediaIntro':
-    'Makes images with code and stores them, or stores a copy of the sample video. The content is not made from your instructions and is not the result of an AI model.',
+    'Makes images or audio with code and stores them, or stores a copy of the sample video. The content is not made from your instructions and is not the result of an AI model.',
   'created.listIntro':
     'Files that your tasks have created are stored on the local server until you delete them.',
   'created.empty': 'No created files yet.',
@@ -927,13 +929,13 @@ export const en = {
   'created.spaceFull':
     'Your storage space is full, so no file can be created right now. Delete files you no longer need, then run the task.',
   'created.storeFull':
-    'There was not enough storage space, so the file was not created. Delete files you no longer need, then run the task again.',
+    'There was not enough storage space, so no file was created. Delete files you no longer need, then run the task again.',
   'created.deleted': 'This file was deleted.',
   'created.unconfirmed': 'This file is not loaded yet. The page is asking the server for it.',
   'created.deleteBody':
     'The file will be deleted from the server. The answer stays and says that the file was deleted. The name, size and digital fingerprint of the file stay in the record of the task until the account is deleted. This cannot be undone.',
   'created.stay':
-    'Files that tasks have created stay. You can delete them on the Create document page.',
+    'Files that tasks have created stay. You can delete them on the Create document and Studio pages.',
   'created.previewLoading': 'Loading the preview…',
   'created.previewNote':
     'This preview shows only the text. Layout and charts are in the file itself.',
@@ -1152,9 +1154,147 @@ export const en = {
   'schedule.history': 'Past times',
   'schedule.historyNote':
     'AI Hub keeps at most {count, number} times. If several times are missed at once, only the last {missed, number} of each schedule are listed.',
-  'schedule.historyEmpty': 'No time has come yet.',
+  'schedule.historyEmpty': 'No time has been run, skipped or missed yet.',
   'schedule.openRun': 'Open its run: {title}, {time}',
   'schedule.runGone': 'Its workflow run no longer exists.',
   'schedule.withWorkflow':
     '{count, plural, one {{count, number} schedule of this workflow and the list of its past times will also be deleted: {names}.} other {{count, number} schedules of this workflow and the lists of their past times will also be deleted: {names}.}}',
+
+  'media.count': 'Number of images',
+  'media.shape': 'Shape',
+  'media.square': 'Square (1:1)',
+  'media.portrait': 'Portrait (2:3)',
+  'media.landscape': 'Landscape (3:2)',
+  'media.length': 'Length',
+  'media.seconds':
+    '{seconds, plural, one {{seconds, number} second} other {{seconds, number} seconds}}',
+  'media.images': '{count, plural, one {{count, number} image} other {{count, number} images}}',
+  'media.fixedVideo':
+    'You always get the same sample video. It is {seconds, number} seconds long and has no sound. The demo credits depend on the length you choose.',
+  'media.fixedAudio':
+    'You always get the same sample audio. It is {seconds, number} seconds long. The demo credits depend on the length you choose.',
+  'media.fixedImage':
+    'You always get the same single sample image, in portrait shape. The demo credits depend on the number you choose.',
+  'media.tones': 'The audio holds tones made with code, not speech or music.',
+  'media.rendering': 'Creating the media',
+  'media.finished':
+    '{done, number} of {total, plural, one {{total, number} part} other {{total, number} parts}} finished',
+  'media.charge':
+    'This task only costs demo credits if all its files are finished and stored. If you stop it or it fails before that, no file is stored and it costs nothing. If the server cannot tell what happened, the credits stay reserved.',
+  'media.created': 'Created media',
+
+  'voice.read': 'Read answer aloud',
+  'voice.stopReading': 'Stop reading',
+  'voice.noVoice':
+    'No English voice is installed on this computer, so the answer was not read. AI Hub does not use voices that send the text to the internet.',
+  'voice.readFailed': 'Reading stopped because the voice on this computer failed. Try again.',
+  'voice.speak': 'Speak',
+  'voice.finish': 'Finish speaking',
+  'voice.cancel': 'Discard what I said',
+  'voice.closed': 'Microphone closed.',
+  'voice.starting': 'Checking whether speech can be recognized on this computer…',
+  'voice.open': 'Microphone open',
+  'voice.openHint':
+    'Speak, then choose Finish speaking. The microphone closes by itself after {seconds, number} seconds. Escape discards what you said.',
+  'voice.closing': 'Closing the microphone. Waiting for the last words…',
+  'voice.added':
+    'Microphone closed. Your words were added to the instructions. Check them before you run the task.',
+  'voice.addedPart':
+    'Microphone closed. Only some of the words were added, because the instructions have reached their maximum length.',
+  'voice.nothing': 'Microphone closed. No words were recognized.',
+  'voice.discarded': 'Microphone closed. Nothing was added.',
+  'voice.consentTitle': 'Before you speak',
+  'voice.consentLocal':
+    'The browser on this computer turns your speech into text. Your voice is not sent anywhere, and AI Hub does not record or store it.',
+  'voice.consentMicrophone':
+    'The browser also asks for permission to use the microphone. It closes when you finish, when the page is hidden, or after {seconds, number} seconds.',
+  'voice.consentWords':
+    'Your words are added to the end of the instructions. No task starts. The words are then treated like text that you type.',
+  'voice.consentEnds':
+    'This agreement holds until the page is closed, you sign out or the data is deleted, and it is not stored.',
+  'voice.consentYes': 'Agree and open microphone',
+  'voice.packageTitle': 'Download the English speech package?',
+  'voice.packageWhy':
+    'The browser says that it needs this package to recognize speech on this computer. If the package is already there, the browser does not download it again.',
+  'voice.packageSource':
+    'The browser downloads a file from its maker, not from AI Hub. The size is not known, and the download can use up your data allowance.',
+  'voice.packageNothing':
+    'Your voice, your text and your AI Hub data are not sent. As with any download, the maker of the browser can see the language of the package and your internet address.',
+  'voice.packageNo': 'Do not download',
+  'voice.packageYes': 'Download package',
+  'voice.installing': 'The browser is preparing the speech package. The microphone is closed.',
+  'voice.installed': 'The speech package is ready. Choose Speak to open the microphone.',
+  'voice.installFailed': 'The browser did not prepare the speech package. You can still type.',
+  'voice.notDownloaded': 'The package was not downloaded, so the microphone stays closed.',
+  'voice.unsupported':
+    'This browser cannot make sure that speech is recognized on this computer, so the microphone stays closed. AI Hub does not use services that send your voice.',
+  'voice.unavailable':
+    'This browser cannot recognize spoken English on this computer, so the microphone stays closed.',
+  'voice.downloading': 'The browser is still downloading the speech package. Try again later.',
+  'voice.noPermission':
+    'The browser does not allow the microphone. You can change this in the site settings of the browser.',
+  'voice.noMicrophone': 'No microphone was found, or it cannot be used right now.',
+  'voice.failed':
+    'Speech could not be recognized this time. The microphone is closed, and nothing was added.',
+
+  'research.intro':
+    'Searches practice pages inside AI Hub and writes a report in which every claim has a passage. No real website is opened.',
+  'research.sources': 'Pages that were checked',
+  'research.used': 'Used',
+  'research.unused': 'Read, not used',
+  'research.blocked': 'Not opened',
+  'research.failed': 'Could not be read',
+  'research.whyUnused': 'No part of it fits the report.',
+  'research.whyAddress': 'AI Hub may not open this address.',
+  'research.whyRedirects': 'This address was redirected too many times.',
+  'research.whyNotFound': 'This page was not found.',
+  'research.whyTooLarge': 'This page is too large.',
+  'research.whyType': 'This is not a page of text.',
+  'research.whyTimeout': 'This page did not answer in time.',
+  'research.whyLimit': 'The limit of one task was reached.',
+  'research.passage': 'Passage: “{text}”',
+  'browser.intro':
+    'Opens a practice site inside AI Hub with a separate browser that has no window. No real website is opened, and nothing is sent without your approval.',
+  'browser.notInstalled':
+    'This task needs Chrome, Edge or Chromium on the computer that runs AI Hub, but none was found. AI Hub does not download or install a browser. You can still use every other part of AI Hub, and no demo credits were used.',
+  'browser.plan': 'Plan in the browser',
+  'browser.log': 'What was done in the browser',
+  'browser.needsApproval': 'Needs your approval',
+  'browser.open': 'Open {address}',
+  'browser.read': 'Read the page',
+  'browser.followLink': 'Follow the link “{target}”',
+  'browser.fill': 'Fill in “{target}” with “{value}”',
+  'browser.screenshot': 'Take a screenshot',
+  'browser.submit': 'Send the form with the button “{target}”',
+  'browser.planned': 'Not done yet',
+  'browser.done': 'Done',
+  'browser.denied': 'Not done, because you did not approve it',
+  'browser.skipped': 'Not done, because the plan ended before it',
+  'browser.blocked': 'Refused by AI Hub',
+  'browser.failed': 'Failed',
+  'browser.whyAddress': 'This address may not be opened.',
+  'browser.whySensitive':
+    'AI Hub does not sign in, fill in passwords, pay, buy, transfer, upload or delete.',
+  'browser.whyNotFound': 'There is not exactly one on the page.',
+  'browser.whyTimeout': 'It ran out of time.',
+  'browser.whyLate':
+    'It ran out of time. If you had approved it, the form may have been sent all the same.',
+  'browser.whyPage': 'The page cannot be used or has changed.',
+  'browser.keeps':
+    'Finished screenshots stay, also if the task is stopped. You can delete them in the Studio.',
+  'browser.approvalIntro':
+    'The separate browser asks for your approval. This action only happens on the practice site inside AI Hub.',
+  'approval.fields': 'What will be sent',
+  'approval.emptyValue': '(empty)',
+  'approval.late':
+    'This decision no longer counts, because its time ran out or it was already made. Nothing has changed.',
+  'pause.action': 'Pause',
+  'pause.resume': 'Continue task',
+  'pause.waiting': 'The task will stand still before its next step…',
+  'pause.on': 'The task is paused.',
+  'pause.left': 'Paused. Time left: {time}. After that the task is stopped.',
+  'pause.refused':
+    'This task cannot be paused now. It may be waiting for your decision, writing its report, or have ended.',
+  'pause.over': 'This pause is over, so the task cannot go on.',
+  'run.stopAll': 'Stop all tasks in this tab',
 } as const satisfies MessageCatalog;

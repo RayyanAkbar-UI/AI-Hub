@@ -3,6 +3,7 @@ import { createTranslator } from '@ai-hub/i18n';
 import type { Page } from '@playwright/test';
 import { chooseLanguage, expect, skipIntroduction, test, type Locale } from './fixtures.ts';
 import { findClipped } from './layout-checks.ts';
+import { changeStored, storedState } from './stored-state.ts';
 
 const RUN_TIMEOUT = { timeout: 20_000 };
 /** 07:50 in New York, where the browser of the tests is. */
@@ -10,52 +11,6 @@ const START = new Date('2026-12-28T12:50:00.000Z');
 /** 08:00 there. */
 const DUE = Date.parse('2026-12-28T13:00:00.000Z');
 const DAY_MS = 86_400_000;
-
-type Stored = Record<string, unknown> & {
-  readonly epoch: string;
-  readonly schedules: Record<string, unknown>[];
-  readonly occurrences: { readonly dueAt: string; readonly outcome: string }[];
-  readonly workflowRuns: unknown[];
-};
-
-const storedState = (page: Page): Promise<Stored> =>
-  page.evaluate(
-    () =>
-      new Promise<Stored>((resolve, reject) => {
-        const open = indexedDB.open('ai-hub-demo');
-        open.onerror = () => reject(new Error('open failed'));
-        open.onsuccess = () => {
-          const read = open.result.transaction('state').objectStore('state').get('current');
-          read.onerror = () => reject(new Error('read failed'));
-          read.onsuccess = () => {
-            resolve(read.result as Stored);
-            open.result.close();
-          };
-        };
-      }),
-  );
-
-/** Changes the stored state, and no page hears of it. */
-const changeStored = (page: Page, change: Record<string, unknown>): Promise<void> =>
-  page.evaluate(
-    (given) =>
-      new Promise<void>((resolve, reject) => {
-        const open = indexedDB.open('ai-hub-demo');
-        open.onerror = () => reject(new Error('open failed'));
-        open.onsuccess = () => {
-          const write = open.result.transaction('state', 'readwrite');
-          const store = write.objectStore('state');
-          const read = store.get('current');
-          read.onsuccess = () => store.put({ ...(read.result as object), ...given }, 'current');
-          write.onerror = () => reject(new Error('write failed'));
-          write.oncomplete = () => {
-            open.result.close();
-            resolve();
-          };
-        };
-      }),
-    change,
-  );
 
 const expectAccessible = async (page: Page, where: string) => {
   // A color that still changes to another theme has a contrast of its own.

@@ -21,9 +21,11 @@ import { flushSync } from 'react-dom';
 import type { RunCredits, RunService, StoredSpace } from './extension.ts';
 import { saveFile } from './files.ts';
 import { activeConsentOf, checkRoom, CONSENT_VERSION, type UploadProblem } from './memory.ts';
+import { openActionOf, type OpenAction } from './open-action.ts';
 import { applyRunEvent, newRun, textOf, type ActiveRun } from './run-view.ts';
 import {
   chosenModel,
+  isBrowserMissing,
   isSuggestionChanged,
   quoteTask,
   simulatedAmount,
@@ -82,6 +84,10 @@ export type SimpleNotice =
   | 'workflow_balance'
   /** The service did not tell the newest balance, so nothing was started. */
   | 'workflow_balance_unknown'
+  /** The next three are refusals of an action that came too late for its task. */
+  | 'approval_late'
+  | 'pause_refused'
+  | 'pause_over'
   /** The service never got the last task, which this page had begun before a reload. */
   | 'not_started';
 
@@ -99,8 +105,7 @@ export type Notice =
       readonly kind: 'ended';
       readonly ending: RunEnding;
       readonly credits: RunCredits | null;
-      /** The person approved an action, but the run ended before it happened. */
-      readonly hasMissedAction: boolean;
+      readonly openAction: OpenAction | null;
     }
   | { readonly kind: 'cancelled'; readonly reason: CancelReason }
   | { readonly kind: SimpleNotice }
@@ -109,6 +114,8 @@ export type Notice =
   | { readonly kind: 'error'; readonly code: ErrorCode | 'storage' | 'unexpected' }
   /** The task needed room for its file, and there is none. Not the same as too few credits. */
   | { readonly kind: 'error'; readonly code: 'store_full' }
+  /** The computer of the service has no browser for the task. */
+  | { readonly kind: 'error'; readonly code: 'browser_not_installed' }
   /** The task named a suggested model, and AI Hub suggests another one by now. */
   | { readonly kind: 'error'; readonly code: 'suggestion_changed' };
 
@@ -202,6 +209,15 @@ export interface Workspace {
   readonly setDraft: (change: DraftChange) => void;
   readonly start: (input: StartInput) => Promise<void>;
   readonly stop: () => void;
+  /** Absent if the running task cannot be paused, or if there is none. */
+  readonly pausing?:
+    | {
+        /** The service has been asked and the task still ends its step. */
+        readonly isAsked: boolean;
+        readonly pause: () => Promise<void>;
+        readonly resume: () => Promise<void>;
+      }
+    | undefined;
   readonly decide: (decision: 'approve' | 'deny') => Promise<void>;
   readonly download: (artifact: Artifact) => Promise<void>;
   readonly reset: () => Promise<void>;
@@ -244,14 +260,25 @@ const errorNotice = (
   kind: 'error',
   code: isSuggestionChanged(error)
     ? 'suggestion_changed'
-    : error instanceof AiHubError
-      ? error.data.code === 'QUOTA_EXCEEDED' && error.data.details.reason === 'store_full'
-        ? 'store_full'
-        : error.data.code
-      : error instanceof MemoryChangedError
-        ? 'FORBIDDEN'
-        : fallback,
+    : isBrowserMissing(error)
+      ? 'browser_not_installed'
+      : error instanceof AiHubError
+        ? error.data.code === 'QUOTA_EXCEEDED' && error.data.details.reason === 'store_full'
+          ? 'store_full'
+          : error.data.code
+        : error instanceof MemoryChangedError
+          ? 'FORBIDDEN'
+          : fallback,
 });
+
+/** The service refuses what comes too late as invalid. */
+const lateNotice = (
+  error: unknown,
+  late: 'approval_late' | 'pause_refused' | 'pause_over',
+): Notice =>
+  error instanceof AiHubError && error.data.code === 'INVALID_INPUT'
+    ? { kind: late }
+    : errorNotice(error, 'unexpected');
 
 const emptyDraft = (): Draft => ({
   editId: crypto.randomUUID(),
@@ -468,11 +495,11 @@ export const useWorkspace = (
   );
 
   const withCredits = useCallback(
-    async (runId: Uuid, ending: RunEnding, hasMissedAction: boolean): Promise<Notice> => ({
+    async (runId: Uuid, ending: RunEnding, openAction: OpenAction | null): Promise<Notice> => ({
       kind: 'ended',
       ending,
       credits: (await service?.creditsOf(runId)) ?? null,
-      hasMissedAction,
+      openAction,
     }),
     [service],
   );
@@ -483,25 +510,17 @@ export const useWorkspace = (
       const isCurrent = (): boolean => activeTask.current === task;
       let live: ActiveRun = begun;
       let charged = 0;
-      let approved: Uuid | null = null;
+      const events: RunEvent[] = [];
       let ending: Exclude<RunEnding, 'not_stored'> = { kind: 'error', code: 'unexpected' };
       for await (const event of client.subscribe(begun.runId)) {
         if (!isCurrent()) return;
+        events.push(event);
         live = applyRunEvent(live, event);
         setRun(live);
         switch (event.kind) {
           case 'usage.reported':
             charged = simulatedAmount(event.payload.usage.totalCharge);
             break;
-          case 'tool.decided':
-            if (event.payload.outcome === 'approved') approved = event.payload.toolCallId;
-            break;
-          case 'tool.progress': {
-            const { toolCallId, completedSteps, totalSteps } = event.payload;
-            const isDone = completedSteps !== null && completedSteps === totalSteps;
-            if (isDone && toolCallId === approved) approved = null;
-            break;
-          }
           case 'run.completed':
             ending = 'completed';
             break;
@@ -520,7 +539,7 @@ export const useWorkspace = (
         ending = errorNotice(error, 'storage');
       }
       let outcome: Notice;
-      if (service) outcome = await withCredits(begun.runId, ending, approved !== null);
+      if (service) outcome = await withCredits(begun.runId, ending, openActionOf(events));
       else if (ending === 'completed') outcome = { kind: 'completed', credits: charged };
       else if (typeof ending === 'object') outcome = ending;
       else outcome = { kind: 'cancelled', reason: ending };
@@ -549,7 +568,7 @@ export const useWorkspace = (
       };
       activeTask.current = task;
       const conversationId = job.conversationId ?? null;
-      const live = { ...newRun(modelId), runId: job.id, conversationId, questionId };
+      const live = { ...newRun(modelId, job.type), runId: job.id, conversationId, questionId };
       setRun(live);
       try {
         await follow(task, live);
@@ -612,7 +631,7 @@ export const useWorkspace = (
       const isCurrent = (): boolean => activeTask.current === task;
       activeTask.current = task;
       setNotice(null);
-      setRun(newRun(model.id));
+      setRun(newRun(model.id, options.taskType));
       try {
         const { request, estimate, isAccepted } = await quoteTask(client, {
           epoch,
@@ -661,7 +680,12 @@ export const useWorkspace = (
             textOf(message) === prompt,
         );
         const questionId = storedId ?? asked?.id ?? null;
-        const live = { ...newRun(model.id), runId: job.id, conversationId, questionId };
+        const live = {
+          ...newRun(model.id, options.taskType),
+          runId: job.id,
+          conversationId,
+          questionId,
+        };
         setRun(live);
         if (conversationId) onAccepted(conversationId, questionId);
         // A stop pressed while the run was still being created applies now.
@@ -672,7 +696,7 @@ export const useWorkspace = (
         const runId = service?.runBehind(error) ?? null;
         const outcome =
           runId !== null
-            ? await withCredits(runId, 'not_stored', false)
+            ? await withCredits(runId, 'not_stored', null)
             : errorNotice(error, 'storage');
         if (isCurrent()) {
           setNotice(outcome);
@@ -729,11 +753,44 @@ export const useWorkspace = (
         // The dialog closes when the service reports the decision.
         await client.decideApproval({ runId, toolCallId: approval.toolCallId, decision });
       } catch (error) {
-        noticeFor(epoch, errorNotice(error, 'unexpected'));
+        noticeFor(epoch, lateNotice(error, 'approval_late'));
       }
     },
     [client, approval, noticeFor],
   );
+
+  const [askedPause, setAskedPause] = useState<Uuid | null>(null);
+  const runId = run?.runId ?? null;
+  const canPause =
+    client.pause !== undefined &&
+    client.resume !== undefined &&
+    (run?.taskType === 'research' || run?.taskType === 'agent');
+  const pausing = useMemo((): Workspace['pausing'] => {
+    if (!canPause || runId === null) return undefined;
+    const send = async (
+      action: () => Promise<unknown> | undefined,
+      late: 'pause_refused' | 'pause_over',
+    ): Promise<void> => {
+      const epoch = screen.current?.state.epoch;
+      setNotice(readError.current);
+      try {
+        await action();
+      } catch (error) {
+        // A task that has ended meanwhile says so itself.
+        if (activeTask.current?.runId === runId) noticeFor(epoch, lateNotice(error, late));
+      }
+    };
+    return {
+      isAsked: askedPause === runId,
+      // The service answers when the task stands still.
+      pause: async () => {
+        setAskedPause(runId);
+        await send(() => client.pause?.(runId), 'pause_refused');
+        setAskedPause((current) => (current === runId ? null : current));
+      },
+      resume: () => send(() => client.resume?.(runId), 'pause_over'),
+    };
+  }, [client, canPause, runId, askedPause, noticeFor]);
 
   const download = useCallback(
     async (artifact: Artifact): Promise<void> => {
@@ -1000,6 +1057,7 @@ export const useWorkspace = (
     setDraft,
     start,
     stop,
+    pausing,
     decide,
     download,
     reset,

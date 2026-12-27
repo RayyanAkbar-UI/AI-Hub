@@ -6,6 +6,9 @@ export const isErrorNotice = (notice: Notice | null): boolean =>
   notice?.kind === 'error' ||
   notice?.kind === 'empty_prompt' ||
   notice?.kind === 'not_started' ||
+  notice?.kind === 'approval_late' ||
+  notice?.kind === 'pause_refused' ||
+  notice?.kind === 'pause_over' ||
   notice?.kind === 'project_limit' ||
   notice?.kind === 'note_limit' ||
   notice?.kind === 'item_gone' ||
@@ -66,7 +69,8 @@ export const noticeText = (t: Translate, notice: Notice): string => {
       // Complete sentences, so their order is the same in every language.
       return [
         endingText(t, notice.ending),
-        ...(notice.hasMissedAction ? [t('server.actionMissed')] : []),
+        ...(notice.openAction === 'missed' ? [t('server.actionMissed')] : []),
+        ...(notice.openAction === 'unknown' ? [t('server.actionUnknown')] : []),
         creditsText(t, notice.credits),
       ].join(' ');
     case 'not_started':
@@ -177,10 +181,17 @@ export const noticeText = (t: Translate, notice: Notice): string => {
       return t('workflow.balanceUnknown');
     case 'workflow_balance':
       return t('workflow.balanceChanged');
+    case 'approval_late':
+      return t('approval.late');
+    case 'pause_refused':
+      return t('pause.refused');
+    case 'pause_over':
+      return t('pause.over');
     case 'error':
       if (notice.code === 'storage') return t('error.storage');
       if (notice.code === 'store_full') return t('created.storeFull');
       if (notice.code === 'suggestion_changed') return t('suggestion.changedNotice');
+      if (notice.code === 'browser_not_installed') return t('browser.notInstalled');
       if (notice.code === 'unexpected') return t('error.unexpected');
       return t(ERROR_MESSAGE_KEYS[notice.code]);
   }

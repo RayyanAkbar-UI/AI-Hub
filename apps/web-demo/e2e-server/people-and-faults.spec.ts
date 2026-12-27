@@ -1,3 +1,4 @@
+import { createTranslator } from '@ai-hub/i18n';
 import type { Page } from '@playwright/test';
 import {
   chooseLanguage,
@@ -100,10 +101,31 @@ for (const locale of LOCALES) {
     await startTask(page, locale, 'stuck');
     await page.getByRole('dialog').getByRole('button', { name: t.approve }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await page.getByRole('button', { name: t.stop }).click();
+    await page.locator('.stop-bar').getByRole('button', { name: t.stop }).click();
     await expect(notice(page)).toContainText(t.missed);
     // The conversation says it as well, for whoever reads it later.
     await expect(page.locator('.message-assistant')).toContainText(t.missed);
+  });
+
+  test(`does not claim that a form was not sent, if it was just being sent (${locale})`, async ({
+    page,
+    server,
+  }) => {
+    const unknown = createTranslator(locale)('server.actionUnknown');
+    await enter(page, server, { locale });
+    await page.goto('/#agent');
+    await startTask(page, locale, 'slow-form');
+    await page.getByRole('dialog').getByRole('button', { name: t.approve }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.locator('.live')).toContainText(
+      createTranslator(locale)('stage.submitting_form'),
+    );
+    await page.reload();
+    await page.locator('.stop-bar').getByRole('button', { name: t.stop }).click();
+    await expect(notice(page)).toContainText(unknown);
+    await expect(notice(page)).not.toContainText(t.missed);
+    await expect(page.locator('.message-assistant')).toContainText(unknown);
+    await expect(page.locator('.message-assistant')).not.toContainText(t.missed);
   });
 
   test(`does not call credits held while their end is unknown (${locale})`, async ({

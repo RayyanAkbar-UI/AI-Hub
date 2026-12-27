@@ -12,18 +12,20 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { ArtifactTile } from './ArtifactTile.tsx';
 import { branchOf } from './branches.ts';
-import { Composer, EstimateLine, type Choices } from './Composer.tsx';
+import { Composer, CostLine, type Choices } from './Composer.tsx';
 import { CreatedFiles, CreationRules } from './CreatedFile.tsx';
 import { Conversation } from './Conversation.tsx';
 import { exportConversation, exportFileName } from './conversation-export.ts';
 import { isMedia, listedFiles, saveFile, useFiles } from './files.ts';
 import { Introduction } from './Introduction.tsx';
+import { mediaOptionsOf, mediaText, NO_MEDIA_CHOICE } from './media-choice.ts';
 import { memoryConsentOf } from './memory.ts';
 import { OutdatedConsent } from './MemoryConsent.tsx';
 import { usePreferences } from './preferences.tsx';
 import { navigate, type TaskView } from './route.ts';
 import { textOf, visibleRun } from './run-view.ts';
 import { SegmentedChoice } from './Segmented.tsx';
+import { ScreenshotsStay } from './TaskLog.tsx';
 import { TemporaryNotes } from './Temporary.tsx';
 import {
   buildRequest,
@@ -63,6 +65,7 @@ const NO_CHOICES: Choices = {
   attachmentId: null,
   fileIds: [],
   useNotes: false,
+  media: NO_MEDIA_CHOICE,
 };
 
 /** Stands for a conversation that has not begun. */
@@ -101,7 +104,7 @@ export const TaskPage = ({
   readonly isTemporary?: boolean;
 }) => {
   const { t, locale, intro, setIntro } = usePreferences();
-  const { samples } = useFiles();
+  const { samples, created } = useFiles();
   const { draft, models, reloadModels, run, setDraft, start, stop, temporary } = workspace;
   const [chatMode, setChatMode] = useState<ChatMode>(() =>
     draft && isChatMode(draft.taskType) ? draft.taskType : 'ask',
@@ -130,6 +133,8 @@ export const TaskPage = ({
   const taskType = view === 'chat' ? chatMode : VIEW_TASK[view];
   const enabled = models.filter((model) => model.enabled);
   const outputFormat = choices.format ?? formatsOf(taskType)[0] ?? null;
+  const makesFiles = created !== undefined;
+  const media = mediaOptionsOf(outputFormat, choices.media ?? NO_MEDIA_CHOICE, makesFiles);
 
   // A suggestion names one model. In a comparison and a council, the person chooses every one.
   const canSuggest =
@@ -250,6 +255,7 @@ export const TaskPage = ({
     suggested: preference && model ? { modelId: model.id, preference } : null,
     reviewModelId: taskType === 'ask' ? reviewer : null,
     outputFormat,
+    media,
     attachmentId: taskType === 'ask' && !isTemporary ? choices.attachmentId : null,
     fileIds,
     useNotes: notesAvailable && choices.useNotes,
@@ -400,7 +406,10 @@ export const TaskPage = ({
 
   // Follows a growing answer, but only for a person who is already reading its end.
   const liveLength = shownRun
-    ? shownRun.answers.reduce((sum, answer) => sum + answer.text.length, 1) + shownRun.steps.length
+    ? shownRun.answers.reduce((sum, answer) => sum + answer.text.length, 1) +
+      shownRun.steps.length +
+      shownRun.log.length +
+      shownRun.sources.length
     : 0;
   const followed = useRef<Uuid | null>(null);
   const shownRunId = shownRun?.runId ?? null;
@@ -501,7 +510,11 @@ export const TaskPage = ({
         }
         edits={edits}
         canSendEdit={!run && !isBlocked && !isWaiting && !unavailable}
-        estimate={isBlocked ? null : <EstimateLine shown={estimate} />}
+        estimate={
+          isBlocked ? null : (
+            <CostLine shown={estimate} made={media && mediaText(t, outputFormat, media)} />
+          )
+        }
         onEdit={setEdit}
         onSendEdit={sendEdit}
         liveEndRef={liveEnd}
@@ -513,7 +526,7 @@ export const TaskPage = ({
       {unavailable && (
         <p className="warning">
           <CircleOff size={20} aria-hidden="true" />
-          {t('view.unavailable')}
+          {t(estimate.isBrowserMissing ? 'browser.notInstalled' : 'view.unavailable')}
         </p>
       )}
 
@@ -536,18 +549,25 @@ export const TaskPage = ({
         </div>
       )}
 
-      {view === 'documents' && <CreationRules space={workspace.space} />}
+      {(view === 'documents' || view === 'studio') && (
+        <CreationRules space={workspace.space} ofMedia={view === 'studio'} />
+      )}
+
+      {view === 'agent' && makesFiles && <ScreenshotsStay />}
 
       {hasUnusedData && <OutdatedConsent state={state} workspace={workspace} />}
 
       {draft && (
         <Composer
+          place={conversation?.id ?? projectId ?? NEW}
           draft={draft}
           taskType={taskType}
           models={models}
           modelId={model?.id ?? (preference ? null : draft.modelId)}
           isBlocked={isBlocked}
           choices={effective}
+          media={media}
+          makesFiles={makesFiles}
           attachments={attachments}
           projectFiles={projectFiles}
           notesAvailable={notesAvailable}
@@ -605,7 +625,9 @@ export const TaskPage = ({
         </section>
       )}
 
-      {view === 'documents' && <CreatedFiles space={workspace.space} />}
+      {(view === 'documents' || view === 'studio') && (
+        <CreatedFiles space={workspace.space} ofMedia={view === 'studio'} />
+      )}
       {(view === 'documents' || view === 'studio') && files.length > 0 && (
         <section className="panel" aria-labelledby="files-title">
           <h2 id="files-title">{t('artifact.title')}</h2>

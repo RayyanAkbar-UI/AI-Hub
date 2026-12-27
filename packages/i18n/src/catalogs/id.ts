@@ -69,12 +69,12 @@ export const id = {
   'view.documentsIntro':
     'Berkas contoh yang sudah disiapkan. Isinya tidak dibuat dari instruksi Anda.',
   'view.studioIntro':
-    'Gambar dan video contoh yang sudah disiapkan. Tidak ada media baru yang dibuat.',
+    'Gambar, video, dan audio contoh yang sudah disiapkan. Tidak ada media baru yang dibuat.',
   'view.developerIntro': 'Contoh alur bantuan kode. Tidak ada kode yang dijalankan.',
   'view.agentIntro':
     'Agen simulasi di situs contoh. Tidak ada situs nyata yang dibuka atau diubah.',
   'view.voiceIntro':
-    'Contoh interaksi suara. Mikrofon tidak digunakan dan suara Anda tidak direkam.',
+    'Contoh interaksi suara. Tugas ini tidak memakai mikrofon. Untuk mengisi instruksi dengan suara, pilih Bicara.',
   'view.automationIntro':
     'Contoh tugas terjadwal. Contoh ini tidak membuat jadwal, dan tidak ada tugas yang berjalan sendiri. Jadwal untuk alur kerja Anda ada di bagian Jadwal.',
   'view.conversationsIntro': 'Semua percakapan yang tersimpan di perangkat ini.',
@@ -757,6 +757,8 @@ export const id = {
     'Pertanyaan tidak dapat disimpan di peramban ini, jadi tugasnya dihentikan di server.',
   'server.actionMissed':
     'Anda menyetujui tindakan itu, tetapi tindakan tidak dilakukan karena tugas sudah berakhir.',
+  'server.actionUnknown':
+    'Anda menyetujui formulirnya, dan tugas berakhir saat formulir sedang dikirim. Formulirnya mungkin tetap terkirim.',
   'server.notStarted':
     'Tugas terakhir tidak sampai ke server, jadi tidak dijalankan dan tidak memakai kredit. Jalankan lagi jika masih Anda perlukan.',
   'server.notEnough':
@@ -917,7 +919,7 @@ export const id = {
   'created.intro':
     'Membuat berkas Word, Excel, PowerPoint, atau PDF sungguhan. Isinya selalu contoh yang sama dan tidak dibuat dari instruksi, catatan, atau berkas Anda.',
   'created.mediaIntro':
-    'Membuat gambar dengan kode lalu menyimpannya, atau menyimpan salinan video contoh. Isinya tidak dibuat dari instruksi Anda dan bukan hasil model AI.',
+    'Membuat gambar atau audio dengan kode lalu menyimpannya, atau menyimpan salinan video contoh. Isinya tidak dibuat dari instruksi Anda dan bukan hasil model AI.',
   'created.listIntro':
     'Berkas yang dibuat oleh tugas Anda disimpan di server lokal sampai Anda menghapusnya.',
   'created.empty': 'Belum ada berkas yang dibuat.',
@@ -928,13 +930,13 @@ export const id = {
   'created.spaceFull':
     'Ruang penyimpanan Anda penuh, jadi berkas belum dapat dibuat. Hapus berkas yang tidak diperlukan lagi, lalu jalankan tugas.',
   'created.storeFull':
-    'Ruang penyimpanan tidak cukup, jadi berkas tidak dibuat. Hapus berkas yang tidak diperlukan lagi, lalu jalankan tugas ini lagi.',
+    'Ruang penyimpanan tidak cukup, jadi tidak ada berkas yang dibuat. Hapus berkas yang tidak diperlukan lagi, lalu jalankan tugas ini lagi.',
   'created.deleted': 'Berkas ini telah dihapus.',
   'created.unconfirmed': 'Berkas ini belum dimuat. Halaman ini sedang memintanya dari server.',
   'created.deleteBody':
     'Berkas akan dihapus dari server. Jawabannya tetap ada dan memberi tahu bahwa berkas telah dihapus. Nama, ukuran, dan sidik digital berkas tetap tersimpan dalam catatan tugas sampai akun dihapus. Tindakan ini tidak dapat dibatalkan.',
   'created.stay':
-    'Berkas yang dibuat oleh tugas tetap ada. Anda dapat menghapusnya di halaman Buat dokumen.',
+    'Berkas yang dibuat oleh tugas tetap ada. Anda dapat menghapusnya di halaman Buat dokumen dan Studio.',
   'created.previewLoading': 'Memuat pratinjau…',
   'created.previewNote':
     'Pratinjau ini hanya menampilkan teks. Tata letak dan grafik ada di dalam berkasnya.',
@@ -1158,9 +1160,145 @@ export const id = {
   'schedule.history': 'Waktu yang sudah tiba',
   'schedule.historyNote':
     'AI Hub menyimpan paling banyak {count, number} waktu. Dari beberapa waktu yang terlewat sekaligus, hanya {missed, number} terakhir dari setiap jadwal yang dicatat.',
-  'schedule.historyEmpty': 'Belum ada waktu yang tiba.',
+  'schedule.historyEmpty': 'Belum ada waktu yang dijalankan, dilewati, atau terlewat.',
   'schedule.openRun': 'Buka hasilnya: {title}, {time}',
   'schedule.runGone': 'Riwayat alur kerjanya sudah tidak ada.',
   'schedule.withWorkflow':
     '{count, plural, other {{count, number} jadwal alur kerja ini beserta catatan waktunya juga akan dihapus: {names}.}}',
+
+  'media.count': 'Jumlah gambar',
+  'media.shape': 'Bentuk',
+  'media.square': 'Persegi (1:1)',
+  'media.portrait': 'Tegak (2:3)',
+  'media.landscape': 'Mendatar (3:2)',
+  'media.length': 'Durasi',
+  'media.seconds': '{seconds, number} detik',
+  'media.images': '{count, number} gambar',
+  'media.fixedVideo':
+    'Hasilnya selalu video contoh yang sama, berdurasi {seconds, number} detik dan tanpa suara. Kredit demo dihitung dari durasi yang Anda pilih.',
+  'media.fixedAudio':
+    'Hasilnya selalu audio contoh yang sama, berdurasi {seconds, number} detik. Kredit demo dihitung dari durasi yang Anda pilih.',
+  'media.fixedImage':
+    'Hasilnya selalu satu gambar contoh yang sama, dalam bentuk tegak. Kredit demo dihitung dari jumlah yang Anda pilih.',
+  'media.tones': 'Audio ini berisi nada yang dibuat dengan kode, bukan ucapan atau musik.',
+  'media.rendering': 'Membuat media',
+  'media.finished': '{done, number} dari {total, number} bagian selesai',
+  'media.charge':
+    'Tugas ini hanya memakai kredit demo jika semua berkasnya selesai dan tersimpan. Jika Anda menghentikannya atau tugas gagal sebelum itu, tidak ada berkas yang disimpan dan kredit demo tidak berkurang. Jika server tidak dapat memastikan apa yang terjadi, kredit demo tetap ditahan.',
+  'media.created': 'Media yang dibuat',
+
+  'voice.read': 'Bacakan jawaban',
+  'voice.stopReading': 'Berhenti membacakan',
+  'voice.noVoice':
+    'Tidak ada suara bahasa Indonesia yang terpasang di komputer ini, jadi jawaban tidak dibacakan. AI Hub tidak memakai suara yang mengirim teks ke internet.',
+  'voice.readFailed': 'Pembacaan berhenti karena suara di komputer ini gagal. Coba lagi.',
+  'voice.speak': 'Bicara',
+  'voice.finish': 'Selesai bicara',
+  'voice.cancel': 'Batalkan rekaman ucapan',
+  'voice.closed': 'Mikrofon tertutup.',
+  'voice.starting': 'Memeriksa apakah ucapan dapat dikenali di komputer ini…',
+  'voice.open': 'Mikrofon terbuka',
+  'voice.openHint':
+    'Bicaralah, lalu pilih Selesai bicara. Mikrofon tertutup sendiri setelah {seconds, number} detik. Escape membatalkan.',
+  'voice.closing': 'Mikrofon sedang ditutup. Menunggu kata-kata terakhir…',
+  'voice.added':
+    'Mikrofon tertutup. Kata-kata Anda ditambahkan ke instruksi. Periksa dulu sebelum menjalankan tugas.',
+  'voice.addedPart':
+    'Mikrofon tertutup. Hanya sebagian kata yang ditambahkan, karena instruksi sudah mencapai batas panjangnya.',
+  'voice.nothing': 'Mikrofon tertutup. Tidak ada kata yang dikenali.',
+  'voice.discarded': 'Mikrofon tertutup. Tidak ada yang ditambahkan.',
+  'voice.consentTitle': 'Sebelum Anda bicara',
+  'voice.consentLocal':
+    'Peramban di komputer ini mengubah ucapan Anda menjadi teks. Suara Anda tidak dikirim, dan AI Hub tidak merekam atau menyimpannya.',
+  'voice.consentMicrophone':
+    'Peramban juga akan meminta izin mikrofon. Mikrofon tertutup saat Anda selesai, saat halaman disembunyikan, atau setelah {seconds, number} detik.',
+  'voice.consentWords':
+    'Kata-kata Anda ditambahkan di akhir instruksi. Tidak ada tugas yang dimulai. Kata-kata itu lalu diperlakukan seperti teks yang Anda ketik.',
+  'voice.consentEnds':
+    'Persetujuan ini berlaku sampai halaman ini ditutup, Anda keluar, atau data dihapus, dan tidak disimpan.',
+  'voice.consentYes': 'Setuju dan buka mikrofon',
+  'voice.packageTitle': 'Unduh paket ucapan bahasa Indonesia?',
+  'voice.packageWhy':
+    'Menurut peramban, paket ini diperlukan untuk mengenali ucapan di komputer ini. Jika paket sudah ada, peramban tidak mengunduhnya lagi.',
+  'voice.packageSource':
+    'Peramban mengunduh berkas dari pembuatnya, bukan AI Hub. Ukuran berkas tidak diketahui, dan unduhan dapat memakai kuota internet Anda.',
+  'voice.packageNothing':
+    'Suara, teks, dan data AI Hub Anda tidak dikirim. Seperti pada unduhan lain, pembuat peramban dapat melihat bahasa paket dan alamat internet Anda.',
+  'voice.packageNo': 'Jangan unduh',
+  'voice.packageYes': 'Unduh paket',
+  'voice.installing': 'Peramban sedang menyiapkan paket ucapan. Mikrofon tertutup.',
+  'voice.installed': 'Paket ucapan siap. Pilih Bicara untuk membuka mikrofon.',
+  'voice.installFailed': 'Peramban tidak menyiapkan paket ucapan. Anda tetap dapat mengetik.',
+  'voice.notDownloaded': 'Paket tidak diunduh, jadi mikrofon tetap tertutup.',
+  'voice.unsupported':
+    'Peramban ini tidak dapat memastikan bahwa ucapan dikenali di komputer ini, jadi mikrofon tetap tertutup. AI Hub tidak memakai layanan yang mengirim suara Anda.',
+  'voice.unavailable':
+    'Peramban ini tidak dapat mengenali ucapan bahasa Indonesia di komputer ini, jadi mikrofon tetap tertutup.',
+  'voice.downloading': 'Peramban masih mengunduh paket ucapan. Coba lagi nanti.',
+  'voice.noPermission':
+    'Peramban tidak mengizinkan mikrofon. Anda dapat mengubahnya di pengaturan situs pada peramban.',
+  'voice.noMicrophone': 'Mikrofon tidak ditemukan atau sedang tidak dapat dipakai.',
+  'voice.failed':
+    'Ucapan tidak dapat dikenali kali ini. Mikrofon tertutup, dan tidak ada yang ditambahkan.',
+
+  'research.intro':
+    'Mencari di halaman latihan di dalam AI Hub, lalu menulis laporan yang setiap pernyataannya punya kutipan. Tidak ada situs web sungguhan yang dibuka.',
+  'research.sources': 'Halaman yang diperiksa',
+  'research.used': 'Dipakai',
+  'research.unused': 'Dibaca, tidak dipakai',
+  'research.blocked': 'Tidak dibuka',
+  'research.failed': 'Gagal dibaca',
+  'research.whyUnused': 'Tidak ada bagian yang cocok dengan laporan.',
+  'research.whyAddress': 'Alamat ini tidak boleh dibuka AI Hub.',
+  'research.whyRedirects': 'Alamat ini terlalu sering dialihkan.',
+  'research.whyNotFound': 'Halaman ini tidak ditemukan.',
+  'research.whyTooLarge': 'Halaman ini terlalu besar.',
+  'research.whyType': 'Ini bukan halaman teks.',
+  'research.whyTimeout': 'Halaman ini tidak menjawab tepat waktu.',
+  'research.whyLimit': 'Batas satu tugas sudah tercapai.',
+  'research.passage': 'Kutipan: “{text}”',
+  'browser.intro':
+    'Membuka situs latihan di dalam AI Hub dengan peramban terpisah tanpa jendela. Tidak ada situs web sungguhan yang dibuka, dan tidak ada yang dikirim tanpa persetujuan Anda.',
+  'browser.notInstalled':
+    'Tugas ini memerlukan Chrome, Edge, atau Chromium di komputer yang menjalankan AI Hub, tetapi tidak satu pun ditemukan. AI Hub tidak mengunduh atau memasang peramban. Bagian lain AI Hub tetap dapat dipakai, dan kredit demo tidak berkurang.',
+  'browser.plan': 'Rencana di peramban',
+  'browser.log': 'Yang dilakukan di peramban',
+  'browser.needsApproval': 'Perlu persetujuan Anda',
+  'browser.open': 'Membuka {address}',
+  'browser.read': 'Membaca halaman',
+  'browser.followLink': 'Mengikuti tautan “{target}”',
+  'browser.fill': 'Mengisi “{target}” dengan “{value}”',
+  'browser.screenshot': 'Mengambil tangkapan layar',
+  'browser.submit': 'Mengirim formulir dengan tombol “{target}”',
+  'browser.planned': 'Belum dilakukan',
+  'browser.done': 'Selesai',
+  'browser.denied': 'Tidak dilakukan, karena Anda tidak menyetujuinya',
+  'browser.skipped': 'Tidak dilakukan, karena rencana berakhir sebelumnya',
+  'browser.blocked': 'Ditolak AI Hub',
+  'browser.failed': 'Gagal',
+  'browser.whyAddress': 'Alamat ini tidak boleh dibuka.',
+  'browser.whySensitive':
+    'AI Hub tidak masuk ke akun, tidak mengisi kata sandi, dan tidak membayar, membeli, mentransfer, mengunggah, atau menghapus.',
+  'browser.whyNotFound': 'Tidak ditemukan tepat satu di halaman.',
+  'browser.whyTimeout': 'Waktunya habis.',
+  'browser.whyLate':
+    'Waktunya habis. Jika Anda sudah menyetujuinya, formulirnya mungkin tetap terkirim.',
+  'browser.whyPage': 'Halaman tidak dapat dipakai atau sudah berubah.',
+  'browser.keeps':
+    'Tangkapan layar yang sudah selesai tetap disimpan, juga jika tugas dihentikan. Anda dapat menghapusnya di Studio.',
+  'browser.approvalIntro':
+    'Peramban terpisah meminta persetujuan Anda. Tindakan ini hanya terjadi di situs latihan di dalam AI Hub.',
+  'approval.fields': 'Yang akan dikirim',
+  'approval.emptyValue': '(kosong)',
+  'approval.late':
+    'Keputusan ini tidak berlaku lagi, karena waktunya habis atau sudah diputuskan. Tidak ada yang berubah.',
+  'pause.action': 'Jeda',
+  'pause.resume': 'Lanjutkan tugas',
+  'pause.waiting': 'Tugas akan berhenti sebelum langkah berikutnya…',
+  'pause.on': 'Tugas dijeda.',
+  'pause.left': 'Dijeda. Sisa waktu: {time}. Setelah itu tugas dihentikan.',
+  'pause.refused':
+    'Tugas ini tidak dapat dijeda sekarang. Tugas mungkin menunggu keputusan Anda, menulis laporan, atau sudah selesai.',
+  'pause.over': 'Jeda ini sudah berakhir, jadi tugas tidak dapat dilanjutkan.',
+  'run.stopAll': 'Hentikan semua tugas di tab ini',
 } as const;
