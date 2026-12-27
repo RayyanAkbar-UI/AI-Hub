@@ -14,7 +14,7 @@ import { ConversationList, newestFirst, Rail } from './Rail.tsx';
 import { navigate, onMoved, parseRoute, useHash } from './route.ts';
 import { ScheduleQuestions, SchedulesPage } from './SchedulesPage.tsx';
 import { SettingsPage } from './SettingsPage.tsx';
-import { StopBar } from './StopBar.tsx';
+import { TaskBar } from './TaskBar.tsx';
 import { TaskPage } from './TaskPage.tsx';
 import { VIEW_TASK, viewOfTask } from './task-request.ts';
 import { useSchedules } from './use-schedules.ts';
@@ -133,7 +133,7 @@ export const App = ({
     [clearNotice],
   );
 
-  const { stop } = workspace;
+  const { stop, pausing } = workspace;
   const running = run !== null;
   useEffect(() => {
     if (!running) return;
@@ -144,6 +144,14 @@ export const App = ({
     document.addEventListener('keydown', stopOnEscape);
     return () => document.removeEventListener('keydown', stopOnEscape);
   }, [running, stop]);
+
+  // Only what this tab carries on. A task of another tab goes on there.
+  const hasSeveral = workflows.countHere + (running ? 1 : 0) > 1;
+  const stopAll = (): void => {
+    stop();
+    workflows.stopHere();
+  };
+  const pausedUntil = run?.pausedUntil ?? null;
 
   const stored = client.files ? state?.files : undefined;
   const { downloadCreated, deleteCreated, gone } = workspace;
@@ -249,7 +257,17 @@ export const App = ({
             {/* Always present, so screen readers announce each change. */}
             <div role="status" className={isErrorNotice(notice) ? 'status status-error' : 'status'}>
               {isErrorNotice(notice) && <CircleAlert size={16} aria-hidden="true" />}
-              {notice ? noticeText(t, notice) : run ? t('run.running') : null}
+              {notice
+                ? noticeText(t, notice)
+                : run
+                  ? t(
+                      pausedUntil !== null
+                        ? 'pause.on'
+                        : pausing?.isAsked
+                          ? 'pause.waiting'
+                          : 'run.running',
+                    )
+                  : null}
               {!state && !notice && t('app.loading')}
             </div>
 
@@ -261,8 +279,15 @@ export const App = ({
               />
             )}
 
-            {/* The views with a composer have their own stop button. */}
-            {running && !('conversation' in route) && !isTemporary && <StopBar onStop={stop} />}
+            {/* The views with a composer have their own stop button, which is enough for a short task. */}
+            {(pausing || hasSeveral || (running && !('conversation' in route) && !isTemporary)) && (
+              <TaskBar
+                onStop={running ? stop : undefined}
+                pausing={pausing}
+                pausedUntil={pausedUntil}
+                onStopAll={hasSeveral ? stopAll : undefined}
+              />
+            )}
 
             {state && client.schedules && (
               <ScheduleQuestions route={route} state={state} schedules={schedules} />
@@ -384,6 +409,7 @@ export const App = ({
             approval={run.approval}
             onDecide={(decision) => void workspace.decide(decision)}
             onStop={workspace.stop}
+            onStopAll={hasSeveral ? stopAll : undefined}
           />
         )}
       </FilesContext>

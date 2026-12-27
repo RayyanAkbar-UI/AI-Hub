@@ -152,6 +152,12 @@ export const messageParams = {
   'media.finished': { done: 'number', total: 'number' },
   'voice.openHint': { seconds: 'number' },
   'voice.consentMicrophone': { seconds: 'number' },
+  'research.passage': { text: 'string' },
+  'browser.open': { address: 'string' },
+  'browser.followLink': { target: 'string' },
+  'browser.fill': { target: 'string', value: 'string' },
+  'browser.submit': { target: 'string' },
+  'pause.left': { time: 'string' },
 } as const satisfies Partial<Record<MessageKey, Readonly<Record<string, ParamType>>>>;
 
 type Declared = typeof messageParams;

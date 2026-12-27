@@ -15,7 +15,7 @@ import {
   type WorkflowStore,
 } from '@ai-hub/contracts';
 import type { LocalStateService } from './local-state.ts';
-import { withoutSchedules } from './schedule-store.ts';
+import { versionAfter, withoutSchedules } from './schedule-store.ts';
 import { isQuestionOf } from './stored-task.ts';
 
 type Fail = LocalStateService<LocalState>['fail'];
@@ -62,15 +62,22 @@ export const createWorkflowStore = <S extends LocalState>({
   const refuse = createRefuse(fail);
 
   return {
-    save: ({ workflow: input, epoch }) =>
+    save: ({ workflow: input, replaces, epoch }) =>
       enqueue(async () => {
         const parsed = WorkflowSchema.safeParse(input);
         if (!parsed.success) throw fail('INVALID_INPUT', 'The workflow is not valid');
         const workflow = parsed.data;
         await commit(epoch, (state) => {
           const existing = state.workflows.find(({ id }) => id === workflow.id);
+          if (replaces !== undefined && (existing?.updatedAt ?? null) !== replaces) {
+            throw refuse('Another version of the workflow is stored', 'workflow_changed');
+          }
           if (existing) {
-            const changed = { ...workflow, createdAt: existing.createdAt };
+            const changed = {
+              ...workflow,
+              createdAt: existing.createdAt,
+              updatedAt: versionAfter(existing.updatedAt, workflow.updatedAt),
+            };
             return {
               ...state,
               workflows: state.workflows.map((item) => (item === existing ? changed : item)),

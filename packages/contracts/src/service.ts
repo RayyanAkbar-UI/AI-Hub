@@ -167,7 +167,16 @@ export interface TemporaryChatStore {
 
 /** Stores workflows and their runs. It starts nothing: `packages/workflow` does that. */
 export interface WorkflowStore {
-  save(input: { readonly workflow: Workflow; readonly epoch: Uuid }): Promise<void>;
+  /**
+   * With `replaces`, it only takes the place of the version that the person has seen, like the save of
+   * a schedule. Anything else is INVALID_INPUT with `details.reason = "workflow_changed"`. Every
+   * change makes `updatedAt` later than it was.
+   */
+  save(input: {
+    readonly workflow: Workflow;
+    readonly replaces?: string | null;
+    readonly epoch: Uuid;
+  }): Promise<void>;
   delete(input: DeleteInput): Promise<void>;
   /**
    * Stores a run if `isNextWorkflowRun` accepts it after the stored one, both read and written in

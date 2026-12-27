@@ -757,6 +757,8 @@ export const id = {
     'Pertanyaan tidak dapat disimpan di peramban ini, jadi tugasnya dihentikan di server.',
   'server.actionMissed':
     'Anda menyetujui tindakan itu, tetapi tindakan tidak dilakukan karena tugas sudah berakhir.',
+  'server.actionUnknown':
+    'Anda menyetujui formulirnya, dan tugas berakhir saat formulir sedang dikirim. Formulirnya mungkin tetap terkirim.',
   'server.notStarted':
     'Tugas terakhir tidak sampai ke server, jadi tidak dijalankan dan tidak memakai kredit. Jalankan lagi jika masih Anda perlukan.',
   'server.notEnough':
@@ -1158,7 +1160,7 @@ export const id = {
   'schedule.history': 'Waktu yang sudah tiba',
   'schedule.historyNote':
     'AI Hub menyimpan paling banyak {count, number} waktu. Dari beberapa waktu yang terlewat sekaligus, hanya {missed, number} terakhir dari setiap jadwal yang dicatat.',
-  'schedule.historyEmpty': 'Belum ada waktu yang tiba.',
+  'schedule.historyEmpty': 'Belum ada waktu yang dijalankan, dilewati, atau terlewat.',
   'schedule.openRun': 'Buka hasilnya: {title}, {time}',
   'schedule.runGone': 'Riwayat alur kerjanya sudah tidak ada.',
   'schedule.withWorkflow':
@@ -1238,4 +1240,65 @@ export const id = {
   'voice.noMicrophone': 'Mikrofon tidak ditemukan atau sedang tidak dapat dipakai.',
   'voice.failed':
     'Ucapan tidak dapat dikenali kali ini. Mikrofon tertutup, dan tidak ada yang ditambahkan.',
+
+  'research.intro':
+    'Mencari di halaman latihan di dalam AI Hub, lalu menulis laporan yang setiap pernyataannya punya kutipan. Tidak ada situs web sungguhan yang dibuka.',
+  'research.sources': 'Halaman yang diperiksa',
+  'research.used': 'Dipakai',
+  'research.unused': 'Dibaca, tidak dipakai',
+  'research.blocked': 'Tidak dibuka',
+  'research.failed': 'Gagal dibaca',
+  'research.whyUnused': 'Tidak ada bagian yang cocok dengan laporan.',
+  'research.whyAddress': 'Alamat ini tidak boleh dibuka AI Hub.',
+  'research.whyRedirects': 'Alamat ini terlalu sering dialihkan.',
+  'research.whyNotFound': 'Halaman ini tidak ditemukan.',
+  'research.whyTooLarge': 'Halaman ini terlalu besar.',
+  'research.whyType': 'Ini bukan halaman teks.',
+  'research.whyTimeout': 'Halaman ini tidak menjawab tepat waktu.',
+  'research.whyLimit': 'Batas satu tugas sudah tercapai.',
+  'research.passage': 'Kutipan: “{text}”',
+  'browser.intro':
+    'Membuka situs latihan di dalam AI Hub dengan peramban terpisah tanpa jendela. Tidak ada situs web sungguhan yang dibuka, dan tidak ada yang dikirim tanpa persetujuan Anda.',
+  'browser.notInstalled':
+    'Tugas ini memerlukan Chrome, Edge, atau Chromium di komputer yang menjalankan AI Hub, tetapi tidak satu pun ditemukan. AI Hub tidak mengunduh atau memasang peramban. Bagian lain AI Hub tetap dapat dipakai, dan kredit demo tidak berkurang.',
+  'browser.plan': 'Rencana di peramban',
+  'browser.log': 'Yang dilakukan di peramban',
+  'browser.needsApproval': 'Perlu persetujuan Anda',
+  'browser.open': 'Membuka {address}',
+  'browser.read': 'Membaca halaman',
+  'browser.followLink': 'Mengikuti tautan “{target}”',
+  'browser.fill': 'Mengisi “{target}” dengan “{value}”',
+  'browser.screenshot': 'Mengambil tangkapan layar',
+  'browser.submit': 'Mengirim formulir dengan tombol “{target}”',
+  'browser.planned': 'Belum dilakukan',
+  'browser.done': 'Selesai',
+  'browser.denied': 'Tidak dilakukan, karena Anda tidak menyetujuinya',
+  'browser.skipped': 'Tidak dilakukan, karena rencana berakhir sebelumnya',
+  'browser.blocked': 'Ditolak AI Hub',
+  'browser.failed': 'Gagal',
+  'browser.whyAddress': 'Alamat ini tidak boleh dibuka.',
+  'browser.whySensitive':
+    'AI Hub tidak masuk ke akun, tidak mengisi kata sandi, dan tidak membayar, membeli, mentransfer, mengunggah, atau menghapus.',
+  'browser.whyNotFound': 'Tidak ditemukan tepat satu di halaman.',
+  'browser.whyTimeout': 'Waktunya habis.',
+  'browser.whyLate':
+    'Waktunya habis. Jika Anda sudah menyetujuinya, formulirnya mungkin tetap terkirim.',
+  'browser.whyPage': 'Halaman tidak dapat dipakai atau sudah berubah.',
+  'browser.keeps':
+    'Tangkapan layar yang sudah selesai tetap disimpan, juga jika tugas dihentikan. Anda dapat menghapusnya di Studio.',
+  'browser.approvalIntro':
+    'Peramban terpisah meminta persetujuan Anda. Tindakan ini hanya terjadi di situs latihan di dalam AI Hub.',
+  'approval.fields': 'Yang akan dikirim',
+  'approval.emptyValue': '(kosong)',
+  'approval.late':
+    'Keputusan ini tidak berlaku lagi, karena waktunya habis atau sudah diputuskan. Tidak ada yang berubah.',
+  'pause.action': 'Jeda',
+  'pause.resume': 'Lanjutkan tugas',
+  'pause.waiting': 'Tugas akan berhenti sebelum langkah berikutnya…',
+  'pause.on': 'Tugas dijeda.',
+  'pause.left': 'Dijeda. Sisa waktu: {time}. Setelah itu tugas dihentikan.',
+  'pause.refused':
+    'Tugas ini tidak dapat dijeda sekarang. Tugas mungkin menunggu keputusan Anda, menulis laporan, atau sudah selesai.',
+  'pause.over': 'Jeda ini sudah berakhir, jadi tugas tidak dapat dilanjutkan.',
+  'run.stopAll': 'Hentikan semua tugas di tab ini',
 } as const;

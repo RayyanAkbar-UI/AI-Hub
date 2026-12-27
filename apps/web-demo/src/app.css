@@ -737,8 +737,29 @@ input:is([type='date'], [type='time']) {
   position: sticky;
   top: 64px;
   z-index: 1;
+  display: grid;
+  gap: var(--ah-space-2);
+  justify-items: end;
   width: fit-content;
+  max-width: 100%;
   margin-inline-start: auto;
+}
+
+.pause-time {
+  padding: var(--ah-space-2) var(--ah-space-4);
+  border-radius: var(--ah-radius-medium);
+  background: var(--ah-warning-bg);
+  color: var(--ah-warning);
+  font-variant-numeric: tabular-nums;
+}
+
+.stop-bar .button-row {
+  justify-content: flex-end;
+}
+
+/* Both buttons in one row on a small screen, so that they cover less. */
+.stop-bar .button {
+  padding-inline: var(--ah-space-3);
 }
 
 .status-error {
@@ -866,6 +887,7 @@ input:is([type='date'], [type='time']) {
 }
 
 .sources,
+.task-log,
 .progress {
   display: grid;
   gap: var(--ah-space-2);
@@ -901,6 +923,52 @@ input:is([type='date'], [type='time']) {
 
 .progress svg {
   flex: none;
+}
+
+.task-log ol,
+.task-log ul {
+  display: grid;
+  gap: var(--ah-space-3);
+  list-style: none;
+}
+
+.task-log li {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: var(--ah-space-3);
+}
+
+.task-log li > svg {
+  margin-top: 4px;
+}
+
+.task-log li > div {
+  display: grid;
+  gap: var(--ah-space-1);
+}
+
+.task-log p,
+.sent-values dt,
+.sent-values dd,
+.sources li > span,
+.facts dd {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.sent-values,
+.sent-values dl {
+  display: grid;
+  gap: var(--ah-space-3);
+}
+
+.sent-values dl > div {
+  padding-inline-start: var(--ah-space-3);
+  border-inline-start: 2px solid var(--ah-border);
+}
+
+.sent-values dt {
+  color: var(--ah-text-secondary);
 }
 
 .mono {

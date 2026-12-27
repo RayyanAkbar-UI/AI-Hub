@@ -109,12 +109,16 @@ const conversation = (
   locale: Locale,
   messages: Message[],
   run: ActiveRun | null = null,
-  { chosen = null, edits = {} }: { chosen?: string | null; edits?: Record<string, string> } = {},
+  {
+    chosen = null,
+    edits = {},
+    citations = [citation],
+  }: { chosen?: string | null; edits?: Record<string, string>; citations?: Citation[] } = {},
 ): string =>
   render(
     locale,
     createElement(Conversation, {
-      state: { citations: [citation] } as unknown as LocalState,
+      state: { citations } as unknown as LocalState,
       branch: branchOf(messages, chosen),
       storedCount: messages.length,
       models,
@@ -184,6 +188,57 @@ describe.each(['id', 'en'] as const)('in %s', (locale) => {
       expect(html).toContain(t(key));
     }
     expect(html).toContain(t('artifact.preview', { name: file.displayName }));
+  });
+
+  it('names what no one sees in a report and its claims, live and stored, and keeps its lines', () => {
+    const hidden = 'Satu\u200B\n\nDua\u202E <b>';
+    const shown = 'Satu[U+200B]\n\nDua[U+202E] &lt;b&gt;';
+    const claim = { ...citation, linkedClaim: hidden };
+    const parts = [
+      { type: 'citation_ref', citationId: citation.id },
+      {
+        type: 'source_check',
+        source: { url: 'https://a.example/', title: null, outcome: 'used', reason: null },
+      },
+      {
+        type: 'browser_step',
+        step: {
+          index: 0,
+          action: { type: 'read' },
+          outcome: 'done',
+          reason: null,
+          screenshotId: null,
+        },
+      },
+    ] as const;
+    for (const part of parts) {
+      const stored = answer(11, { contentParts: [{ type: 'text', text: hidden }, part] });
+      const html = conversation(locale, [stored], null, { citations: [claim] });
+      expect(html.split(shown)).toHaveLength(part.type === 'citation_ref' ? 3 : 2);
+      expect(html).not.toMatch(/[\u200B\u202E]/);
+    }
+    const live = (taskType: ActiveRun['taskType'], citations: Citation[]) =>
+      conversation(locale, [], {
+        ...newRun('mock-model-a', taskType),
+        runId: uuid(20),
+        answers: [
+          {
+            messageId: uuid(30),
+            modelId: 'mock-model-a',
+            stage: null,
+            text: hidden,
+            status: 'running',
+          },
+        ],
+        citations,
+      });
+    for (const type of ['research', 'agent'] as const) {
+      const html = live(type, [claim]);
+      expect(html.split(shown)).toHaveLength(3);
+      expect(html).not.toMatch(/[\u200B\u202E]/);
+    }
+    // An ordinary answer stays as it was written, such as a family emoji.
+    expect(live('ask', [])).toContain('Satu\u200B\n\nDua');
   });
 
   it('shows progress with a step count only if it is known', () => {

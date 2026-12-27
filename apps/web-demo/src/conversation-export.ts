@@ -8,7 +8,14 @@ import type {
 } from '@ai-hub/contracts';
 import { formatTimestamp, type Translate } from '@ai-hub/i18n';
 import { turnsOf } from './branches.ts';
-import { creditsIn } from './run-view.ts';
+import {
+  browserActionText,
+  browserReasonText,
+  sourceOutcomeText,
+  sourceReasonText,
+} from './browser-text.ts';
+import { plainText } from './plain-text.ts';
+import { creditsIn, isReport } from './run-view.ts';
 
 export interface ConversationExport {
   readonly conversation: Conversation;
@@ -49,10 +56,10 @@ const verbatim = (text: string): string => {
 };
 
 /** The text as the page shows it, with the numbers of its sources. */
-const shownText = ({ contentParts }: Message, cited: readonly Uuid[]): string =>
-  contentParts
+const shownText = (message: Message, cited: readonly Uuid[]): string =>
+  message.contentParts
     .map((part) => {
-      if (part.type === 'text') return part.text;
+      if (part.type === 'text') return isReport(message) ? plainText(part.text) : part.text;
       const number = part.type === 'citation_ref' ? cited.indexOf(part.citationId) + 1 : 0;
       return number > 0 ? `[${number}]` : '';
     })
@@ -114,8 +121,12 @@ export const exportConversation = ({
     return [`${t('context.usedTitle')}:\n\n${lines.join('\n')}`];
   };
 
-  const describeParts = ({ contentParts }: Message): string[] =>
-    contentParts.flatMap((part) => {
+  const describeParts = ({ contentParts }: Message): string[] => {
+    // A screenshot is named at its step.
+    const screenshots = contentParts.flatMap((part) =>
+      part.type === 'browser_step' ? [part.step.screenshotId] : [],
+    );
+    return contentParts.flatMap((part) => {
       switch (part.type) {
         case 'attachment_ref': {
           const name = nameIn(samples, part.fileId) ?? nameIn(state.files, part.fileId);
@@ -124,6 +135,7 @@ export const exportConversation = ({
             : [t('history.attached', { name: inline(name) })];
         }
         case 'artifact_ref': {
+          if (screenshots.includes(part.artifactId)) return [];
           const sample = nameIn(samples, part.artifactId);
           const created = nameIn(state.artifacts, part.artifactId);
           if (sample !== undefined) return [`${t('artifact.title')}: ${inline(sample)}`];
@@ -137,6 +149,42 @@ export const exportConversation = ({
           return [];
       }
     });
+  };
+
+  /** What a research task has looked at, and what a browser task has done. */
+  const describeLog = ({ contentParts }: Message): string[] => {
+    const pages = contentParts.flatMap((part) => {
+      if (part.type !== 'source_check') return [];
+      const { title, url } = part.source;
+      const reason = sourceReasonText(t, part.source);
+      return [
+        `- ${[...(title === null ? [] : [inline(title)]), inline(url)].join(' · ')}: ${sourceOutcomeText(t, part.source)}${reason === null ? '' : ` · ${reason}`}`,
+      ];
+    });
+    const steps = contentParts.flatMap((part) => {
+      if (part.type !== 'browser_step') return [];
+      const { action, outcome, screenshotId } = part.step;
+      const reason = browserReasonText(t, part.step);
+      const file = screenshotId === null ? undefined : nameIn(state.artifacts, screenshotId);
+      return [
+        [
+          `${browserActionText(t, action, inline)}: ${t(`browser.${outcome}`)}`,
+          ...(reason === null ? [] : [reason]),
+          ...(screenshotId === null
+            ? []
+            : [file === undefined ? t('context.fileGone') : inline(file)]),
+        ].join(' · '),
+      ];
+    });
+    return [
+      ...(pages.length > 0 ? [`${t('research.sources')}:\n\n${pages.join('\n')}`] : []),
+      ...(steps.length > 0
+        ? [
+            `${t('browser.log')}:\n\n${steps.map((step, index) => `${index + 1}. ${step}`).join('\n')}`,
+          ]
+        : []),
+    ];
+  };
 
   const describeAnswer = (message: Message): string[] => {
     const cited = message.contentParts.flatMap((part) =>
@@ -161,13 +209,18 @@ export const exportConversation = ({
         ? [
             `${t('citation.title')}:\n\n${sources
               .map(
-                ({ linkedClaim, title, sourceUrl }, index) =>
-                  `${index + 1}. ${inline(linkedClaim)} · ${inline(title)} · ${inline(sourceUrl)}`,
+                ({ linkedClaim, title, sourceUrl, excerpt }, index) =>
+                  `${index + 1}. ${inline(linkedClaim)} · ${inline(title)} · ${inline(sourceUrl)}${
+                    excerpt === undefined
+                      ? ''
+                      : ` · ${t('research.passage', { text: inline(excerpt) })}`
+                  }`,
               )
               .join('\n')}`,
             t('citation.note'),
           ]
         : []),
+      ...describeLog(message),
       ...describeUsed(message),
     ];
   };

@@ -107,6 +107,9 @@ export const chosenModel = (
 export const isSuggestionChanged = (error: unknown): boolean =>
   error instanceof AiHubError && error.data.details.reason === 'suggestion_changed';
 
+export const isBrowserMissing = (error: unknown): boolean =>
+  error instanceof AiHubError && error.data.details.reason === 'browser_not_installed';
+
 /** Choices on the screen that are not part of the stored draft. */
 export interface TaskOptions {
   readonly taskType: TaskType;

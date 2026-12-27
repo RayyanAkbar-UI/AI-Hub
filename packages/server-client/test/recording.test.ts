@@ -1,4 +1,5 @@
 import type { RunEvent, TaskRequest } from '@ai-hub/contracts';
+import { createTranslator } from '@ai-hub/i18n';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { recordRun } from '../src/recording.ts';
@@ -11,7 +12,7 @@ const request: TaskRequest = task('Isi formulir', {
 
 describe('an approved action that never happened', () => {
   it.each([
-    ['failed', { kind: 'run.failed', payload: {} }],
+    ['failed', { kind: 'run.failed', payload: { error: { code: 'PROVIDER_FAILED' } } }],
     ['stopped', { kind: 'run.cancelled', payload: { reason: 'user' } }],
   ] as const)('is stored as %s if nothing else was written', (ending, last) => {
     const toolCallId = randomUUID();
@@ -20,6 +21,26 @@ describe('an approved action that never happened', () => {
     const events = [decided, last] as unknown as readonly RunEvent[];
     expect(recordRun(request, events, 'id', randomUUID).answers()).toMatchObject([
       { ending, contentParts: [{ type: 'tool_call_result', toolCallId, outcome: 'denied' }] },
+    ]);
+  });
+
+  const failed = (code: string) => ({ kind: 'run.failed', payload: { error: { code } } });
+  const stopped = { kind: 'run.cancelled', payload: { reason: 'user' } };
+  it.each([
+    ['a stop while the form was being sent', true, stopped],
+    ['an error while the form was being sent', true, failed('PROVIDER_FAILED')],
+    ['an end that the server did not tell', false, failed('SERVER_FAILED')],
+  ])('is not claimed after %s', (_, isSending, last) => {
+    const toolCallId = randomUUID();
+    const progress = { toolCallId, stage: 'submitting_form', completedSteps: 7, totalSteps: 9 };
+    const events = [
+      { kind: 'tool.decided', payload: { toolCallId, outcome: 'approved' } },
+      ...(isSending ? [{ kind: 'tool.progress', payload: progress }] : []),
+      last,
+    ].map((event, index) => ({ ...event, seq: index + 1 })) as unknown as readonly RunEvent[];
+    const summary = createTranslator('id')('server.actionUnknown');
+    expect(recordRun(request, events, 'id', randomUUID).answers()).toMatchObject([
+      { contentParts: [{ type: 'tool_call_result', toolCallId, outcome: 'failed', summary }] },
     ]);
   });
 });

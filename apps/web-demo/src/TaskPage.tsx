@@ -25,6 +25,7 @@ import { usePreferences } from './preferences.tsx';
 import { navigate, type TaskView } from './route.ts';
 import { textOf, visibleRun } from './run-view.ts';
 import { SegmentedChoice } from './Segmented.tsx';
+import { ScreenshotsStay } from './TaskLog.tsx';
 import { TemporaryNotes } from './Temporary.tsx';
 import {
   buildRequest,
@@ -405,7 +406,10 @@ export const TaskPage = ({
 
   // Follows a growing answer, but only for a person who is already reading its end.
   const liveLength = shownRun
-    ? shownRun.answers.reduce((sum, answer) => sum + answer.text.length, 1) + shownRun.steps.length
+    ? shownRun.answers.reduce((sum, answer) => sum + answer.text.length, 1) +
+      shownRun.steps.length +
+      shownRun.log.length +
+      shownRun.sources.length
     : 0;
   const followed = useRef<Uuid | null>(null);
   const shownRunId = shownRun?.runId ?? null;
@@ -522,7 +526,7 @@ export const TaskPage = ({
       {unavailable && (
         <p className="warning">
           <CircleOff size={20} aria-hidden="true" />
-          {t('view.unavailable')}
+          {t(estimate.isBrowserMissing ? 'browser.notInstalled' : 'view.unavailable')}
         </p>
       )}
 
@@ -548,6 +552,8 @@ export const TaskPage = ({
       {(view === 'documents' || view === 'studio') && (
         <CreationRules space={workspace.space} ofMedia={view === 'studio'} />
       )}
+
+      {view === 'agent' && makesFiles && <ScreenshotsStay />}
 
       {hasUnusedData && <OutdatedConsent state={state} workspace={workspace} />}
 
