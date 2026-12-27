@@ -49,7 +49,7 @@ Custom instructions follow the rules of notes. The text of a temporary run is de
 
 ## Limits, access and administration
 
-The setup command sets the limit of the period. Nothing else can raise it. The server compares all amounts with the entries of the ledger when it starts and once a day, and pauses new tasks if anything differs. An invite gives a tester 30 days. After that the person can still sign in, read, export and delete.
+The setup command sets the limit of the period. Nothing else can raise it. The server compares all amounts with the entries of the ledger when it starts and once a day, and pauses new tasks if anything differs. An invite gives a tester 30 days. After that the person can still sign in, read, export and delete. 30 days later the server deletes the content by itself.
 
 An administrator uses these routes, with the session cookie of the page. There is no screen for them yet.
 
@@ -62,6 +62,8 @@ An administrator uses these routes, with the session cookie of the page. There i
 | `POST /api/v1/admin/beta/held/:id/settle`    | Books what was used: `{ "usedCredits": 0 }`                         |
 | `GET`, `POST /api/v1/admin/beta/invites`     | Lists invites, or creates one                                       |
 | `POST /api/v1/admin/beta/invites/:id/revoke` | Makes an invite useless, or ends the access of who used it          |
+| `GET /api/v1/admin/beta/statistics`          | Totals of people who agreed, only for groups of 3 or more           |
+| `GET /api/v1/admin/beta/feedback`            | Feedback with its day, without the person                           |
 
 If a pause has the reason `ledger_mismatch`, no route corrects the amounts. See [ADR-026](../../docs/decisions/ADR-026-limits-access-privacy-live-adapters.md). If the last administrator has deleted the account, `setup:database` shows a new invite.
 

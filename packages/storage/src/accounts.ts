@@ -230,11 +230,19 @@ export const findAccount = (app: Pool, accountId: Uuid): Promise<StoredAccount |
   });
 
 export const listConsents = (app: Pool, accountId: Uuid): Promise<StoredConsent[]> =>
+  listOwnConsents(app, accountId, 'consents');
+
+/** The oldest one first. */
+export const listOwnConsents = (
+  app: Pool,
+  accountId: Uuid,
+  table: 'consents' | 'statistics_consents',
+): Promise<StoredConsent[]> =>
   asAccount(app, accountId, async (client) => {
     const { rows } = await client.query<StoredConsent>(
       `SELECT consent_version AS "consentVersion", displayed_locale AS "displayedLocale",
          granted_at AS "grantedAt", revoked_at AS "revokedAt"
-       FROM consents WHERE owner_id = $1 ORDER BY id`,
+       FROM ${table} WHERE owner_id = $1 ORDER BY id`,
       [accountId],
     );
     return rows;
@@ -242,11 +250,17 @@ export const listConsents = (app: Pool, accountId: Uuid): Promise<StoredConsent[
 
 /**
  * Deletes the name, address, password, sessions, estimates, reserved request IDs, runs with their events, projects,
- * notes, files, instructions and everything about the memory consent. The ledger, reservations, consents to the
- * test and audit records stay under an ID that leads to nobody.
+ * notes, files, instructions, feedback, statistics and everything about the consents to memory and
+ * statistics. The ledger, reservations, consents to the test and audit records stay under an ID that
+ * leads to nobody.
  * Repeating it changes nothing.
  */
-export const deleteAccountData = (app: Pool, accountId: Uuid): Promise<void> =>
+export const deleteAccountData = (
+  app: Pool,
+  accountId: Uuid,
+  /** Who wanted it: the person, or the rule that content goes some time after the access. */
+  reason: 'deleted' | 'expired' = 'deleted',
+): Promise<void> =>
   asAccount(app, accountId, async (client) => {
     // The same locks in the same order as a new reservation. An estimate takes the second one.
     // So whatever adds data is either stored before this, or sees an account that is deleted.
@@ -262,7 +276,16 @@ export const deleteAccountData = (app: Pool, accountId: Uuid): Promise<void> =>
     );
     if (unfinished) throw new StorageError('unfinished_runs');
     // Notes and uploads go with their projects.
-    const tables = ['artifacts', 'projects', 'instructions', 'deleted_items', 'memory_consents'];
+    const tables = [
+      'artifacts',
+      'projects',
+      'instructions',
+      'feedback',
+      'deleted_items',
+      'memory_consents',
+      'statistics_consents',
+    ];
+    await client.query('SELECT leave_statistics()');
     for (const table of tables) {
       await client.query(`DELETE FROM ${table} WHERE owner_id = $1`, [accountId]);
     }
@@ -279,10 +302,10 @@ export const deleteAccountData = (app: Pool, accountId: Uuid): Promise<void> =>
        WHERE id = $1`,
       [accountId],
     );
-    await client.query(
-      "INSERT INTO audit_events (actor_id, action) VALUES ($1, 'account.deleted')",
-      [accountId],
-    );
+    await client.query('INSERT INTO audit_events (actor_id, action) VALUES ($1, $2)', [
+      accountId,
+      `account.${reason}`,
+    ]);
     await client.query('SELECT delete_own_sign_in()');
   });
 

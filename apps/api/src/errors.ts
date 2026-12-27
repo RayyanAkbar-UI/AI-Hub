@@ -9,6 +9,7 @@ export const FAILURE_REASONS = [
   'access_ended',
   'browser_not_installed',
   'content_deleted',
+  'feedback_full',
   'last_administrator',
   'ledger_mismatch',
   'open_runs',
@@ -93,6 +94,7 @@ const STORAGE: Readonly<
   unknown_context: ['INVALID_INPUT'],
   id_refused: ['INVALID_INPUT'],
   store_full: ['QUOTA_EXCEEDED', 409],
+  feedback_full: ['QUOTA_EXCEEDED', 409, 'feedback_full'],
   content_deleted: ['INVALID_INPUT', 409, 'content_deleted'],
   content_kept: ['INVALID_INPUT', 409],
 };

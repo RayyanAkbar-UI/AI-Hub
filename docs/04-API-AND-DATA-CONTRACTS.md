@@ -50,15 +50,17 @@ All adapters implement declared supported subset; unsupported returns typed erro
 | DELETE /files/:id; DELETE /artifacts/:id | deletes the entry and its bytes together |
 | GET /credits | ledger balances, reservations, transaction history |
 | POST /requests | reserves a request ID with its kind before the browser stores the question: 204, or 409 `request_changed` if the ID belongs to the other kind (ADR-026) |
-| POST /feedback; DELETE /feedback/:id | voluntary rating/text, owner only; nothing is added to it (ADR-026) |
-| PUT /consents/usage-statistics | opt-in; withdrawing deletes what was counted (ADR-026) |
+| POST /feedback; DELETE /feedback/:id | voluntary rating/text, owner only; nothing is added to it. The first answer is 201 with the feedback, the same request again gets 200, and the same ID with another rating or text is refused with 409. Deleting answers 204 (ADR-026) |
+| PUT /consents/usage-statistics | opt-in; withdrawing deletes what was counted; answers like GET /me (ADR-026) |
 | GET/DELETE /me/data | data export / deletion workflow with verified user |
 | POST /admin/beta/pause | admin only, audited; answers like GET /admin/beta/budget. A pause ends only if the ledger adds up (ADR-026) |
 | POST /admin/beta/invites | admin only, cap, hashed unique invite, expiry |
 | POST /admin/beta/invites/:id/revoke | admin only; ends the access, its sessions and its unfinished tasks, or makes an unused invite useless; answers like GET /admin/beta/invites (ADR-026) |
 | GET /admin/beta/budget; GET /admin/beta/held; POST /admin/beta/held/:id/settle | admin only, totals without a person; settling is idempotent and answers with the list that is left (ADR-026) |
 | POST /admin/beta/stop | admin only; pauses new tasks and stops the unfinished ones; answers like GET /admin/beta/budget (ADR-026) |
-| GET /admin/beta/invites; GET /admin/beta/statistics; GET /admin/beta/feedback | admin only, without names, addresses or content of tasks (ADR-026) |
+| GET /admin/beta/invites | admin only, without names, addresses or content of tasks (ADR-026) |
+| GET /admin/beta/statistics | admin only; totals of the days that are over, in UTC. `people` is the number of testers who agreed, not of those who did something. A row with fewer than 3 people is left out without a hint. A task whose credits are held counts with 0 credits, also after they are settled (ADR-026) |
+| GET /admin/beta/feedback | admin only; without the person, with the day only (ADR-026) |
 | POST /admin/beta/adjust | explicit founder authorization, idempotent limited grants/audit |
 | POST /payments/sandbox/webhook | P8 or approved sandbox; authenticated signature and event dedup |
 
@@ -73,6 +75,7 @@ Some refusals of a request and some failures of a run say more in `details.reaso
 | `access_ended` | 403 FORBIDDEN | the access has expired or was ended; nothing can be started or added, but reading, exporting, stopping and deleting work |
 | `browser_not_installed` | 422 CAPABILITY_UNAVAILABLE | the computer of the server has no browser for a browser task |
 | `content_deleted` | 409 INVALID_INPUT | the text of a temporary run is deleted |
+| `feedback_full` | 409 QUOTA_EXCEEDED | the person has sent 50 pieces of feedback, and has to delete one first |
 | `last_administrator` | 409 INVALID_INPUT | the access of the last administrator cannot be ended |
 | `ledger_mismatch` | 503 RUNS_PAUSED | the pause stays, because the amounts of the ledger do not fit together |
 | `open_runs` | 402 QUOTA_EXCEEDED | the person has 3 unfinished tasks already |

@@ -14,6 +14,7 @@ import { insertNextEvent, requireMemory } from './context.ts';
 import {
   asAccount,
   HAS_ACCESS,
+  lockForChange,
   requireAccess,
   single,
   StorageError,
@@ -230,11 +231,7 @@ const change = (
   work: (client: Client) => Promise<void>,
 ): Promise<LibraryChange> =>
   asAccount(app, ownerId, async (client) => {
-    const { rows } = await client.query<{ epoch: Uuid }>(
-      "SELECT epoch FROM accounts WHERE id = $1 AND status = 'active' FOR NO KEY UPDATE",
-      [ownerId],
-    );
-    if (rows[0]?.epoch !== epoch) throw new StorageError('epoch_replaced');
+    await lockForChange(client, { ownerId, epoch });
     if (kind === 'adds') await requireAccess(client, ownerId);
     await work(client);
     // Also those of an earlier change whose answer was lost before anybody could stop them.

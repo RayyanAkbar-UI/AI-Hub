@@ -38,6 +38,8 @@ export type StorageRefusal =
   /** A new item with the ID of a deleted one. */
   | 'id_refused'
   | 'store_full'
+  /** The person has sent as much feedback as allowed. */
+  | 'feedback_full'
   /** The text of a temporary run is deleted. */
   | 'content_deleted'
   /** The run has not ended, or its text stays. */
@@ -173,6 +175,22 @@ export const requireAccess = async (client: Client, accountId: Uuid): Promise<vo
     accountId,
   ]);
   if (rowCount !== 1) throw new StorageError('access_ended');
+};
+
+/**
+ * Runs the changes of one person after the other, and refuses a page of an earlier account. The
+ * lock lets the events of runs pass, which only refer to the account. Whoever adds something asks
+ * `requireAccess` after this.
+ */
+export const lockForChange = async (
+  client: Client,
+  { ownerId, epoch }: { readonly ownerId: Uuid; readonly epoch: Uuid },
+): Promise<void> => {
+  const { rows } = await client.query<{ epoch: Uuid }>(
+    "SELECT epoch FROM accounts WHERE id = $1 AND status = 'active' FOR NO KEY UPDATE",
+    [ownerId],
+  );
+  if (rows[0]?.epoch !== epoch) throw new StorageError('epoch_replaced');
 };
 
 /** The one who asks, in this transaction. An administrator whose access was revoked is none. */
