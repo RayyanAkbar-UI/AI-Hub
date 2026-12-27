@@ -16,4 +16,5 @@ export * from './schedules.ts';
 export * from './handoff.ts';
 export * from './state.ts';
 export * from './service.ts';
+export * from './beta.ts';
 export * from './server.ts';

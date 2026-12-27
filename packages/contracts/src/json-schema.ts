@@ -21,6 +21,20 @@ import { ModelDescriptorSchema, ModelSuggestionSchema } from './models.ts';
 import { ChargeSchema } from './money.ts';
 import { CONTRACT_VERSION, RunModeSchema } from './primitives.ts';
 import {
+  AccountAccessSchema,
+  BudgetStatusSchema,
+  FeedbackListSchema,
+  FeedbackSchema,
+  HeldReservationListSchema,
+  InviteListSchema,
+  ReserveRequestSchema,
+  SendFeedbackRequestSchema,
+  SetStatisticsConsentRequestSchema,
+  SettleHeldRequestSchema,
+  StatisticsSummarySchema,
+  UsageStatisticSchema,
+} from './beta.ts';
+import {
   AccountExportSchema,
   AccountSchema,
   BetaSpendSchema,
@@ -108,6 +122,18 @@ const schemas = {
   Occurrence: OccurrenceSchema,
   SelectionHandoff: SelectionHandoffSchema,
   SelectionReceived: SelectionReceivedSchema,
+  AccountAccess: AccountAccessSchema,
+  InviteList: InviteListSchema,
+  BudgetStatus: BudgetStatusSchema,
+  HeldReservationList: HeldReservationListSchema,
+  SettleHeldRequest: SettleHeldRequestSchema,
+  ReserveRequest: ReserveRequestSchema,
+  SetStatisticsConsentRequest: SetStatisticsConsentRequestSchema,
+  UsageStatistic: UsageStatisticSchema,
+  StatisticsSummary: StatisticsSummarySchema,
+  Feedback: FeedbackSchema,
+  SendFeedbackRequest: SendFeedbackRequestSchema,
+  FeedbackList: FeedbackListSchema,
 };
 
 /**
@@ -205,6 +231,16 @@ const crossFieldRules = {
     'source.url is http or https, without name, password, query and fragment, in the form that sourceUrlOf returns, with at most 2000 characters',
   ],
   CreditStatement: ['balance.available is granted minus reserved minus settled'],
+  AccountAccess: [
+    'endsAt is set if state is expired or revoked',
+    'deletesAt is set exactly when endsAt is, and is later',
+  ],
+  InviteList: ['accessEndsAt is null for an open invite'],
+  BudgetStatus: [
+    'reserved and settled together are at most limit, and held.credits is at most reserved',
+    'alertPercent is the highest of 0, 50, 75 and 90 that reserved and settled together reach',
+  ],
+  StatisticsSummary: ['rows is empty if people is below 3'],
 } satisfies Partial<Record<keyof typeof schemas, readonly string[]>>;
 
 const toJson = (io: 'input' | 'output'): Record<string, unknown> =>

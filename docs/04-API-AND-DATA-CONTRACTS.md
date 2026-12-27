@@ -49,10 +49,16 @@ All adapters implement declared supported subset; unsupported returns typed erro
 | GET /files/:id/download; GET /artifacts/:id/download | owner only, always sent as a download |
 | DELETE /files/:id; DELETE /artifacts/:id | deletes the entry and its bytes together |
 | GET /credits | ledger balances, reservations, transaction history |
-| POST /feedback | voluntary rating/text, separate analytics consent |
+| POST /requests | reserves a request ID with its kind before the browser stores the question; replaces GET /requests/:id (ADR-026) |
+| POST /feedback; DELETE /feedback/:id | voluntary rating/text, owner only; nothing is added to it (ADR-026) |
+| PUT /consents/usage-statistics | opt-in; withdrawing deletes what was counted (ADR-026) |
 | GET/DELETE /me/data | data export / deletion workflow with verified user |
 | GET /admin/beta/spend; POST /admin/beta/pause | role checks, audit, no raw prompts |
 | POST /admin/beta/invites | admin only, cap, hashed unique invite, expiry |
+| POST /admin/beta/invites/:id/revoke | admin only; ends the access and its sessions, or makes an unused invite useless (ADR-026) |
+| GET /admin/beta/budget; GET /admin/beta/held; POST /admin/beta/held/:id/settle | admin only, totals without a person; settling is idempotent (ADR-026) |
+| POST /admin/beta/stop | admin only; pauses new tasks and stops the unfinished ones (ADR-026) |
+| GET /admin/beta/invites; GET /admin/beta/statistics; GET /admin/beta/feedback | admin only, without names, addresses or content of tasks (ADR-026) |
 | POST /admin/beta/adjust | explicit founder authorization, idempotent limited grants/audit |
 | POST /payments/sandbox/webhook | P8 or approved sandbox; authenticated signature and event dedup |
 

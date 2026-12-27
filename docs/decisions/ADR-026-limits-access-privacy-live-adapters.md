@@ -1,0 +1,125 @@
+# ADR-026 — Spending limits, access, privacy and connections that stay off
+
+Date: 2026-12-27
+Status: proposed. Rayyan accepts it with the merge of P6-00.
+Owner: Coordinator (P6-00), reviewed by QA
+
+## Problem
+
+Phase 6 prepares AI Hub for a later test with invited people and real providers (R16, R17). Before anybody decides about such a test, the limits, the way to stop everything, the end of an account and the rules for personal data have to work and be proven with simulated credits.
+
+This record fixes the shared contract 2.10.0 and the rules. Rayyan approved simulated AI only, at Rp0. **No provider is called, no key exists, nothing is hosted, and nobody is invited.** Each of these needs its own decision by Rayyan after gate G6.
+
+## Decision
+
+### Spending limits
+
+- The amounts stay simulated credits. The database still refuses any other unit, so real money needs a new migration and a new decision.
+- **The limit of a period comes only from the setup command on the computer of the server.** No route and no role of the server can raise it, also not for an administrator.
+- An administrator sees the limit, what is used, reserved and held, and a warning at 50, 75 and 90 percent. The warning counts reserved credits as used. Reaching one is recorded once for each period and level.
+- A task whose highest cost does not fit into what is left is refused before it starts, so the limit cannot be passed. A person has at most 3 unfinished tasks at the same time.
+- **A pause for everyone has a reason:** an administrator, a charge above its reservation, or amounts that do not fit together. The server may pause on its own. Only an administrator ends a pause.
+- Stopping goes further than pausing: an administrator can also stop all unfinished tasks. Each ends like a task that its person stopped, and what is not known stays held.
+
+### Held credits
+
+- If the usage of a task is unknown, its credits stay held, as ADR-013 says. An administrator now sees these reservations, without the person and the content, and books what was really used. The rest returns to the person.
+- An amount above the reservation is refused. The same amount again changes nothing, and another one is refused.
+- Nothing is released because time has passed. A guess could charge or give back the wrong amount.
+
+### Reconciliation
+
+- At its start and once a day, the server compares every counter with the entries of the ledger, which are never changed: periods, allowances and reservations.
+- If anything differs, new tasks are paused and the numbers of the differences are shown. The server repairs nothing by itself.
+
+### Access
+
+- The access of a tester ends 30 days after the invite was redeemed, or when an administrator ends it. The server decides this at each request, not the page.
+- **After the end, a person can still sign in, read, export and delete what is theirs.** They cannot start tasks, add content or renew the access. 30 days later the server deletes the content as if the person had asked for it.
+- Ending the access also ends the sessions and stops the unfinished tasks. An unused invite is revoked in the same way and then cannot be used.
+- An administrator sees invites with their state and credits, but no name, address, question, answer or file.
+- An administrator has no end of access, and nobody can end the access of the last one.
+
+### Request IDs
+
+- Before the browser stores a question, the server reserves its request ID together with its kind, normal or temporary. The first kind stays, also if two browsers ask in the same moment. This closes the accepted gap of [ADR-020](ADR-020-suggestions-and-reviews.md). `GET /requests/:id` goes away with it.
+- An ID that no task used is forgotten after one day.
+
+### Usage statistics
+
+- Off by default. A person can switch them on and off at any time, and nothing else depends on it.
+- What is counted is the day, the kind of task, the mode, how it ended, its duration and its credits, under a random number that is new with each consent. There is no field for a question, an answer, a file, an address, a model or a task ID.
+- Withdrawing the consent deletes everything that was counted. The rest is deleted after 60 days.
+- An administrator sees totals only, and none while fewer than 3 people take part.
+- Temporary chats are never counted.
+
+### Feedback
+
+- A rating and an optional text, sent only when the person presses the button. The page says before who reads it and how long it stays. Nothing is added to it, also no technical data.
+- The administrator sees it without the person and with the day only. The person sees it in their export and can delete it. It is deleted with the content of the account.
+
+### Consent texts
+
+- Every consent keeps its version, the language on the screen and its times, as before. The test, project memory, usage statistics and feedback are separate decisions, and none is a condition for another one, except that nobody can take part without the first.
+- The texts of a real test need a review by a qualified person before anybody is invited. The project does not give legal advice.
+
+### Connections to providers
+
+- The adapters turn a task into a request of a provider and its answer into the events of AI Hub. **They contain no way to send anything.** Whoever creates one must pass in the transport, and this phase has only one: recorded and invented answers in the tests.
+- No file of the product reads a key, names a variable for one, or creates a live adapter. The registry removes the mode `live` whatever it is given, and the server and the page refuse it as before. Tests prove each of these.
+- **An unknown price is not zero.** A model can only be usable with a complete record: the provider, its exact name of the model, every rate it bills, the source and its date, the exchange rate and its date, taxes and fees, and the terms for commercial use, training and retention. A missing, expired or unclear part keeps it off, and the reason is shown.
+- The highest cost of a call is calculated before it, from the largest rate that can apply and the largest answer that is allowed, always rounded up. If there is no upper bound, the call is refused.
+- What a provider reports is billed as the provider bills it: no part twice, and a report that is missing or contradicts itself counts as unknown.
+- A call is never repeated by itself, because a lost answer may have been billed.
+- A question, a file or a page is passed on as data and apart from the instructions of AI Hub, as `ModelCall` asks.
+- No package of a provider is added.
+
+### What the screens show
+
+- The administrator gets a page for the budget, held credits, invites, feedback, totals and the stop. It appears only on the server page and only for the role, and the server checks the role itself.
+- Real providers are shown as not available, with the reason. **There is no switch for them**, not even a disabled one that a changed setting could enable.
+
+### Contract 2.10.0
+
+| Area | New |
+| --- | --- |
+| Access | `AccountAccess`, `Account.access`, `InviteList`, `POST /admin/beta/invites/:id/revoke` |
+| Budget | `BudgetStatus`, `alertPercentOf`, `PauseReason`, `Reconciliation`, `HeldReservationList`, `SettleHeldRequest`, `POST /admin/beta/stop` |
+| Request IDs | `ReserveRequest` for `POST /requests` |
+| Privacy | `SetStatisticsConsentRequest`, `UsageStatistic`, `StatisticsSummary`, `Feedback`, `SendFeedbackRequest`, `FeedbackList`, three lists in `AccountExport`, `Account.statisticsConsent` |
+
+`BETA_LIMITS` holds the numbers above. The new fields of an existing body are optional, and nothing that a browser stores changes. **Until its part is built, a new route does not exist** and answers like every unknown address. `GET /admin/beta/spend` stays until `GET /admin/beta/budget` replaces it.
+
+What a price record looks like is not a shared contract. It stays inside `packages/providers`, because no page and no route needs it.
+
+## Order of the work
+
+| Task | Builds | After |
+| --- | --- | --- |
+| P6-01, step A | Limits, held credits, reconciliation, access, request IDs | P6-00 |
+| P6-01, step B | Statistics, feedback, retention | step A |
+| P6-02, step A | Current prices and terms from official sources, the price record, the calculation of costs | P6-00 |
+| P6-02, step B | Adapters with recorded and invented answers | step A |
+| P6-03 | Private plans and consent texts for a later test, not in this repository | P6-01, step A |
+| P6-04 | The screens, and an updated installer | P6-01, P6-02 |
+| P6-05 | Independent check for G6 | all |
+
+Never more than two at once.
+
+## Rejected
+
+| Alternative | Reason |
+| --- | --- |
+| A route that raises the limit | One stolen session of an administrator could spend everything |
+| Releasing held credits after some time | Nobody knows then whether they were used |
+| Deleting an account as soon as its access ends | The person could not export their data any more |
+| A tool of another company for statistics | It would send data away and count more than the consent says |
+| The packages of the providers | Each brings its own network access, reads keys from the environment and repeats calls by itself |
+| A hidden switch for real providers | A switch that exists can be found and used |
+
+## Limits
+
+- Everything runs on one computer. Limits for each address, HTTPS and backups belong to the decision about hosting.
+- An administrator who controls the computer of the server can change the database. The limits protect against mistakes and stolen sessions, not against that person.
+- Invented and recorded answers show that an adapter fits the documentation. They do not show that a real provider behaves that way.
+- Prices and terms are those of the day on which they were read. They have to be checked again shortly before any real use.
