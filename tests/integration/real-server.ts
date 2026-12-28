@@ -3,13 +3,12 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Account, CreatedInvite } from '../../packages/contracts/src/index.ts';
 import { setUp } from '../../apps/api/src/setup.ts';
 import { Browser, redeemBody } from '../../apps/api/test/support.ts';
-import { startCluster, type Cluster } from '../../packages/storage/test/cluster.ts';
+import { freePort, startCluster, type Cluster } from '../../packages/storage/test/cluster.ts';
 import { openAsOwner } from './ledger-audit.ts';
 
 /*
@@ -37,15 +36,6 @@ export type RealPerson = Browser & {
   readonly password: string;
 };
 
-const freePort = async (): Promise<number> => {
-  const probe = createServer().listen(0, '127.0.0.1');
-  await once(probe, 'listening');
-  const { port } = probe.address() as { port: number };
-  probe.close();
-  await once(probe, 'close');
-  return port;
-};
-
 /** `prefix` runs the command under another program, such as `strace`. */
 export const createRealServer = async ({ prefix = [] as readonly string[] } = {}) => {
   const cluster: Cluster = await startCluster();
@@ -69,11 +59,18 @@ export const createRealServer = async ({ prefix = [] as readonly string[] } = {}
   const output: string[] = [];
   const origin = `http://127.0.0.1:${port}`;
 
+  const environment = {
+    PATH: process.env.PATH,
+    TMPDIR: temporary,
+    ...env,
+    AI_HUB_API_PORT: String(port),
+  };
+
   const begin = async () => {
     const command = [...prefix, process.execPath, COMMAND];
     const args = command.splice(1);
     const child = spawn(command.join(), args, {
-      env: { PATH: process.env.PATH, TMPDIR: temporary, ...env, AI_HUB_API_PORT: String(port) },
+      env: environment,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     const exited = once(child, 'exit') as Promise<[number | null, NodeJS.Signals | null]>;
@@ -111,6 +108,7 @@ export const createRealServer = async ({ prefix = [] as readonly string[] } = {}
   return {
     owner,
     origin,
+    admin,
     /** For a person who creates the account on the page. */
     invite: async (credits = 500) => {
       // One computer reaches the limit of sign-ins after ten people.
@@ -120,6 +118,8 @@ export const createRealServer = async ({ prefix = [] as readonly string[] } = {}
     /** Everything that the server has written, also to its error output. */
     output,
     temporary,
+    /** With these settings the server starts. */
+    environment,
     cluster,
     secret: env.AI_HUB_SESSION_SECRET,
     addPerson: async (credits = 500): Promise<RealPerson> => redeem(await newInvite(credits)),

@@ -99,7 +99,7 @@ Paid service. The free service uses what is sent to improve Google's products, s
 
 ### OpenRouter
 
-- It passes a request on to another provider, without a surcharge on its price. Buying credits costs 5.5% by card, at least 0.80 dollars, and 5% with crypto. The plan Business costs 8%.
+- It passes a request on to another provider, without a surcharge on its price. Buying credits costs 5.5% by card, at least 0.80 dollars, and 5% with crypto. The plan Business costs 8%. **These fees are not confirmed again:** when they were read a second time on 2026-12-27, only an older copy (2026-11-05) without the numbers could be read.
 - `openai/gpt-6-luna`: 0.10 in and 0.50 out. The page shows no longest output, no rates for the cache and none for long prompts, so the record stays empty.
 - A request can fix the provider (`only`, `allow_fallbacks: false`), refuse providers that store data (`data_collection: "deny"`, `zdr`) and set a highest price (`max_price`).
 - Sources: [questions and answers](https://openrouter.ai/docs/faq) (2026-12-27), [plans](https://openrouter.ai/pricing) (2026-12-26), [model](https://openrouter.ai/openai/gpt-6-luna) (2026-12-27), [choice of provider](https://openrouter.ai/docs/guides/routing/provider-selection) (2026-12-27).
