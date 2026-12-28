@@ -50,7 +50,7 @@ The hard stops of `docs/11-QA-AND-RELEASE-GATES.md` for G6: no secret is exposed
 
 Screenshots: [the list of providers, Bahasa Indonesia](g6/g6-providers-id.webp) and [invites with their numbers, English](g6/g6-invites-en.webp). They are cut from the full page.
 
-## The Windows failure that nobody can explain (QA-P6-04B-01)
+## The Windows failure that nobody could explain at this gate (QA-P6-04B-01)
 
 On `7d1b885` the test "removes the data too when the person chooses that" failed [once](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/52144602939). The app was removed with its data, installed again and started. WebView2 answered, but the test found no page within 15 seconds.
 
@@ -58,7 +58,12 @@ This check read the logs of all 218 runs of the Windows workflow that were not c
 
 **So at this gate, it is neither fixed nor shown to be a fault of the test.** Before any distribution, installing, reinstalling, deleting and updating has to be repeated on real Windows computers.
 
-**After the gate, on 2026-12-28,** it came back [once](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/52214858786) in another test, "updates while the old app is open", when the app of Phase 1 was started for the first time. The diagnosis says more now: WebView2 listed the page of the app with its right address, and its window was visible and answered. So the page existed, and the connection of the test did not get it. What a person would have seen in it was not recorded. The test had connected as soon as WebView2 answered, which can be before the window opens its page. It now connects after WebView2 lists the page, and if a page is still missed, the log says which heading it shows. This was not reproduced elsewhere: 2,326 early connections to Chromium on Linux all got their page. **The condition stays:** repeat it on real Windows computers before any distribution.
+**After the gate, on 2026-12-28,** the same error came twice more: in the first test of the [run after the merge of this review](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/52214114008/attempts/1), and in "updates while the old app is open" in the [first run of the change after it](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/52214858786). So it does not depend on a deletion or a reinstall.
+
+- **What the diagnosis shows, both times:** WebView2 listed the page of the app with its right address. The window was visible and answered, and its title was the one of the loaded page. So the page was there, and the connection of the test did not get it.
+- **What is not shown:** that its content was on the screen, because the title already stands in the HTML file. The failure on `7d1b885` had no diagnosis.
+- **What changed:** the test had connected as soon as WebView2 answered, which can be before the window opens its page. It now connects after WebView2 lists the page. Nothing is tried twice. If a page is still missed, the log says which heading its document has. **The early connection is the likely cause, and this is watched, not proven:** 2,326 early connections to Chromium on Linux all got their page, and only more than 200 runs without this failure would say much.
+- **The condition stays:** repeat it on real Windows computers before any distribution. No test here looks at the pixels of the window, so a person has to.
 
 ## Findings
 

@@ -90,7 +90,7 @@ interface Target {
 /** What WebView2 itself lists, without Playwright. Empty while it does not answer. */
 const listTargets = async (address: string): Promise<Target[]> => {
   try {
-    const answer = await fetch(`${address}/json/list`, { signal: AbortSignal.timeout(5_000) });
+    const answer = await fetch(`${address}/json/list`, { signal: AbortSignal.timeout(2_000) });
     return (await answer.json()) as Target[];
   } catch {
     return [];
@@ -119,16 +119,17 @@ export const start = async (): Promise<App> => {
   launch();
   const address = `http://127.0.0.1:${PORT}`;
   // WebView2 answers before the window has opened its page. A connection from that moment missed
-  // the page twice in about 220 runs, although it was there (QA-P6-04B-01).
-  let isReady = false;
-  for (let tries = 0; tries < 120 && !isReady; tries += 1) {
-    await sleep(250);
-    isReady = (await listTargets(address)).some(isAppPage);
+  // the page in 3 of about 220 runs. Twice it is known that the page was there (QA-P6-04B-01).
+  const launched = Date.now();
+  while (!(await listTargets(address)).some(isAppPage)) {
+    if (Date.now() - launched > 30_000) {
+      await diagnoseMissingPage(address, []);
+      throw new Error('WebView2 lists no page of the app');
+    }
+    await sleep(100);
   }
-  if (!isReady) {
-    await diagnoseMissingPage(address, []);
-    throw new Error('WebView2 lists no page of the app');
-  }
+  // A start that becomes slow stays visible in the log.
+  console.log(`Page listed ${Date.now() - launched} ms after the start`);
   // Without its defaults, Playwright leaves downloads and theme to WebView2.
   const browser = await chromium.connectOverCDP(address, { noDefaults: true });
   const [context] = browser.contexts();
@@ -227,7 +228,7 @@ const diagnoseOpenApp = async (): Promise<void> => {
   console.log(`Pages, unsaved marks: ${await describePage().catch(problem)}`);
 };
 
-/** Asks a page for its heading without Playwright. So it shows what a person would see. */
+/** Asks a page for the heading in its document, without Playwright. Not what is on the screen. */
 const readHeading = ({ webSocketDebuggerUrl }: Target): Promise<string> =>
   new Promise((resolve) => {
     if (!webSocketDebuggerUrl) {
@@ -258,9 +259,9 @@ const readHeading = ({ webSocketDebuggerUrl }: Target): Promise<string> =>
   });
 
 /**
- * Prints what WebView2 itself lists and shows, and what the test got. A page with a heading was
- * only missed by the test. Without one, the window of the app is empty. Changes nothing, and never
- * hides the first error.
+ * Prints what WebView2 itself lists, the heading in the page, and what the test got. With a heading,
+ * the page had loaded and the test missed it. Without one, the window is probably empty. Changes
+ * nothing, and never hides the first error.
  */
 const diagnoseMissingPage = async (address: string, got: readonly Page[]): Promise<void> => {
   const targets = await listTargets(address);
