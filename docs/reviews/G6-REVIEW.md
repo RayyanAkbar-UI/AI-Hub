@@ -120,6 +120,8 @@ Linux, Node 26.15.1, pnpm 12.30.1, PostgreSQL 16. No retry was used.
 
 The one failure was in a new test of this check. It expected that no task stays open after the connections were cut, which led to QA-G6-06. The test now accepts only a task that the log of the server names, and requires that its person can stop it. A second test does this on purpose. The changed file then passed 15 of 15. One more change lets the second test also accept a server that ends the task by itself, and its group passed 3 of 3. The complete run was not repeated here.
 
+On GitHub, the first run of this pull request had one more failure in the same file. No limit was passed, but on a slower computer the random mixture had not filled the period, so the test refused to count as a proof. It now reaches both limits on purpose, with and without load. A test of invites that depended on speed in the same way was corrected too.
+
 ## Cost, sources and decisions
 
 - **Cost:** Rp0. No provider was called and no paid service used. Claude plan usage is not measured here.

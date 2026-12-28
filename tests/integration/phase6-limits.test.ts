@@ -107,6 +107,16 @@ describe.skipIf(!canRunPostgres)('Phase 6, limits and access', { timeout: 180_00
       const random = createRandom(seed);
       const people = await Promise.all(Array.from({ length: 8 }, () => server.addPerson(80)));
       const scripts = ['answer', 'wait', 'no-usage', 'refuse', 'crash', 'file x', 'late-answer'];
+      const startMany = (group: readonly Person[]) =>
+        Promise.allSettled(
+          group.flatMap((person) =>
+            Array.from({ length: 5 }, () => start(person, taskRequest('wait'))),
+          ),
+        );
+      // Reaches the limit of a person while the period still has room, whatever the mixture does.
+      await startMany([await server.addPerson(80)]);
+      expect((await server.admin.send('POST', '/admin/beta/stop')).status).toBe(200);
+      await setPause(false);
       for (let round = 0; round < 6; round += 1) {
         const acts: (() => Promise<unknown>)[] = Array.from({ length: 40 }, () => {
           const person = people[random(people.length)] as Person;
@@ -141,6 +151,9 @@ describe.skipIf(!canRunPostgres)('Phase 6, limits and access', { timeout: 180_00
         );
         await setPause(false);
       }
+      // On a slow computer the mixture may stop its tasks before they fill the period. So more
+      // people than it has room for start more tasks than they may, at the same time.
+      await startMany(await Promise.all(Array.from({ length: 5 }, () => server.addPerson(80))));
       expect((await server.admin.send('POST', '/admin/beta/stop')).status).toBe(200);
       expect(await unfinished()).toBe(0);
       const most = await highest();
@@ -365,12 +378,15 @@ describe.skipIf(!canRunPostgres)('Phase 6, limits and access', { timeout: 180_00
         await pause(round % 3 === 0 ? 0 : round * 2);
         return person.send('POST', '/auth/invite/redeem', redeemBody(invite));
       };
+      const redeeming = redeem();
       const revoke = async () => {
-        // The password takes most of the time of a redemption.
-        await pause(round % 3 === 0 ? 60 + round * 3 : 0);
+        // The password takes most of the time of a redemption, and more on a slow computer. The
+        // last round waits for it, so that both orders happen everywhere.
+        if (round === 29) await redeeming;
+        else await pause(round % 3 === 0 ? 60 + round * 3 : 0);
         return server.admin.send('POST', `/admin/beta/invites/${id}/revoke`);
       };
-      const [redeemed, revoked] = await Promise.all([redeem(), revoke()]);
+      const [redeemed, revoked] = await Promise.all([redeeming, revoke()]);
       expect(revoked.status).toBe(200);
       expect([200, 400]).toContain(redeemed.status);
       await owner.query('DELETE FROM auth.rate_limits');
