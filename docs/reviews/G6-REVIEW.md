@@ -1,7 +1,7 @@
 # Phase review: G6
 
-- **Phase:** P6, preparation for a later test: spending limits, access and administration, privacy, prices and switched-off connections of real providers, the updated Windows app. Checked on 2026-12-27 by P6-05, a thread that wrote none of the Phase 6 product code.
-- **Checked commits:** `82886f89850053cd43469271e97027640662ea54` (server and providers), `a868c707844f81d3ef68110e2c9d540f76cacfbd` (with the first screens), and the complete `2b49dbf6b8c48dd3ddba2f049285bc5bbaca3648`. The pull request of this document adds tests, records and this review. It changes no product code.
+- **Phase:** P6, preparation for a later test: spending limits, access and administration, privacy, prices and switched-off connections of real providers, the updated Windows app. Checked on 2026-12-27 and 28 by P6-05, a thread that wrote none of the Phase 6 product code.
+- **Checked commits:** `82886f89850053cd43469271e97027640662ea54` (server and providers), `a868c707844f81d3ef68110e2c9d540f76cacfbd` (with the first screens), and the complete `2b49dbf6b8c48dd3ddba2f049285bc5bbaca3648`. The final commit of Phase 6, `cef01f0aaaf8f53848a48608fe53cabc8c7fdfe6`, has exactly the same content. The pull request of this document adds tests, records and this review. It changes no product code.
 - **Approved baseline:** `f5bccf77cd124ecef268226abcec7f87879c107b` (Phase 5 with its corrections)
 - **Founder approval for this phase:** given on 2026-12-27 in the project, at Rp0 and for simulated AI only
 - **Gate recommendation:** **CONDITIONAL**. What was built passes every criterion that could be tested here. No finding of medium weight or above is open in the software. One failure of a Windows test is **not explained**, and this blocks every distribution of the app. Excluded are the environments in the last row of the criteria and any use beyond simulated mode on one computer.
@@ -15,7 +15,7 @@
 | P6-01 limits, access, administration, privacy | Accepted | 66, 67 | `77caef5`, `82886f8` |
 | P6-02 prices, terms, adapters that stay off | Accepted | 65, 68 | `b83341a`, `72304a0` |
 | P6-03 plans for a later test | Drafts written, private | none | none |
-| P6-04 screens and installer, contract 2.11.0 | Merged | 69, 70, 71 | `415415b`, `a868c70`, MERGE-71 |
+| P6-04 screens and installer, contract 2.11.0 | Merged | 69, 70, 71 | `415415b`, `a868c70`, `cef01f0` |
 | P6-05 this check | This pull request | this one | |
 
 ## Criteria
@@ -54,7 +54,7 @@ Screenshots: [the list of providers, Bahasa Indonesia](g6/g6-providers-id.webp) 
 
 On `7d1b885` the test "removes the data too when the person chooses that" failed [once](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/52144602939). The app was removed with its data, installed again and started. WebView2 answered, but the test found no page within 15 seconds.
 
-This check read the logs of all 218 runs of the Windows workflow that were not cancelled. The test passed 209 times and failed this one time. The same error did not appear in any other test. The code that opens the window gave no cause. The log cannot tell whether the window was empty or only the test did not get the page. A diagnosis was added that can tell it the next time.
+This check read the logs of all 218 runs of the Windows workflow that were not cancelled. The test passed 209 times and failed this one time. The same error did not appear in any other test. The code that opens the window gave no cause. The log cannot tell whether the window was empty or only the test did not get the page. A diagnosis was added that can tell it the next time. The test passed again at `cef01f0`, after this count.
 
 **So this is neither fixed nor shown to be a fault of the test.** Before any distribution, installing, reinstalling, deleting and updating has to be repeated on real Windows computers.
 
@@ -116,8 +116,9 @@ Linux, Node 26.15.1, pnpm 12.30.1, PostgreSQL 16. No retry was used.
 | `pnpm test` | 5,582 of 5,583 passed in 129 files |
 | `pnpm test:e2e`, in four parts | 725 of 725 passed |
 | GitHub at `2b49dbf` | passed ([CI](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/52146180060), [Windows app](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/52146180155)) |
+| GitHub at `cef01f0` | passed ([CI](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/52203697199), [Windows app](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/52203697124), 20 of 20) |
 
-The one failure was in a new test of this check. It expected that no task stays open after the connections were cut, which led to QA-G6-06. The test now accepts only a task that the log of the server names, and requires that its person can stop it. A second test does this on purpose. The changed file then passed 15 of 15. The complete run was not repeated here.
+The one failure was in a new test of this check. It expected that no task stays open after the connections were cut, which led to QA-G6-06. The test now accepts only a task that the log of the server names, and requires that its person can stop it. A second test does this on purpose. The changed file then passed 15 of 15. One more change lets the second test also accept a server that ends the task by itself, and its group passed 3 of 3. The complete run was not repeated here.
 
 ## Cost, sources and decisions
 
