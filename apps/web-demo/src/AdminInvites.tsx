@@ -290,7 +290,7 @@ export const AdminInvites = ({
         (data.value.length === 0 ? (
           <p>{t('admin.invitesNone')}</p>
         ) : (
-          <ul className="notes">
+          <ul className="notes invites">
             {data.value.map((invite) => (
               <InviteItem
                 key={invite.id}

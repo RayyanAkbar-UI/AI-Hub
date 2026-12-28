@@ -82,6 +82,22 @@ const describeProcesses = (): string =>
 const appPages = (context: BrowserContext): Page[] =>
   context.pages().filter((page) => page.url().startsWith(APP));
 
+interface Target {
+  readonly type: string;
+  readonly url: string;
+  readonly webSocketDebuggerUrl?: string;
+}
+/** What WebView2 itself lists, without Playwright. Empty while it does not answer. */
+const listTargets = async (address: string): Promise<Target[]> => {
+  try {
+    const answer = await fetch(`${address}/json/list`, { signal: AbortSignal.timeout(2_000) });
+    return (await answer.json()) as Target[];
+  } catch {
+    return [];
+  }
+};
+const isAppPage = ({ type, url }: Target): boolean => type === 'page' && url.startsWith(APP);
+
 /**
  * Lets the test look into this one program. WebView2 reads the setting from the computer, so
  * nothing in the app changes. GitHub's machine runs everything as administrator, and WebView2
@@ -102,15 +118,18 @@ const launch = (): void => {
 export const start = async (): Promise<App> => {
   launch();
   const address = `http://127.0.0.1:${PORT}`;
-  let isReady = false;
-  for (let tries = 0; tries < 120 && !isReady; tries += 1) {
-    await sleep(250);
-    isReady = await fetch(`${address}/json/version`).then(
-      ({ ok }) => ok,
-      () => false,
-    );
+  // WebView2 answers before the window has opened its page. A connection from that moment missed
+  // the page in 3 of about 220 runs. Twice it is known that the page was there (QA-P6-04B-01).
+  const launched = Date.now();
+  while (!(await listTargets(address)).some(isAppPage)) {
+    if (Date.now() - launched > 30_000) {
+      await diagnoseMissingPage(address, []);
+      throw new Error('WebView2 lists no page of the app');
+    }
+    await sleep(100);
   }
-  if (!isReady) throw new Error(`WebView2 does not answer.\n${describeProcesses()}`);
+  // A start that becomes slow stays visible in the log.
+  console.log(`Page listed ${Date.now() - launched} ms after the start`);
   // Without its defaults, Playwright leaves downloads and theme to WebView2.
   const browser = await chromium.connectOverCDP(address, { noDefaults: true });
   const [context] = browser.contexts();
@@ -118,7 +137,7 @@ export const start = async (): Promise<App> => {
   try {
     await expect.poll(() => appPages(context).length).toBe(1);
   } catch (error) {
-    await diagnoseMissingPage(address);
+    await diagnoseMissingPage(address, context.pages());
     throw error;
   }
   const [page] = appPages(context);
@@ -209,16 +228,47 @@ const diagnoseOpenApp = async (): Promise<void> => {
   console.log(`Pages, unsaved marks: ${await describePage().catch(problem)}`);
 };
 
+/** Asks a page for the heading in its document, without Playwright. Not what is on the screen. */
+const readHeading = ({ webSocketDebuggerUrl }: Target): Promise<string> =>
+  new Promise((resolve) => {
+    if (!webSocketDebuggerUrl) {
+      resolve('no address');
+      return;
+    }
+    const socket = new WebSocket(webSocketDebuggerUrl);
+    const end = (text: string): void => {
+      clearTimeout(timer);
+      socket.close();
+      resolve(text);
+    };
+    const timer = setTimeout(() => end('no answer'), 5_000);
+    socket.onerror = () => end('no connection');
+    socket.onmessage = ({ data }) => end(String(data).slice(0, 300));
+    socket.onopen = () =>
+      socket.send(
+        JSON.stringify({
+          id: 1,
+          method: 'Runtime.evaluate',
+          params: {
+            expression:
+              "document.readyState + ', heading: ' + (document.querySelector('h1')?.textContent ?? 'none')",
+            returnByValue: true,
+          },
+        }),
+      );
+  });
+
 /**
- * Prints what WebView2 itself lists. If the page is there, only the test did not get it. If not,
- * the window of the app is empty. Changes nothing, and never hides the first error.
+ * Prints what WebView2 itself lists, the heading in the page, and what the test got. With a heading,
+ * the page had loaded and the test missed it. Without one, the window is probably empty. Changes
+ * nothing, and never hides the first error.
  */
-const diagnoseMissingPage = async (address: string): Promise<void> => {
-  const targets = await fetch(`${address}/json/list`)
-    .then((answer) => answer.json() as Promise<{ type: string; url: string }[]>)
-    .then((found) => found.map(({ type, url }) => `${type} ${url}`).join(', ') || 'none')
-    .catch(() => 'no answer');
-  console.log(`No page of the app. WebView2 lists: ${targets}`);
+const diagnoseMissingPage = async (address: string, got: readonly Page[]): Promise<void> => {
+  const targets = await listTargets(address);
+  const names = targets.map(({ type, url }) => `${type} ${url}`).join(', ') || 'none';
+  console.log(`No page of the app. WebView2 lists: ${names}`);
+  console.log(`The test has: ${got.map((page) => page.url()).join(', ') || 'none'}`);
+  for (const target of targets.filter(isAppPage)) console.log(await readHeading(target));
   try {
     console.log(`${describeOpenApp()}\n${describeProcesses()}`);
   } catch {

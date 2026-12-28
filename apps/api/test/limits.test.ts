@@ -3,10 +3,12 @@ import {
   AccountSchema,
   BETA_LIMITS,
   BudgetStatusSchema,
+  CreditStatementSchema,
   ErrorSchema,
   HeldReservationListSchema,
   InviteListSchema,
   type BudgetStatus,
+  type Estimate,
   type Job,
   type TaskRequest,
   type Uuid,
@@ -18,6 +20,8 @@ import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createEngine } from '../src/engine.ts';
 import { FAILURE_REASONS } from '../src/errors.ts';
+import { createLog } from '../src/log.ts';
+import { createRunner } from '../src/runner.ts';
 import { setUp } from '../src/setup.ts';
 import { ROUTES } from './routes.ts';
 import {
@@ -584,6 +588,108 @@ describe.skipIf(!canRunPostgres)('the regular work of the server', { timeout: 60
     return () => owner.query('DROP FUNCTION IF EXISTS refuse_end() CASCADE');
   };
   const FAILED = [500, 'SERVER_FAILED', undefined];
+  const balanceOf = async (person: Person) =>
+    CreditStatementSchema.parse(await person.json('GET', '/credits')).balance;
+
+  it('stores the end of a task that the database refused at first, with its charge', async () => {
+    const person = await server.addPerson(100);
+    const repair = await breakEnds();
+    let id = '';
+    try {
+      ({ id } = await start(person, taskRequest('answer')));
+      // All tries in a row have failed, and the regular work has begun to repeat them.
+      await expect
+        .poll(() => logged('run.not_stored').filter(({ runId }) => runId === id).length, {
+          timeout: 10_000,
+        })
+        .toBeGreaterThan(2);
+      expect((await jobOf(person, id)).status).toBe('running');
+      expect(await balanceOf(person)).toMatchObject({ reserved: 10, settled: 0 });
+    } finally {
+      await repair();
+    }
+    await untilStatus(person, id, 'completed');
+    expect(await balanceOf(person)).toMatchObject({ reserved: 0, settled: 4, available: 96 });
+    expect((await person.events(id)).at(-1)?.kind).toBe('run.completed');
+  });
+
+  it('ends a task that was stored but never began, without a charge', async () => {
+    const person = await server.addPerson(100);
+    server.breakNextCommit('reserve:', 'after');
+    await expect(start(person, taskRequest('answer'))).rejects.toThrow('SERVER_FAILED');
+    await expect
+      .poll(async () => {
+        const { rows } = await owner.query<{ status: string }>(
+          'SELECT status FROM runs WHERE owner_id = $1',
+          [person.account.id],
+        );
+        return rows;
+      })
+      .toEqual([{ status: 'failed' }]);
+    expect(await balanceOf(person)).toMatchObject({ reserved: 0, settled: 0, available: 100 });
+  });
+
+  // The same request again starts such a task. The lock on the task holds both back, in this order.
+  it.each(['the task', 'the clean-up'] as const)(
+    'lets only one of them have a task that is started again during the clean-up: first %s',
+    async (first) => {
+      const quiet = await openServer({ maintenanceMs: NEVER });
+      const app = createPool({ url: quiet.server.env.AI_HUB_APP_DATABASE_URL ?? '' });
+      try {
+        const person = await quiet.server.addPerson(100);
+        const { epoch } = person.account;
+        const request = taskRequest('answer');
+        const { estimateId } = await person.json<Estimate>('POST', '/estimates', {
+          request,
+          epoch,
+        });
+        const send = () => person.send('POST', '/runs', { request, estimateId, epoch });
+        quiet.server.breakNextCommit('reserve:', 'after');
+        expect((await send()).status).toBe(500);
+        const { rows } = await quiet.owner.query<{ id: Uuid }>(
+          'SELECT id FROM runs WHERE owner_id = $1',
+          [person.account.id],
+        );
+        const id = rows[0]?.id ?? '';
+        // Another runner, so that only the database can tell it about the start.
+        const cleaner = createRunner({
+          app,
+          executor: quiet.server.executor,
+          log: createLog(() => undefined),
+        });
+        await cleaner.endAbandoned();
+        const held = await quiet.server.holdRun(id);
+        const steps = [() => send(), () => cleaner.endAbandoned()];
+        if (first === 'the clean-up') steps.reverse();
+        const done: Promise<unknown>[] = [];
+        for (const step of steps) {
+          done.push(step());
+          await expect.poll(() => held.countWaiting()).toBe(done.length);
+        }
+        await held.release();
+        await Promise.all(done);
+        await expect
+          .poll(async () => (await jobOf(person, id)).status)
+          .toBe(first === 'the task' ? 'completed' : 'failed');
+        const events = await person.events(id);
+        const last = first === 'the task' ? 'run.completed' : 'run.failed';
+        expect(
+          events.filter(({ kind }) => /^run\.(completed|failed|cancelled)$/.test(kind)),
+        ).toEqual([expect.objectContaining({ kind: last, seq: events.length })]);
+        const started = quiet.server.executor.started.filter((one) => one === id);
+        expect(started).toHaveLength(first === 'the task' ? 1 : 0);
+        expect(await balanceOf(person)).toMatchObject(
+          first === 'the task'
+            ? { reserved: 0, settled: 4, available: 96 }
+            : { reserved: 0, settled: 0, available: 100 },
+        );
+      } finally {
+        await app.end();
+        await quiet.close();
+      }
+    },
+    60_000,
+  );
 
   it.each(['stop', 'revocation'] as const)(
     'reports a failed %s while the end of a task is not stored, and ends it when repeated',
@@ -619,16 +725,10 @@ describe.skipIf(!canRunPostgres)('the regular work of the server', { timeout: 60
         expect((await admin.send('POST', path)).status).toBe(200);
         expect(await unfinished()).toBe(0);
       }
-      // What the task had used was lost with the first try, so its credits stay held.
+      // The server still knew what the task had used, so no credits stay held.
       const budget = await budgetOf(admin);
       expect(budget).toMatchObject({ integrity: 'consistent' });
-      expect(budget.held.count).toBe(before + 1);
-      const { reservations } = HeldReservationListSchema.parse(
-        await admin.json('GET', '/admin/beta/held'),
-      );
-      for (const held of reservations) {
-        await admin.json('POST', `/admin/beta/held/${held.id}/settle`, { usedCredits: 0 });
-      }
+      expect(budget.held.count).toBe(before);
       if (kind === 'stop') await setPause(admin, false);
     },
   );

@@ -19,6 +19,7 @@ import type { Pausing } from '@ai-hub/orchestrator';
 import type { UsageOutcome } from '@ai-hub/ledger';
 import {
   appendEvent,
+  claimUnstarted,
   decideAction,
   deleteRunContent,
   endPause,
@@ -44,6 +45,7 @@ import {
   type RunResult,
   type StoredArtifact,
   type StoredRun,
+  type UnfinishedRun,
 } from '@ai-hub/storage';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { contextNeedOf } from './context.ts';
@@ -162,6 +164,11 @@ export interface Runner {
    * deleting it until `shutDown`. Must run before the first request.
    */
   readonly recover: () => Promise<void>;
+  /**
+   * Ends the runs that no longer work here but are still unfinished, because the database was away
+   * when they ended or began. For the regular work, one call after the other.
+   */
+  readonly endAbandoned: () => Promise<void>;
   readonly shutDown: () => Promise<void>;
 }
 
@@ -239,27 +246,36 @@ export const createRunner = (options: RunnerOptions): Runner => {
   const { pauseSeconds = BROWSER_LIMITS.pauseSeconds } = options;
   const active = new Map<Uuid, ActiveRun>();
   const waiting = new Map<Uuid, Set<() => void>>();
+  /** Ends that could not be stored. What they used is known, so it is not lost with them. */
+  const unstored = new Map<Uuid, { ownerId: Uuid; results: [RunResult, RunResult] }>();
+  /** Unfinished runs without work here, as the last call of `endAbandoned` saw them. */
+  let idle: ReadonlySet<Uuid> = new Set();
 
   const wake = (runId: Uuid): void => {
     for (const resolve of waiting.get(runId) ?? []) resolve();
   };
 
+  const storeOnce = async (ownerId: Uuid, runId: Uuid, results: [RunResult, RunResult]) => {
+    const { run, isAboveReservation } = await finishRun(app, ownerId, runId, ...results);
+    // Explains why new runs are paused from now on.
+    if (isAboveReservation) log('run.charge_above_reservation', { runId });
+    log('run.finished', { runId, code: run.errorCode ?? run.status });
+  };
   /** Repeating is safe, because only the first stored result counts. */
   const store = async (ownerId: Uuid, runId: Uuid, results: [RunResult, RunResult]) => {
     for (let attempt = 1; ; attempt += 1) {
       try {
-        const { run, isAboveReservation } = await finishRun(app, ownerId, runId, ...results);
-        // Explains why new runs are paused from now on.
-        if (isAboveReservation) log('run.charge_above_reservation', { runId });
-        log('run.finished', { runId, code: run.errorCode ?? run.status });
+        await storeOnce(ownerId, runId, results);
+        unstored.delete(runId);
         return;
       } catch (error) {
         if (attempt < STORE_ATTEMPTS) {
           await sleep(200 * attempt);
           continue;
         }
-        // The credits stay reserved. The next start of the server ends the run.
+        // The credits stay reserved until `endAbandoned` or the next start of the server.
         log('run.not_stored', { runId, ...describeError(error) });
+        unstored.set(runId, { ownerId, results });
         return;
       }
     }
@@ -730,6 +746,16 @@ export const createRunner = (options: RunnerOptions): Runner => {
       log('run.content_not_deleted', describeError(error));
     }
   };
+  /** What is left of a run that nobody works on. Only what never began is known to be free. */
+  const endLeftBehind = ({ ownerId, runId, wasDispatched }: UnfinishedRun): Promise<void> =>
+    finish(
+      ownerId,
+      runId,
+      wasDispatched
+        ? { status: 'failed', code: 'UNKNOWN_USAGE', usage: { kind: 'unknown' } }
+        : { status: 'cancelled', usage: { kind: 'none' } },
+      { cause: 'shutdown' },
+    );
   let cleaning: Promise<void> = Promise.resolve();
   let cleanUpTimer: NodeJS.Timeout | undefined;
   const cleanUpLater = (): void => {
@@ -792,7 +818,11 @@ export const createRunner = (options: RunnerOptions): Runner => {
       } else {
         // A fault kept this run from starting, or its end from being stored.
         const usage = { kind: run.status === 'queued' ? 'none' : 'unknown' } as const;
-        await finish(ownerId, runId, { status: 'cancelled', usage }, { cause: 'user' });
+        const known = unstored.get(runId);
+        if (known) {
+          await store(ownerId, runId, known.results);
+          wake(runId);
+        } else await finish(ownerId, runId, { status: 'cancelled', usage }, { cause: 'user' });
       }
       return findRun(app, ownerId, runId);
     },
@@ -900,19 +930,43 @@ export const createRunner = (options: RunnerOptions): Runner => {
 
     recover: async () => {
       const found = await listUnfinishedRuns(app);
-      for (const { runId, ownerId, wasDispatched } of found) {
-        await finish(
-          ownerId,
-          runId,
-          wasDispatched
-            ? { status: 'failed', code: 'UNKNOWN_USAGE', usage: { kind: 'unknown' } }
-            : { status: 'cancelled', usage: { kind: 'none' } },
-          { cause: 'shutdown' },
-        );
-      }
+      for (const run of found) await endLeftBehind(run);
       if (found.length > 0) log('runs.recovered', { count: found.length });
       await cleanUp(0);
       cleanUpLater();
+    },
+
+    endAbandoned: async () => {
+      for (const [runId, { ownerId, results }] of unstored) {
+        try {
+          await storeOnce(ownerId, runId, results);
+        } catch (error) {
+          // A refusal means that the run is gone with its account. Any other fault does not keep
+          // the other runs, and the next call tries again.
+          if (!(error instanceof StorageError)) {
+            log('run.not_stored', { runId, ...describeError(error) });
+            continue;
+          }
+        }
+        unstored.delete(runId);
+        wake(runId);
+      }
+      // A run is stored a moment before its work begins, so one sighting is not enough.
+      const seenBefore = idle;
+      const found = (await listUnfinishedRuns(app)).filter(
+        ({ runId }) => !active.has(runId) && !unstored.has(runId),
+      );
+      idle = new Set(found.map(({ runId }) => runId));
+      let count = 0;
+      for (const run of found) {
+        if (!seenBefore.has(run.runId)) continue;
+        // A repeated request can still start a run that never began. The database decides which of
+        // the two was first. A run that has begun cannot begin again.
+        if (!run.wasDispatched && !(await claimUnstarted(app, run.ownerId, run.runId))) continue;
+        await endLeftBehind(run);
+        count += 1;
+      }
+      if (count > 0) log('runs.recovered', { count });
     },
 
     shutDown: async () => {

@@ -5,7 +5,7 @@
 - **Approved baseline:** `f5bccf77cd124ecef268226abcec7f87879c107b` (Phase 5 with its corrections)
 - **Founder approval for this phase:** given on 2026-12-27 in the project, at Rp0 and for simulated AI only
 - **Gate recommendation:** **CONDITIONAL**. What was built passes every criterion that could be tested here. No finding of medium weight or above is open in the software. One failure of a Windows test is **not explained**, and this blocks every distribution of the app. Excluded are the environments in the last row of the criteria and any use beyond simulated mode on one computer.
-- **Founder decision:** pending. A pass would **not** start Phase 7 and would not approve real AI, keys, spending, hosting, contact with testers or giving the app to anyone. Each needs its own decision.
+- **Founder decision:** **CONDITIONAL PASS**, by Rayyan on 2026-12-28, "Accept with these limits", for simulated use on one computer. QA-G6-06 and QA-G6-08 are corrected in the change after this gate. QA-P6-04B-01 stays open and blocks every distribution. The decision does **not** start Phase 7 and does not approve real AI, keys, spending, hosting, contact with testers or giving the app to anyone. Each needs its own decision.
 
 ## Tasks
 
@@ -14,9 +14,9 @@
 | P6-00 contract 2.10.0, ADR-026 | Accepted | 64 | `4851d37` |
 | P6-01 limits, access, administration, privacy | Accepted | 66, 67 | `77caef5`, `82886f8` |
 | P6-02 prices, terms, adapters that stay off | Accepted | 65, 68 | `b83341a`, `72304a0` |
-| P6-03 plans for a later test | Drafts written, private | none | none |
+| P6-03 plans for a later test | Drafts written, private, not accepted yet | none | none |
 | P6-04 screens and installer, contract 2.11.0 | Merged | 69, 70, 71 | `415415b`, `a868c70`, `cef01f0` |
-| P6-05 this check | This pull request | this one | |
+| P6-05 this check | Accepted | 72 | `5f291e6` |
 
 ## Criteria
 
@@ -50,13 +50,20 @@ The hard stops of `docs/11-QA-AND-RELEASE-GATES.md` for G6: no secret is exposed
 
 Screenshots: [the list of providers, Bahasa Indonesia](g6/g6-providers-id.webp) and [invites with their numbers, English](g6/g6-invites-en.webp). They are cut from the full page.
 
-## The Windows failure that nobody can explain (QA-P6-04B-01)
+## The Windows failure that nobody could explain at this gate (QA-P6-04B-01)
 
 On `7d1b885` the test "removes the data too when the person chooses that" failed [once](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/52144602939). The app was removed with its data, installed again and started. WebView2 answered, but the test found no page within 15 seconds.
 
 This check read the logs of all 218 runs of the Windows workflow that were not cancelled. The test passed 209 times and failed this one time. The same error did not appear in any other test. The code that opens the window gave no cause. The log cannot tell whether the window was empty or only the test did not get the page. A diagnosis was added that can tell it the next time. The test passed again at `cef01f0`, after this count.
 
-**So this is neither fixed nor shown to be a fault of the test.** Before any distribution, installing, reinstalling, deleting and updating has to be repeated on real Windows computers.
+**So at this gate, it is neither fixed nor shown to be a fault of the test.** Before any distribution, installing, reinstalling, deleting and updating has to be repeated on real Windows computers.
+
+**After the gate, on 2026-12-28,** the same error came twice more: in the first test of the [run after the merge of this review](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/52214114008/attempts/1), and in "updates while the old app is open" in the [first run of the change after it](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/52214858786). So it does not depend on a deletion or a reinstall.
+
+- **What the diagnosis shows, both times:** WebView2 listed the page of the app with its right address. The window was visible and answered, and its title was the one of the loaded page. So the page was there, and the connection of the test did not get it.
+- **What is not shown:** that its content was on the screen, because the title already stands in the HTML file. The failure on `7d1b885` had no diagnosis.
+- **What changed:** the test had connected as soon as WebView2 answered, which can be before the window opens its page. It now connects after WebView2 lists the page. Nothing is tried twice. If a page is still missed, the log says which heading its document has. **The early connection is the likely cause, and this is watched, not proven:** 2,326 early connections to Chromium on Linux all got their page, and only more than 200 runs without this failure would say much.
+- **The condition stays:** repeat it on real Windows computers before any distribution. No test here looks at the pixels of the window, so a person has to.
 
 ## Findings
 
@@ -67,8 +74,8 @@ This check read the logs of all 218 runs of the Windows workflow that were not c
 | QA-G6-03 | Low, accessibility | A pause hid the focused control in narrow windows of 420 pixels height and more. | Fixed in PR 71, checked here |
 | QA-G6-04 | Low | The end of an access could fail if the administrator paused at the same moment. | Fixed in PR 71 (migration 0008), checked here |
 | QA-G6-05 | Medium with several testers | The list of invites did not show whose access a row is. | Fixed in PR 71 with a short number, checked here |
-| QA-G6-06 | Low, before hosting | If the database is away for longer than about 0.6 seconds when a task ends, the task stays open and holds its credits until its person stops it or the server starts again. No credits are lost. | **Open.** Planned for the first change after this gate |
-| QA-G6-08 | Low, readability | Under about 480 pixels the administrator page breaks the amounts letter by letter, mostly in Bahasa Indonesia. At 320 pixels also the buttons of the invites. | **Open.** Planned for the first change after this gate, and before anybody else uses that page |
+| QA-G6-06 | Low, before hosting | If the database is away for longer than about 0.6 seconds when a task ends, the task stays open and holds its credits until its person stops it or the server starts again. No credits are lost. | Open at this gate. Corrected in the first change after it: the server keeps the end of the task and stores it as soon as the database answers, with a test |
+| QA-G6-08 | Low, readability | Under about 480 pixels the administrator page breaks the amounts letter by letter, mostly in Bahasa Indonesia. At 320 pixels also the buttons of the invites. | Open at this gate. Corrected in the first change after it, with a test for broken words in both languages |
 | QA-P6-04B-01 | Not known | The Windows failure above. | **Open.** Blocks distribution |
 
 ## Conditions
@@ -76,7 +83,7 @@ This check read the logs of all 218 runs of the Windows workflow that were not c
 | Before | What has to happen |
 | --- | --- |
 | Any distribution of the Windows app | The repeated tests on real Windows computers, see above |
-| Any tester | The two open findings corrected. Consent texts reviewed by a qualified person and proofread. The list that connects invite numbers with people kept confidential and deleted in time. Its rules exist in the private plans and were judged as enough. Two invites could by chance show the same short number, so the rules say to replace such an invite. |
+| Any tester | Consent texts reviewed by a qualified person and proofread. The list that connects invite numbers with people kept confidential and deleted in time. Its rules exist in the private plans and were judged as enough. Two invites could by chance show the same short number, so the rules say to replace such an invite. |
 | Any hosting | A security review of its own. Password reset and a second administrator. The server answers only on its own computer today. |
 | Any real AI | A separate approval with an amount and an end. Tax, fees and terms cleared. The work listed in [LIVE-ADAPTERS.md](../../packages/providers/docs/LIVE-ADAPTERS.md). |
 
@@ -117,6 +124,7 @@ Linux, Node 26.15.1, pnpm 12.30.1, PostgreSQL 16. No retry was used.
 | `pnpm test:e2e`, in four parts | 725 of 725 passed |
 | GitHub at `2b49dbf` | passed ([CI](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/52146180060), [Windows app](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/52146180155)) |
 | GitHub at `cef01f0` | passed ([CI](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/52203697199), [Windows app](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/52203697124), 20 of 20) |
+| GitHub at `5f291e6`, the merge of this review | not at the first try. The [Windows app](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/52214114008) passed in the second run, the first one had QA-P6-04B-01. [CI](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/52214114039) did not pass: one part of the browser tests first reached its time limit, and in the second run 361 of 362 passed. That test measured the contrast of a button while its color was still changing. The change after this gate corrects the test and the time limit |
 
 The one failure was in a new test of this check. It expected that no task stays open after the connections were cut, which led to QA-G6-06. The test now accepts only a task that the log of the server names, and requires that its person can stop it. A second test does this on purpose. The changed file then passed 15 of 15. One more change lets the second test also accept a server that ends the task by itself, and its group passed 3 of 3. The complete run was not repeated here.
 

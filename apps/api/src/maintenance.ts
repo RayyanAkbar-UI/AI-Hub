@@ -19,7 +19,7 @@ import type { Runner } from './runner.ts';
 
 export interface MaintenanceOptions {
   readonly app: Pool;
-  readonly runner: Pick<Runner, 'cancel'>;
+  readonly runner: Pick<Runner, 'cancel' | 'endAbandoned'>;
   readonly log: Log;
   readonly intervalMs?: number;
 }
@@ -107,6 +107,7 @@ export const createMaintenance = (options: MaintenanceOptions): Maintenance => {
   // What has to go is asked for each time instead of once a day. So nothing has to be remembered
   // about the last time, and a crash cannot lose it.
   const steps: readonly (() => Promise<void>)[] = [
+    () => runner.endAbandoned(),
     stopWithoutAccess,
     () => forgetRequestIds(app, DAY_SECONDS),
     () => forgetStatistics(app, BETA_LIMITS.statisticDays),

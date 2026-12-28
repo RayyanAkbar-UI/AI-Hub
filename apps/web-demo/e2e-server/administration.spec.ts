@@ -7,7 +7,7 @@ import {
 } from '@ai-hub/contracts';
 import type { Page } from '@playwright/test';
 import { start, taskRequest, type TestServer } from '../../api/test/support.ts';
-import { findClipped } from '../e2e/layout-checks.ts';
+import { findBrokenWords, findClipped } from '../e2e/layout-checks.ts';
 import { asOwner } from './access.ts';
 import {
   chooseLanguage,
@@ -432,10 +432,11 @@ for (const locale of ['id', 'en'] as const) {
     await invites.getByRole('button', { name: t('admin.inviteCreate') }).click();
     await expect(invites.locator('.invite-code')).toBeVisible();
     const code = await invites.locator('.invite-code').textContent();
-    // As wide as a window of 1280 px at 200% and at 400% zoom.
-    for (const width of [640, 320]) {
+    // A window of 1280 px has 640 px at 200% and 320 px at 400% zoom. The others are phones.
+    for (const width of [800, 720, 640, 480, 390, 320]) {
       await page.setViewportSize({ width, height: 640 });
       expect(await findClipped(page), `${width}`).toEqual([]);
+      expect(await findBrokenWords(page), `${width}`).toEqual([]);
     }
     for (const theme of ['light', 'dark']) {
       await page.locator('.header-settings').locator(`input[value="${theme}"]`).check();

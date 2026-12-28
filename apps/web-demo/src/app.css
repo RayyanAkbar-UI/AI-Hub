@@ -1347,6 +1347,20 @@ dialog h2 {
     grid-template-columns: 1fr;
   }
 
+  /* Two columns would leave a value so little room that it breaks inside a word. */
+  .facts {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .facts dd:not(:last-child) {
+    margin-bottom: var(--ah-space-2);
+  }
+
+  .invites li {
+    flex-direction: column;
+  }
+
   .about img {
     max-width: 240px;
   }

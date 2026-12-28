@@ -373,6 +373,8 @@ describe.skipIf(!canRunPostgres)('a browser task on the server', () => {
         expect((await resume(person, id)).status).toBe(200);
         await gate.reached;
         const second = pause(person, id);
+        // The pause has to arrive before the step ends, or the task already waits for an answer.
+        await wait(100);
         gate.release();
         expect((await second).status).toBe(200);
         expect((await late)?.status).toBe(200);
