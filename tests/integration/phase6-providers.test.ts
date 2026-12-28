@@ -20,28 +20,42 @@ import { allowing, createRealServer, type RealPerson, type RealServer } from './
 
 const COMMAND = join(import.meta.dirname, '../../apps/api/src/commands/start.ts');
 
-describe('the command of the server', () => {
+describe.skipIf(!canRunPostgres)('the command of the server', { timeout: 60_000 }, () => {
+  let server: RealServer;
+  beforeAll(async () => {
+    server = await createRealServer();
+    await server.end('SIGKILL');
+  }, 60_000);
+  afterAll(() => server.stop());
+
+  // Everything else is set as for a server that starts, so only the one setting can be the reason.
   it.each([
-    ['AI_HUB_MODE', 'live'],
-    ['AI_HUB_MODE', 'LIVE'],
-    ['AI_HUB_MODE', ' live'],
-    ['AI_HUB_MODE', 'mock,live'],
-    ['AI_HUB_MODE', 'local'],
-    ['AI_HUB_LIVE_ENABLED', 'true'],
-    ['AI_HUB_LIVE_ENABLED', 'TRUE'],
-    ['AI_HUB_LIVE_ENABLED', '1'],
-    ['AI_HUB_LIVE_ENABLED', 'yes'],
-    ['AI_HUB_LIVE_ENABLED', 'false '],
-    ['BETTER_AUTH_TELEMETRY', '1'],
-    ['AI_HUB_API_HOST', '0.0.0.0'],
-  ])('does not start with %s=%o', (name, value) => {
-    const { status, stdout } = spawnSync(process.execPath, [COMMAND], {
-      env: { PATH: process.env.PATH, [name]: value },
+    ['AI_HUB_MODE', 'live', 'MODE_NOT_AVAILABLE'],
+    ['AI_HUB_MODE', 'LIVE', 'UNKNOWN_MODE'],
+    ['AI_HUB_MODE', ' live', 'UNKNOWN_MODE'],
+    ['AI_HUB_MODE', 'mock,live', 'UNKNOWN_MODE'],
+    ['AI_HUB_MODE', 'local', 'MODE_NOT_AVAILABLE'],
+    ['AI_HUB_LIVE_ENABLED', 'true', 'LIVE_NOT_AUTHORIZED'],
+    ['AI_HUB_LIVE_ENABLED', 'TRUE', 'INVALID_LIVE_FLAG'],
+    ['AI_HUB_LIVE_ENABLED', '1', 'INVALID_LIVE_FLAG'],
+    ['AI_HUB_LIVE_ENABLED', 'yes', 'INVALID_LIVE_FLAG'],
+    ['AI_HUB_LIVE_ENABLED', 'false ', 'INVALID_LIVE_FLAG'],
+    ['BETTER_AUTH_TELEMETRY', '1', 'BETTER_AUTH_TELEMETRY must not be set'],
+    ['AI_HUB_API_HOST', '0.0.0.0', 'AI_HUB_API_HOST can only be 127.0.0.1'],
+  ])('does not start with %s=%o, because of %s', (name, value, reason) => {
+    const { status, stdout, stderr } = spawnSync(process.execPath, [COMMAND], {
+      env: { ...server.environment, [name]: value },
       timeout: 20_000,
       encoding: 'utf8',
     });
     expect(status).toBe(1);
     expect(stdout).not.toContain('server.started');
+    expect(stderr).toContain(reason);
+  });
+
+  it('starts with the same settings without that one', async () => {
+    await server.begin();
+    expect((await fetch(`${server.origin}/api/v1/me`)).status).toBe(401);
   });
 });
 

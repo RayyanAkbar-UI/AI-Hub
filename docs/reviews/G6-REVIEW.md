@@ -26,14 +26,14 @@
 | --- | --- | --- |
 | G6-1 Everything at one commit | Commands below | PASS, see QA-G6-06 for the one failure |
 | G6-2 Hard limits | Random mixtures of starts, pauses, stops, settlements and ended accesses. A trigger in the database recorded the highest amounts at the moment they were stored. No limit was passed, and nobody had more than three unfinished tasks. No address raises a limit. | PASS |
-| G6-3 Emergency stop | 360 stops during starts, ends of an access and deletions of accounts. Each one answered with success at the first try, and no task was left. | PASS |
+| G6-3 Emergency stop | Each run of the test makes 180 stops during starts, ends of an access and deletions of accounts. Every stop has to answer with success at the first try, and no task may be left. It passed twice at `a868c70` (360 stops), again at `2b49dbf`, and in every run on GitHub. | PASS |
 | G6-4 A crash or a lost database | 15 kills of the server and 6 of the database at different moments, and 25 times all connections cut at once. The records added up each time. | PASS, with QA-G6-06 |
 | G6-5 Reconciliation | Planted damage was found, also when it cancels itself out in the totals. New tasks stayed paused. | PASS |
-| G6-6 Roles and access | All 47 addresses, tried signed out, with a changed session, after an access was ended, expired or deleted, as another tester and as an administrator. Nothing of another person was shown or changed. | PASS |
+| G6-6 Roles and access | 44 of the 47 addresses, tried signed out, with an invented session, after an access was ended or deleted, as another tester and as an administrator. The other three are redeeming an invite, signing in and signing out, which work without a session and have tests of their own. After an access has expired, exactly the listed addresses for reading, exporting, stopping and deleting work. Deleting the whole account was not tried across people, because that address takes no ID. The things of the other person exist and open for that person, also a file that a task created. Nothing of another person was shown or changed. | PASS |
 | G6-7 Invites | An invite used and cancelled at the same moment leaves no working access. The number of an invite is the same beside its code, in the list, in the name of the button and in the question. | PASS |
 | G6-8 Privacy | No question of ten kinds of task is in a log or in the statistics. After a deletion only what the app names stays. Access ends on day 30, the content is deleted on day 60, statistics after 60 days, and groups of fewer than three are not shown. | PASS |
 | G6-9 Consent texts | The texts for statistics and feedback were compared with the behavior of the server, in both languages. | PASS |
-| G6-10 Providers stay off | 12 odd settings do not start the server. No request reaches a live mode, and no price record is complete, so every model is refused. | PASS |
+| G6-10 Providers stay off | 12 odd settings are refused, each for its own reason, on a server that starts without them. No request reaches a live mode, and no price record is complete, so every model is refused. | PASS |
 | G6-11 Prices | Read a second time on official pages and calculated a second time with own code. The fees of OpenRouter could not be read again and are marked so. | PASS, except these fees |
 | G6-12 List of providers | The reasons on the settings page say the same as the [register](../../packages/providers/docs/PRICES-AND-TERMS.md), in both languages. Nothing there can be switched on. | PASS |
 | G6-13 The page cannot connect outside | The ways of the browser to connect were tried from the page. | PASS. One private hardening point, low |
@@ -126,7 +126,7 @@ On GitHub, the first run of this pull request had one more failure in the same f
 
 - **Cost:** Rp0. No provider was called and no paid service used. Claude plan usage is not measured here.
 - **Decision records:** ADR-026 is accepted. Contract 2.11.0.
-- **Independent review:** ChatGPT reviewed the pull requests of Phase 6. Its review of this packet is pending.
+- **Independent review:** ChatGPT reviewed the pull requests of Phase 6. Its [first review of this packet](https://github.com/RayyanAkbar-UI/AI-Hub/pull/72#issuecomment-8136883308), at `807c7b0`, is a conditional pass for simulated use only. It found no fault in the product, and three places where this review claimed more than the tests showed: the number of stops, the addresses that were tried, and the settings that were refused on a server that would not have started anyway. All three are corrected here, two of them with stronger tests. It does not count the private plans of P6-03 as checked, and neither does this review count them as accepted.
 
 ## Recommended next steps
 

@@ -59,11 +59,18 @@ export const createRealServer = async ({ prefix = [] as readonly string[] } = {}
   const output: string[] = [];
   const origin = `http://127.0.0.1:${port}`;
 
+  const environment = {
+    PATH: process.env.PATH,
+    TMPDIR: temporary,
+    ...env,
+    AI_HUB_API_PORT: String(port),
+  };
+
   const begin = async () => {
     const command = [...prefix, process.execPath, COMMAND];
     const args = command.splice(1);
     const child = spawn(command.join(), args, {
-      env: { PATH: process.env.PATH, TMPDIR: temporary, ...env, AI_HUB_API_PORT: String(port) },
+      env: environment,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     const exited = once(child, 'exit') as Promise<[number | null, NodeJS.Signals | null]>;
@@ -111,6 +118,8 @@ export const createRealServer = async ({ prefix = [] as readonly string[] } = {}
     /** Everything that the server has written, also to its error output. */
     output,
     temporary,
+    /** With these settings the server starts. */
+    environment,
     cluster,
     secret: env.AI_HUB_SESSION_SECRET,
     addPerson: async (credits = 500): Promise<RealPerson> => redeem(await newInvite(credits)),

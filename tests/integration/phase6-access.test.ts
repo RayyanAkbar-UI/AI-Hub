@@ -29,6 +29,8 @@ interface Belongings {
   readonly project: Uuid;
   readonly note: Uuid;
   readonly file: Uuid;
+  /** A file that a task has created. */
+  readonly artifact: Uuid;
   readonly instruction: Uuid;
   readonly feedback: Uuid;
 }
@@ -84,7 +86,15 @@ describe.skipIf(!canRunPostgres)('every address of the server', { timeout: 120_0
     await change('POST', '/feedback', { id: ids.feedback, rating: 1, text: MARK, ...consent });
     const run = await start(person, taskRequest('Halo', ask));
     await person.events(run.id);
-    return { ...ids, run: run.id };
+    const created = await start(person, taskRequest('Buat dokumen', allowing('create', 'tools')));
+    await person.events(created.id);
+    const { rows } = await server.owner.query<{ id: Uuid }>(
+      'SELECT id FROM artifacts WHERE owner_id = $1 AND run_id = $2',
+      [person.account.id, created.id],
+    );
+    const artifact = rows[0]?.id;
+    if (!artifact) throw new Error('The task has created no file');
+    return { ...ids, run: run.id, artifact };
   };
 
   /** The address with the things of the victim in it, and a body that would be correct. */
@@ -94,7 +104,7 @@ describe.skipIf(!canRunPostgres)('every address of the server', { timeout: 120_0
     const target = {
       projects: own.project,
       files: own.file,
-      artifacts: own.file,
+      artifacts: own.artifact,
       instructions: own.instruction,
       feedback: own.feedback,
       runs: own.run,
@@ -165,6 +175,16 @@ describe.skipIf(!canRunPostgres)('every address of the server', { timeout: 120_0
   it('are all known here', () => {
     expect(ADDRESSES).toHaveLength(47);
     expect(new Set(ADDRESSES).size).toBe(ADDRESSES.length);
+  });
+
+  // Without this, a refusal below could also mean that the thing does not exist.
+  it('open every thing of a person to that person', async () => {
+    const wrong: string[] = [];
+    for (const address of others.filter((one) => /^GET .*:id/.test(one))) {
+      const { status } = await attack(victim, address);
+      if (status !== 200) wrong.push(`${address}: ${status}`);
+    }
+    expect(wrong).toEqual([]);
   });
 
   it.each(['nobody', 'a revoked person', 'a deleted person', 'an invented session'])(
@@ -259,12 +279,14 @@ describe.skipIf(!canRunPostgres)('every address of the server', { timeout: 120_0
         if (status < 400) allowed.push(address);
         else if (address.includes('/admin/')) expect(status, address).toBe(403);
         else if (/resume|decision/.test(address)) expect(status, address).toBe(409);
-        else if (!address.includes('/artifacts/')) {
+        else {
           const error = ErrorSchema.parse(JSON.parse(text));
           expect([address, error.details], address).toEqual([address, { reason: 'access_ended' }]);
         }
       }
       expect(allowed.toSorted()).toEqual([
+        'GET /artifacts/:id/download',
+        'GET /artifacts/:id/preview',
         'GET /credits',
         'GET /feedback',
         'GET /files/:id/download',
@@ -280,7 +302,11 @@ describe.skipIf(!canRunPostgres)('every address of the server', { timeout: 120_0
       for (const address of ['DELETE /feedback/:id', 'DELETE /projects/:id/notes/:noteId']) {
         expect((await attack(person, address)).status, address).toBeLessThan(300);
       }
-      for (const address of ['DELETE /files/:id', 'DELETE /instructions/:id']) {
+      for (const address of [
+        'DELETE /files/:id',
+        'DELETE /artifacts/:id',
+        'DELETE /instructions/:id',
+      ]) {
         expect((await attack(person, address)).status, address).toBeLessThan(300);
       }
       expect((await attack(person, 'DELETE /projects/:id')).status).toBeLessThan(300);
