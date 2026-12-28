@@ -124,6 +124,7 @@ Linux, Node 26.15.1, pnpm 12.30.1, PostgreSQL 16. No retry was used.
 | `pnpm test:e2e`, in four parts | 725 of 725 passed |
 | GitHub at `2b49dbf` | passed ([CI](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/52146180060), [Windows app](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/52146180155)) |
 | GitHub at `cef01f0` | passed ([CI](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/52203697199), [Windows app](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/52203697124), 20 of 20) |
+| GitHub at `5f291e6`, the merge of this review | not at the first try. The [Windows app](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/52214114008) passed in the second run, the first one had QA-P6-04B-01. [CI](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/52214114039) did not pass: one part of the browser tests first reached its time limit, and in the second run 361 of 362 passed. That test measured the contrast of a button while its color was still changing. The change after this gate corrects the test and the time limit |
 
 The one failure was in a new test of this check. It expected that no task stays open after the connections were cut, which led to QA-G6-06. The test now accepts only a task that the log of the server names, and requires that its person can stop it. A second test does this on purpose. The changed file then passed 15 of 15. One more change lets the second test also accept a server that ends the task by itself, and its group passed 3 of 3. The complete run was not repeated here.
 

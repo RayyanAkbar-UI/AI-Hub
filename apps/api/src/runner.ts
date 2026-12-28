@@ -19,6 +19,7 @@ import type { Pausing } from '@ai-hub/orchestrator';
 import type { UsageOutcome } from '@ai-hub/ledger';
 import {
   appendEvent,
+  claimUnstarted,
   decideAction,
   deleteRunContent,
   endPause,
@@ -956,9 +957,16 @@ export const createRunner = (options: RunnerOptions): Runner => {
         ({ runId }) => !active.has(runId) && !unstored.has(runId),
       );
       idle = new Set(found.map(({ runId }) => runId));
-      const abandoned = found.filter(({ runId }) => seenBefore.has(runId));
-      for (const run of abandoned) await endLeftBehind(run);
-      if (abandoned.length > 0) log('runs.recovered', { count: abandoned.length });
+      let count = 0;
+      for (const run of found) {
+        if (!seenBefore.has(run.runId)) continue;
+        // A repeated request can still start a run that never began. The database decides which of
+        // the two was first. A run that has begun cannot begin again.
+        if (!run.wasDispatched && !(await claimUnstarted(app, run.ownerId, run.runId))) continue;
+        await endLeftBehind(run);
+        count += 1;
+      }
+      if (count > 0) log('runs.recovered', { count });
     },
 
     shutDown: async () => {

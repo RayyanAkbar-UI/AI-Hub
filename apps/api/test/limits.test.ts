@@ -8,6 +8,7 @@ import {
   HeldReservationListSchema,
   InviteListSchema,
   type BudgetStatus,
+  type Estimate,
   type Job,
   type TaskRequest,
   type Uuid,
@@ -19,6 +20,8 @@ import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createEngine } from '../src/engine.ts';
 import { FAILURE_REASONS } from '../src/errors.ts';
+import { createLog } from '../src/log.ts';
+import { createRunner } from '../src/runner.ts';
 import { setUp } from '../src/setup.ts';
 import { ROUTES } from './routes.ts';
 import {
@@ -625,6 +628,68 @@ describe.skipIf(!canRunPostgres)('the regular work of the server', { timeout: 60
       .toEqual([{ status: 'failed' }]);
     expect(await balanceOf(person)).toMatchObject({ reserved: 0, settled: 0, available: 100 });
   });
+
+  // The same request again starts such a task. The lock on the task holds both back, in this order.
+  it.each(['the task', 'the clean-up'] as const)(
+    'lets only one of them have a task that is started again during the clean-up: first %s',
+    async (first) => {
+      const quiet = await openServer({ maintenanceMs: NEVER });
+      const app = createPool({ url: quiet.server.env.AI_HUB_APP_DATABASE_URL ?? '' });
+      try {
+        const person = await quiet.server.addPerson(100);
+        const { epoch } = person.account;
+        const request = taskRequest('answer');
+        const { estimateId } = await person.json<Estimate>('POST', '/estimates', {
+          request,
+          epoch,
+        });
+        const send = () => person.send('POST', '/runs', { request, estimateId, epoch });
+        quiet.server.breakNextCommit('reserve:', 'after');
+        expect((await send()).status).toBe(500);
+        const { rows } = await quiet.owner.query<{ id: Uuid }>(
+          'SELECT id FROM runs WHERE owner_id = $1',
+          [person.account.id],
+        );
+        const id = rows[0]?.id ?? '';
+        // Another runner, so that only the database can tell it about the start.
+        const cleaner = createRunner({
+          app,
+          executor: quiet.server.executor,
+          log: createLog(() => undefined),
+        });
+        await cleaner.endAbandoned();
+        const held = await quiet.server.holdRun(id);
+        const steps = [() => send(), () => cleaner.endAbandoned()];
+        if (first === 'the clean-up') steps.reverse();
+        const done: Promise<unknown>[] = [];
+        for (const step of steps) {
+          done.push(step());
+          await expect.poll(() => held.countWaiting()).toBe(done.length);
+        }
+        await held.release();
+        await Promise.all(done);
+        await expect
+          .poll(async () => (await jobOf(person, id)).status)
+          .toBe(first === 'the task' ? 'completed' : 'failed');
+        const events = await person.events(id);
+        const last = first === 'the task' ? 'run.completed' : 'run.failed';
+        expect(
+          events.filter(({ kind }) => /^run\.(completed|failed|cancelled)$/.test(kind)),
+        ).toEqual([expect.objectContaining({ kind: last, seq: events.length })]);
+        const started = quiet.server.executor.started.filter((one) => one === id);
+        expect(started).toHaveLength(first === 'the task' ? 1 : 0);
+        expect(await balanceOf(person)).toMatchObject(
+          first === 'the task'
+            ? { reserved: 0, settled: 4, available: 96 }
+            : { reserved: 0, settled: 0, available: 100 },
+        );
+      } finally {
+        await app.end();
+        await quiet.close();
+      }
+    },
+    60_000,
+  );
 
   it.each(['stop', 'revocation'] as const)(
     'reports a failed %s while the end of a task is not stored, and ends it when repeated',

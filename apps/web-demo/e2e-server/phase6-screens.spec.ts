@@ -69,6 +69,8 @@ for (const locale of ['id', 'en'] as const) {
     await chooseLanguage(page, other);
     const theirs = wordsOf(other).t;
     await page.getByRole('radio', { name: theirs('settings.themeLight') }).check();
+    // The colors of a button fade for a moment, and its contrast counts once they have arrived.
+    await page.evaluate(() => Promise.all(document.getAnimations().map((one) => one.finished)));
     await expectAccessible(page, 'feedback in the light theme');
     await expect(page.getByLabel(theirs('feedback.text'))).toHaveValue('Belum selesai');
     await expect(page.getByRole('radio', { name: theirs('feedback.rate2') })).toBeChecked();

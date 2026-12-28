@@ -400,6 +400,21 @@ export const markDispatched = (app: Pool, ownerId: Uuid, runId: Uuid): Promise<b
     return rowCount === 1;
   });
 
+/**
+ * Takes a run that nobody has started, so that `markDispatched` refuses it from now on. False if the
+ * work has begun or the run has ended. The lock on the run decides which of the two came first.
+ */
+export const claimUnstarted = (app: Pool, ownerId: Uuid, runId: Uuid): Promise<boolean> =>
+  asAccount(app, ownerId, async (client) => {
+    const { rowCount } = await client.query(
+      `UPDATE runs SET cancel_requested = true, updated_at = now()
+       WHERE owner_id = $1 AND id = $2 AND status = 'queued' AND dispatched_at IS NULL
+         AND finished_at IS NULL`,
+      [ownerId, runId],
+    );
+    return rowCount === 1;
+  });
+
 /** Has no effect on a finished run. */
 export const setRunStatus = (
   app: Pool,

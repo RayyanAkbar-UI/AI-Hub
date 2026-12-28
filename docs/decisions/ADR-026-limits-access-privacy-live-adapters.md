@@ -236,7 +236,7 @@ What a price record looks like is not a shared contract. It stays inside `packag
 ### Closing change: after the independent check
 
 - **QA-G6-06: a task no longer stays open because the database was away when it ended.** The server keeps the end that it could not store, with what the task used, and the regular work stores it every 20 seconds until it succeeds. A stop by the person or the administrator uses the same end, so the credits are booked and not held. What the server knew is lost only if it ends itself in the meantime. Then its next start holds the credits, as before.
-- A task that was stored but never began, because the answer of the database was lost, is ended without a charge. The regular work has to see it twice, because a task is stored a moment before its work begins.
+- A task that was stored but never began, because the answer of the database was lost, is ended without a charge. The regular work has to see it twice, because a task is stored a moment before its work begins. A repeated request can still start such a task. So the regular work first takes it in the database, under the lock on the task, and only one of the two gets it: either the task runs and is charged, or it ends without a charge and never begins.
 - **QA-G6-08: amounts no longer break inside a word in narrow windows.** Below 720 pixels, names and values stand below each other, and the button of an invite stands under its text. A test looks for broken words on the administrator page.
 
 ## Order of the work
