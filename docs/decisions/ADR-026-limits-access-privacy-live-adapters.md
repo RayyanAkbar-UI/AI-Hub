@@ -222,6 +222,17 @@ What a price record looks like is not a shared contract. It stays inside `packag
 - **The deletion by the server does not reach the browser.** The server answers for a deleted account as for a session that is over or an unknown address, and it stays like that, because another answer would tell strangers who had an account. So the browser remembers the random number of each account that was open in it, with the day of its deletion, and nothing else. After that day the entrance offers to delete what is left. Nothing goes without the person, because the clock of the computer can be wrong and this can be the only copy. A sign-in that works, or a clock that is right again, makes the offer disappear. Both values are forgotten with the data.
 - Not covered: a browser that was not opened after this version came does not know the day, and one that cannot store it does not offer anything. The data can still be deleted with the data of the browser.
 
+### Step B: real providers, ways to connect and the installer
+
+- **The settings list OpenAI, Anthropic, Google Gemini and OpenRouter as not available, each with its main reasons** from [PRICES-AND-TERMS.md](../../packages/providers/docs/PRICES-AND-TERMS.md) and the day of the check. There is no button and no link. The texts belong to the page. Nothing of the adapters is imported. A test looks at both finished pages for adapters, addresses of providers and names or beginnings of keys.
+- **QA-06: the guard of the scripts now covers every way to connect that the browser has.** WebTransport, WebSocketStream and `fetchLater` are limited to the own server and this computer, like `fetch`. Peer connections, workers, push messages, downloads in the background, payments and casting to other screens are always refused, because AI Hub needs none of them. The page's policy has no rule for peer connections in Chromium, so there the guard is the only layer. A test compares the guard with all names of the browser and fails for a new one that sounds like a connection.
+- The demo, the page of the server and the Windows app use the same guard. It stays a second layer and not a sandbox (ADR-006). The main barrier is that the policy lets no foreign script run.
+- **QA-G6-03: the bar of a running or paused task no longer covers the control in focus** in narrow windows where it stays on top. The page measures the bar and keeps that much room when the keyboard moves the focus. Below 420 pixels of height the bar scrolls with the page, as before.
+- **A new page gets the focus in the same step in which it is shown.** Before, the focus followed a moment later, and a key pressed in between was lost. A test found this on a slow computer. It applies to all links and to moves made by code.
+- **QA-G6-05: every invite has a number that people can note**, the first 8 characters of its ID as `XXXX-XXXX`. It stands beside the new code, in the list, in the name of the button and in the question before an end, so the administrator ends the right access. It is no part of the code and names nobody. AI Hub does not store whose number it is.
+- **QA-G6-04: ending an access can no longer form a circle with a pause and the start of a task.** Migration 0008 lets `revoke_invite` hold the accounts less firmly, so that the pause can name its administrator in `audit_events`. Other ends and every start still wait for it.
+- **The Windows app has version 0.2.0.** The workflow also builds the app of Phase 1 and tests the update over it. See ADR-011.
+
 ## Order of the work
 
 | Task | Builds | After |

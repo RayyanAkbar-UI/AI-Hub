@@ -1,5 +1,5 @@
 import type { Uuid } from '@ai-hub/contracts';
-import { useSyncExternalStore } from 'react';
+import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 
 export const TASK_VIEWS = [
   'chat',
@@ -129,17 +129,39 @@ const subscribe = (listener: () => void): (() => void) => {
 /** The address without its fragment never changes, so the offline worker is not involved. */
 export const useHash = (): string => useSyncExternalStore(subscribe, () => location.hash);
 
-/** Calls back after a move to another view, once that view is on the screen. */
-export const onMoved = (listener: (byLink: boolean) => void): (() => void) => {
-  const byLink = (): void => void setTimeout(listener, 0, true);
-  const byCode = (event: Event): void => {
-    if ((event as CustomEvent<{ replace: boolean }>).detail.replace) return;
-    setTimeout(listener, 0, false);
-  };
-  addEventListener('hashchange', byLink);
-  addEventListener(NAVIGATED, byCode);
-  return () => {
-    removeEventListener('hashchange', byLink);
-    removeEventListener(NAVIGATED, byCode);
-  };
+/**
+ * Calls back after a move to another view: in the same step in which that view comes on the screen,
+ * so no key can be pressed in between.
+ */
+export const useMoved = (onMove: (byLink: boolean) => void): void => {
+  const hash = useHash();
+  const shown = useRef(hash);
+  const move = useRef<'link' | 'code' | null>(null);
+  useLayoutEffect(() => {
+    // The events of one link come one after the other. The later one finds its view already shown.
+    const byLink = (): void => {
+      if (location.hash !== shown.current) move.current = 'link';
+    };
+    const byCode = (event: Event): void => {
+      if (!(event as CustomEvent<{ replace: boolean }>).detail.replace) move.current = 'code';
+    };
+    // Before the listener of `useHash`, after which React may show the view at once.
+    const options = { capture: true };
+    addEventListener('popstate', byLink, options);
+    addEventListener('hashchange', byLink, options);
+    addEventListener(NAVIGATED, byCode, options);
+    return () => {
+      removeEventListener('popstate', byLink, options);
+      removeEventListener('hashchange', byLink, options);
+      removeEventListener(NAVIGATED, byCode, options);
+    };
+  }, []);
+  useLayoutEffect(() => {
+    shown.current = hash;
+    const by = move.current;
+    move.current = null;
+    if (by) onMove(by === 'link');
+    // Only a new address is a move.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hash]);
 };

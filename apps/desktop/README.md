@@ -19,6 +19,10 @@ pnpm install --frozen-lockfile
 pnpm --filter @ai-hub/desktop build:windows
 ```
 
+## Update
+
+The version is in `tauri.conf.json`, `Cargo.toml`, `Cargo.lock` and `package.json`. The workflow also builds the app of Phase 1 (0.1.0, commit `e083119e2056f0937445bd5f3388a179973e8fe3`) and tests the update over it, also while it is open, and the way back. That installer stays on GitHub's machine and is never uploaded. The tests install without questions (`/S`). The windows of the installer that ask a person are not tested.
+
 ## Check
 
 | Command, with `pnpm --filter @ai-hub/desktop` | Purpose                                                                                                                |

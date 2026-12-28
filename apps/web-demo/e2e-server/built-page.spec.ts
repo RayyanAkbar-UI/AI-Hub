@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
+import { expectEveryWayGuarded } from '../e2e/connections.ts';
 import { findClipped } from '../e2e/layout-checks.ts';
 import {
   chooseLanguage,
@@ -60,6 +61,11 @@ test('the built files name no other server and have no worker', async ({ page })
     async () => (await navigator.serviceWorker.getRegistrations()).length,
   );
   expect(workers).toBe(0);
+});
+
+test('the guard of the page refuses every way to connect elsewhere', async ({ page }) => {
+  await page.goto('/');
+  await expectEveryWayGuarded(page);
 });
 
 test.describe('the policy of the page', () => {

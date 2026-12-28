@@ -37,6 +37,22 @@ export const en = {
   'settings.modeActive': 'Active',
   'settings.modeOff': 'Not enabled in this demo',
 
+  'providers.title': 'Real AI providers',
+  'providers.intro':
+    'AI Hub is not connected to any provider yet. All answers are simulated, and nothing is sent to a provider.',
+  'providers.why':
+    'A provider can only be used once the highest cost of each task can be calculated, its terms are clear, and its use is approved.',
+  'providers.off': 'Not available',
+  'providers.openai':
+    'Tax and the fee for paying the provider are not certain, so the highest cost cannot be calculated yet.',
+  'providers.anthropic':
+    'Tax is not certain, and it is not clear yet whether its terms cover an app like this one.',
+  'providers.gemini':
+    'It is not clear yet whether its terms cover an app like this one, and the fee for paying the provider is not certain.',
+  'providers.openrouter':
+    'Tax is not certain, and the terms and prices of each model have not been checked completely.',
+  'providers.checked': 'Main reasons, checked on {day}. Prices and terms can change.',
+
   'mode.mock': 'Demo · simulated',
   'mode.local': 'Local AI',
   'mode.live': 'Live AI',
@@ -1406,6 +1422,9 @@ export const en = {
   'admin.inviteDays': 'For how many days the invite can be used',
   'admin.inviteCreate': 'Create invite',
   'admin.inviteReady': 'The invite was created. Copy its code now, because it is shown only once.',
+  'admin.inviteNumber': 'Invite number: {number}',
+  'admin.inviteNumberHint':
+    "Note this number with the person's name, outside of AI Hub. It tells you whose access you end.",
   'admin.inviteCopy': 'Copy code',
   'admin.inviteCopied': 'The code was copied.',
   'admin.inviteNotCopied': 'The code could not be copied. Select it and copy it yourself.',

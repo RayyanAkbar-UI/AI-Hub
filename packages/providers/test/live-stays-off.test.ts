@@ -142,6 +142,13 @@ const MARKS = [
   'gpt-6-luna',
 ] as const;
 
+/**
+ * Addresses of the providers and names or beginnings of their keys. The page names the providers
+ * themselves, with the reason why none is available.
+ */
+const TRACES =
+  /(?:openai|chatgpt|anthropic|claude|openrouter|googleapis|google|gemini)\.(?:com|ai|dev|org)|\b(?:OPENAI|ANTHROPIC|GEMINI|GOOGLE|OPENROUTER)_[A-Z_]*KEY|x-(?:goog-)?api-key|\bsk-(?:ant|proj|or)-/i;
+
 const contentOf = (folder: string): string =>
   readdirSync(folder, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile() && /\.(js|css|html|json|txt)$/.test(entry.name))
@@ -176,6 +183,15 @@ describe('the finished pages', () => {
     expect(MARKS.filter((mark) => !text.includes(mark))).toEqual([]);
   });
 
+  it.each([
+    'https://api.openai.com/v1',
+    'generativelanguage.googleapis.com',
+    'OPENROUTER_API_KEY',
+    'x-api-key',
+  ])('would be refused with %s', (trace) => {
+    expect(trace).toMatch(TRACES);
+  });
+
   // The Windows app shows the first one.
   it.each(['vite.config.ts', 'vite.server.config.ts'])(
     'contain nothing of them, built with %s',
@@ -186,6 +202,8 @@ describe('the finished pages', () => {
       expect(text).toContain('AI Hub');
       expect(text.length).toBeGreaterThan(300_000);
       expect(MARKS.filter((mark) => text.includes(mark))).toEqual([]);
+      expect(TRACES.exec(text)?.[0]).toBeUndefined();
+      expect(text).toContain('OpenRouter');
     },
     60_000,
   );
@@ -211,6 +229,8 @@ describe('the finished pages', () => {
       // Its own program reads no setting and knows no provider.
       const program = readFileSync(join(desktop, 'src-tauri/src/main.rs'), 'utf8');
       expect(program).not.toMatch(/AI_HUB_|env::var|openai|anthropic|\/v1\//i);
+      // The only text that the app adds to the page.
+      expect(readFileSync(join(desktop, 'rust-notices.txt'), 'utf8')).not.toMatch(TRACES);
     },
     60_000,
   );

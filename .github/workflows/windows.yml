@@ -76,7 +76,21 @@ jobs:
           echo "AI_HUB_INSTALLER=$(cygpath -w "$installer")" >> "$GITHUB_ENV"
           echo "AI_HUB_EVIDENCE=$(cygpath -w "$PWD/evidence")" >> "$GITHUB_ENV"
       - run: node apps/desktop/scripts/build-record.ts
-      - name: Install, use, remove and reinstall the app
+      # The app as Phase 1 finished it, only to test the update over it. It is never uploaded.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: e083119e2056f0937445bd5f3388a179973e8fe3
+          path: phase-1
+          persist-credentials: false
+      - name: Build the app of Phase 1
+        working-directory: phase-1
+        run: |
+          test "$(git rev-parse HEAD)" = e083119e2056f0937445bd5f3388a179973e8fe3
+          pnpm install --frozen-lockfile
+          CARGO_TARGET_DIR="$PWD/apps/desktop/src-tauri/target" pnpm --filter @ai-hub/desktop build:windows
+          installer=$(ls -d "$PWD"/apps/desktop/src-tauri/target/release/bundle/nsis/*_0.1.0_*-setup.exe)
+          echo "AI_HUB_PHASE_1_INSTALLER=$(cygpath -w "$installer")" >> "$GITHUB_ENV"
+      - name: Install, use, update, remove and reinstall the app
         run: pnpm --filter @ai-hub/desktop test:installed
       # Anyone signed in to GitHub can download files from a public repository's runs. Only the
       # holder of the private key can open this one. See ADR-011.

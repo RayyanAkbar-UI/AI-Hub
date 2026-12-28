@@ -208,6 +208,36 @@ describe.skipIf(!canRunPostgres)('30 starts at once', { timeout: 60_000 }, () =>
     expect(await findImbalance(database)).toBeUndefined();
   });
 
+  it('do not close a circle with a pause and the end of their access', async () => {
+    const person = await addPerson(database, 100);
+    const inviteId = await inviteOf(database, person);
+    const run = await prepareRun(database, person, 10);
+    const waiting = () => countWaiting(database);
+    // Holds the pause between its lock and its entry in the audit log.
+    const blocker = await database.owner.connect();
+    await blocker.query('BEGIN');
+    await blocker.query('LOCK TABLE audit_events IN SHARE MODE');
+    const pause = pauseRuns(database.app, admin.id);
+    await expect.poll(waiting).toBe(1);
+    // Holds the person and waits for the pause.
+    const start = outcomesOf([reserveRun(database.app, run)]);
+    await expect.poll(waiting).toBe(2);
+    // Holds the administrators and waits for the person.
+    const end = revokeInvite(database.app, admin.id, inviteId);
+    await expect.poll(waiting).toBe(3);
+    await blocker.query('ROLLBACK');
+    blocker.release();
+
+    const [paused, started, ended] = await Promise.allSettled([pause, start, end]);
+    expect(paused.status).toBe('fulfilled');
+    expect(started).toEqual({ status: 'fulfilled', value: { paused: 1 } });
+    expect(ended).toEqual({ status: 'fulfilled', value: undefined });
+    const invites = await listInvites(database.app, admin.id);
+    expect(invites.find(({ id }) => id === inviteId)?.state).toBe('ended');
+    expect(await countRuns(database, person)).toBe(0);
+    await resumeRuns(database.app, admin.id);
+  });
+
   it('are all refused if the access ends or is revoked while they wait for their turn', async () => {
     for (const [how, table] of [
       ['expiry', 'budget_periods'],

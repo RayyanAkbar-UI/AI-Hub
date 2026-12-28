@@ -1,6 +1,7 @@
 import { MAX_INSTRUCTIONS, type LocalState } from '@ai-hub/contracts';
 import { MemoryConsent } from './MemoryConsent.tsx';
 import { usePreferences } from './preferences.tsx';
+import { RealProviders } from './RealProviders.tsx';
 import { navigate } from './route.ts';
 import { LanguageChoice, ThemeChoice } from './Segmented.tsx';
 import type { Workspace } from './use-workspace.ts';
@@ -53,6 +54,8 @@ export const SettingsPage = ({
           <dd>{t('settings.modeOff')}</dd>
         </dl>
       </section>
+
+      <RealProviders />
 
       {hasInstructions && (
         <section className="panel" aria-labelledby="instructions-title">

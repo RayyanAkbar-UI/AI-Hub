@@ -3,6 +3,7 @@ import {
   budgetIntegrityOf,
   simulatedCredits,
   type BudgetStatus,
+  type InviteList,
 } from '@ai-hub/contracts';
 import type { Page } from '@playwright/test';
 import { start, taskRequest, type TestServer } from '../../api/test/support.ts';
@@ -238,6 +239,14 @@ for (const locale of ['id', 'en'] as const) {
     await create.click();
     const code = (await invites.locator('.invite-code').textContent()) ?? '';
     expect(code).toMatch(/^[\w-]{43}$/);
+    // The number tells invites apart and says nothing about the code.
+    const { invites: stored } = await server.admin.json<InviteList>('GET', '/admin/beta/invites');
+    const id = stored[0]?.id.toUpperCase() ?? '';
+    const number = t('admin.inviteNumber', { number: `${id.slice(0, 4)}-${id.slice(4, 8)}` });
+    expect(code.toUpperCase()).not.toContain(id.slice(0, 8));
+    const shown = invites.getByRole('group').filter({ hasText: code });
+    await expect(shown).toContainText(number);
+    await expect(shown).toContainText(t('admin.inviteNumberHint'));
     await expectAccessible(page, 'code');
     await invites.getByRole('button', { name: t('admin.inviteCopy') }).click();
     await expect(invites).toContainText(t('admin.inviteCopied'));
@@ -257,8 +266,11 @@ for (const locale of ['id', 'en'] as const) {
     const newest = invites.getByRole('listitem').first();
     await expect(newest).toContainText(t('admin.stateOpen'));
     await expect(newest).toContainText(credits(40));
-    await newest.getByRole('button', { name: t('admin.cancelInvite') }).click();
+    await expect(newest).toContainText(number);
+    const name = `${t('admin.cancelInvite')} ${number}`;
+    await newest.getByRole('button', { name, exact: true }).click();
     const dialog = page.getByRole('dialog', { name: t('admin.cancelAsk') });
+    await expect(dialog).toContainText(number);
     await dialog.getByRole('button', { name: t('admin.cancelInvite') }).click();
     await expect(invites).toContainText(t('admin.cancelDone'));
     await expect(newest).toContainText(t('admin.stateRevoked'));
@@ -302,8 +314,12 @@ for (const locale of ['id', 'en'] as const) {
 
     const used = invites.getByRole('listitem').first();
     await expect(used).toContainText(t('admin.stateUsed'));
-    await used.getByRole('button', { name: t('admin.endAccess') }).click();
+    const number = (await used.locator('p').first().textContent()) ?? '';
+    expect(number).toMatch(/: [\dA-F]{4}-[\dA-F]{4}$/);
+    const name = `${t('admin.endAccess')} ${number}`;
+    await used.getByRole('button', { name, exact: true }).click();
     const dialog = page.getByRole('dialog', { name: t('admin.endAsk') });
+    await expect(dialog).toContainText(number);
     await expect(dialog).toContainText(t('admin.endWhat', { days: 30 }));
     await dialog.getByRole('button', { name: t('admin.endAccess') }).click();
     await expect(invites).toContainText(t('admin.endDone'));

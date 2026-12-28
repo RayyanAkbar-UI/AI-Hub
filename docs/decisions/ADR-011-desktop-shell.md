@@ -33,7 +33,8 @@ The demo must also run as a downloadable Windows app, without a second interface
 | Action | Data |
 | --- | --- |
 | Close the window | Waits until the last edit or deletion is stored. If that takes longer than 3 seconds, the window stays open with a warning, and a second close ends the app. If a tool has closed the hidden helper window of the program, the app cannot ask the page. It then ends itself after the 3 seconds, without a warning. A text that is not stored by then is lost, and a deletion that is not finished by then can leave its data behind. If a tool closes the helper window while the app is already closing, the app also ends itself, at most about 0.1 seconds after it can no longer reach its windows. |
-| Install over an existing version | Kept |
+| Install over an existing version | Kept. Tested with 0.2.0 over the app of Phase 1 (0.1.0), also while that one is open: without questions, the installer then ends it. |
+| Install an old version over a new one | Kept. Windows allows it. The app of Phase 1 can't read data of 0.2.0, says so and deletes nothing unless the person chooses "Delete demo data". After installing the new version again, everything is there. |
 | Uninstall | Kept, unless the person selects "Delete the application data" (silent: `/DELETEAPPDATA`) |
 | Install again | The kept data appears again |
 | "Delete demo data" in the app | Deleted, as in the web demo |
@@ -50,6 +51,8 @@ The demo must also run as a downloadable Windows app, without a second interface
 - The certificate only carries the public key. It signs nothing and proves nothing about the publisher.
 
 **Supply chain.** All versions are exact, `Cargo.lock` is committed, and builds use `--locked`. No locked package was younger than seven days on 2026-12-23. Cargo has no setting for that rule, so check it again at each update. Cargo also cannot block code that packages run during the build. [RUST-DEPENDENCIES.md](../../apps/desktop/RUST-DEPENDENCIES.md) names those packages. The workflow has no secrets and a read-only token. It compares `Cargo.lock` with the RustSec advisories in the public OSV database, and fails on a known vulnerability or an incomplete database.
+
+**The app of Phase 1 in the workflow (P6-04).** The same job builds commit `e083119e2056f0937445bd5f3388a179973e8fe3` in a folder of its own, to test the update from it. That installer is never uploaded, also not encrypted.
 
 ## License additions, accepted with this record
 

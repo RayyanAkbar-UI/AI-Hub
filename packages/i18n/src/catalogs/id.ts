@@ -39,6 +39,22 @@ export const id = {
   'settings.modeActive': 'Aktif',
   'settings.modeOff': 'Tidak aktif dalam demo ini',
 
+  'providers.title': 'Penyedia AI sungguhan',
+  'providers.intro':
+    'AI Hub belum terhubung ke penyedia mana pun. Semua jawaban adalah simulasi, dan tidak ada yang dikirim ke penyedia.',
+  'providers.why':
+    'Penyedia baru dapat dipakai jika biaya tertinggi setiap tugas dapat dihitung, syaratnya jelas, dan pemakaiannya disetujui.',
+  'providers.off': 'Tidak tersedia',
+  'providers.openai':
+    'Pajak dan biaya pembayaran kepada penyedia belum pasti, jadi biaya tertinggi belum dapat dihitung.',
+  'providers.anthropic':
+    'Pajak belum pasti, dan belum jelas apakah syaratnya mencakup aplikasi seperti ini.',
+  'providers.gemini':
+    'Belum jelas apakah syaratnya mencakup aplikasi seperti ini, dan biaya pembayaran kepada penyedia belum pasti.',
+  'providers.openrouter':
+    'Pajak belum pasti, dan syarat serta harga setiap model belum lengkap diperiksa.',
+  'providers.checked': 'Alasan utama, diperiksa pada {day}. Harga dan syarat dapat berubah.',
+
   'mode.mock': 'Demo · simulasi',
   'mode.local': 'AI lokal',
   'mode.live': 'AI langsung (Live)',
@@ -1411,6 +1427,9 @@ export const id = {
   'admin.inviteCreate': 'Buat undangan',
   'admin.inviteReady':
     'Undangan telah dibuat. Salin kodenya sekarang, karena kode hanya ditampilkan sekali.',
+  'admin.inviteNumber': 'Nomor undangan: {number}',
+  'admin.inviteNumberHint':
+    'Catat nomor ini bersama nama orangnya, di luar AI Hub. Dengan nomor ini, Anda tahu akses siapa yang Anda akhiri.',
   'admin.inviteCopy': 'Salin kode',
   'admin.inviteCopied': 'Kode telah disalin.',
   'admin.inviteNotCopied': 'Kode tidak dapat disalin. Pilih kodenya, lalu salin sendiri.',

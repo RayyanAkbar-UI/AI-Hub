@@ -1,10 +1,11 @@
 import { sampleArtifacts } from '@ai-hub/fixtures';
-import { createTranslator, type Translate } from '@ai-hub/i18n';
+import { createTranslator } from '@ai-hub/i18n';
 import { expect, test, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { expectFirstLaunch, runTask, show, skipIntroduction, status } from './steps.ts';
 import {
   allowInspection,
   appData,
@@ -47,21 +48,8 @@ const VIEWS = [
   'settings',
 ];
 
-const status = (page: Page) => page.getByRole('status');
-const show = (page: Page, view: string) =>
-  page.evaluate((hash) => {
-    location.hash = hash;
-  }, view);
 const picture = (page: Page, name: string) =>
   page.screenshot({ path: join(evidence, `${name}.png`) });
-
-const runTask = async (page: Page, t: Translate, prompt: string) => {
-  await page.getByRole('textbox', { name: t('composer.promptLabel') }).fill(prompt);
-  // A start before the cost is shown would ask for a second one.
-  await expect(page.locator('.composer .estimate')).toContainText(/\d/);
-  await page.getByRole('button', { name: t('run.start') }).click();
-  await expect(status(page)).toHaveText(/^(?:Simulasi selesai|Simulation complete)\./);
-};
 
 /** Keeps the database busy, so that every write waits until it is released. */
 const holdStorage = (page: Page) =>
@@ -130,19 +118,6 @@ const zoomWithKeys = async (page: Page, key: ZoomKey, expected: number) => {
   return `${focus}; ${await takeKeys(page)}`;
 };
 
-const expectFirstLaunch = async (page: Page) => {
-  await expect(page.locator('html')).toHaveAttribute('lang', 'id');
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await expect(page.locator('.introduction')).toBeVisible();
-  await expect(page.locator('.message-user')).toHaveCount(0);
-};
-
-const skipIntroduction = async (page: Page, t: Translate) => {
-  await page.getByRole('button', { name: t('onboarding.next'), exact: true }).click();
-  await page.getByRole('button', { name: t('onboarding.skip'), exact: true }).click();
-  await expect(page.locator('.introduction')).toHaveCount(0);
-};
-
 test.describe.configure({ mode: 'serial' });
 test.beforeAll(allowInspection);
 test.afterAll(unblockNetwork);
@@ -179,6 +154,8 @@ test('gives the page no way out of the window', async () => {
         ?.getAttribute('content'),
       workers: (await navigator.serviceWorker.getRegistrations()).length,
       fetch: await outcome(fetch('https://example.com/')),
+      // Refused by the guard of the scripts, because the policy has no rule for it.
+      peer: await outcome((async () => new RTCPeerConnection())()),
       commands: await Promise.all(
         ['plugin:app|version', 'plugin:window|close', 'plugin:webview|create_webview_window'].map(
           (name) => outcome(tauri.invoke(name)),
@@ -191,6 +168,7 @@ test('gives the page no way out of the window', async () => {
     secure: true,
     workers: 0,
     fetch: 'refused',
+    peer: 'refused',
     commands: ['refused', 'refused', 'refused'],
   });
 

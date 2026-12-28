@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { expectEveryWayGuarded } from './connections.ts';
 import {
   chooseLanguage,
   chooseTheme,
@@ -103,30 +104,7 @@ test('downloads a readable sample file', async ({ page }) => {
 
 test('blocks provider calls from page scripts', async ({ page }) => {
   await page.goto('/');
-  const results = await page.evaluate(async () => {
-    const outcome = async (action: () => unknown) => {
-      try {
-        await action();
-        return 'allowed';
-      } catch (error) {
-        return (error as Error).name;
-      }
-    };
-    return {
-      fetch: await outcome(() => fetch('https://api.openai.com/v1/models')),
-      xhr: await outcome(() => new XMLHttpRequest().open('GET', 'https://api.anthropic.com/')),
-      socket: await outcome(() => new WebSocket('wss://api.openai.com/v1/realtime')),
-      events: await outcome(() => new EventSource('https://openrouter.ai/api')),
-      beacon: await outcome(() => navigator.sendBeacon('https://openrouter.ai/api', 'x')),
-    };
-  });
-  expect(results).toEqual({
-    fetch: 'NetworkBlockedError',
-    xhr: 'NetworkBlockedError',
-    socket: 'NetworkBlockedError',
-    events: 'NetworkBlockedError',
-    beacon: 'NetworkBlockedError',
-  });
+  await expectEveryWayGuarded(page);
   const policy = await page
     .locator('meta[http-equiv="Content-Security-Policy"]')
     .getAttribute('content');

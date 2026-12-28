@@ -10,7 +10,9 @@ const required = (name: string): string => {
   return value;
 };
 
-export const installer = required('AI_HUB_INSTALLER');
+const installer = required('AI_HUB_INSTALLER');
+/** Built by the workflow from the last commit of Phase 1. */
+export const phase1Installer = required('AI_HUB_PHASE_1_INSTALLER');
 export const evidence = required('AI_HUB_EVIDENCE');
 const localData = required('LOCALAPPDATA');
 export const downloads = join(required('USERPROFILE'), 'Downloads');
@@ -36,10 +38,19 @@ export const until = async (what: string, isDone: () => boolean): Promise<void> 
   throw new Error(`Timed out: ${what}`);
 };
 
-export const install = async (): Promise<void> => {
-  execFileSync(installer, ['/S'], { timeout: 80_000 });
+export const install = async (file = installer): Promise<void> => {
+  execFileSync(file, ['/S'], { timeout: 80_000 });
   await until('the program is installed', () => existsSync(program));
 };
+
+/** The version of the installed program, and the one that Windows lists under installed apps. */
+export const installedVersions = (): string[] =>
+  powershell(`
+    (Get-Item -LiteralPath '${program}').VersionInfo.ProductVersion
+    Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' |
+      Where-Object { $_.DisplayName -eq 'AI Hub Demo' } | ForEach-Object { $_.DisplayVersion }`)
+    .split(/\r?\n/)
+    .map((line) => line.trim());
 
 export const uninstall = async (...options: readonly string[]): Promise<void> => {
   // The uninstaller copies itself elsewhere and returns early, so wait for the result.
@@ -104,7 +115,12 @@ export const start = async (): Promise<App> => {
   const browser = await chromium.connectOverCDP(address, { noDefaults: true });
   const [context] = browser.contexts();
   if (!context) throw new Error('WebView2 has no context');
-  await expect.poll(() => appPages(context).length).toBe(1);
+  try {
+    await expect.poll(() => appPages(context).length).toBe(1);
+  } catch (error) {
+    await diagnoseMissingPage(address);
+    throw error;
+  }
   const [page] = appPages(context);
   if (!page) throw new Error('The app shows no page');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
@@ -193,6 +209,33 @@ const diagnoseOpenApp = async (): Promise<void> => {
   console.log(`Pages, unsaved marks: ${await describePage().catch(problem)}`);
 };
 
+/**
+ * Prints what WebView2 itself lists. If the page is there, only the test did not get it. If not,
+ * the window of the app is empty. Changes nothing, and never hides the first error.
+ */
+const diagnoseMissingPage = async (address: string): Promise<void> => {
+  const targets = await fetch(`${address}/json/list`)
+    .then((answer) => answer.json() as Promise<{ type: string; url: string }[]>)
+    .then((found) => found.map(({ type, url }) => `${type} ${url}`).join(', ') || 'none')
+    .catch(() => 'no answer');
+  console.log(`No page of the app. WebView2 lists: ${targets}`);
+  try {
+    console.log(`${describeOpenApp()}\n${describeProcesses()}`);
+  } catch {
+    console.log('App: no diagnosis');
+  }
+};
+
+/** The WebView2 processes write the last data and end shortly after the window. */
+export const webViewClosed = (): Promise<void> =>
+  until(
+    'WebView2 has closed',
+    () =>
+      powershell(
+        `@(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -like '*aihub.desktop.demo*' }).Count`,
+      ) === '0',
+  );
+
 /** Closes the windows as a person would. */
 export const close = async ({ browser }: App): Promise<void> => {
   await browser.close();
@@ -211,14 +254,7 @@ export const close = async ({ browser }: App): Promise<void> => {
     await diagnoseOpenApp();
     throw error;
   }
-  // The WebView2 processes write the last data and end shortly after the window.
-  await until(
-    'WebView2 has closed',
-    () =>
-      powershell(
-        `@(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -like '*aihub.desktop.demo*' }).Count`,
-      ) === '0',
-  );
+  await webViewClosed();
 };
 
 /**

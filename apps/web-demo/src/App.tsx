@@ -12,7 +12,7 @@ import { isErrorNotice, noticeText } from './notice-text.ts';
 import { usePreferences } from './preferences.tsx';
 import { ProjectsPage } from './ProjectsPage.tsx';
 import { ConversationList, newestFirst, Rail } from './Rail.tsx';
-import { navigate, onMoved, parseRoute, useHash } from './route.ts';
+import { navigate, parseRoute, useHash, useMoved } from './route.ts';
 import { ScheduleQuestions, SchedulesPage } from './SchedulesPage.tsx';
 import { SettingsPage } from './SettingsPage.tsx';
 import { TaskBar } from './TaskBar.tsx';
@@ -123,17 +123,13 @@ export const App = ({
     if (takesFocus) main.current?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
   }, [takesFocus]);
 
-  useEffect(
-    () =>
-      onMoved((byLink) => {
-        setRailOpen(false);
-        // A move made by code follows an action, and its notice tells the result.
-        if (byLink) clearNotice();
-        scrollTo(0, 0);
-        main.current?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
-      }),
-    [clearNotice],
-  );
+  useMoved((byLink) => {
+    setRailOpen(false);
+    // A move made by code follows an action, and its notice tells the result.
+    if (byLink) clearNotice();
+    scrollTo(0, 0);
+    main.current?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
+  });
 
   const { stop } = workspace;
   // After the end of the access, a task can only be stopped. Nothing is started or approved.
