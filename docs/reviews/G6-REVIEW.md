@@ -5,7 +5,7 @@
 - **Approved baseline:** `f5bccf77cd124ecef268226abcec7f87879c107b` (Phase 5 with its corrections)
 - **Founder approval for this phase:** given on 2026-12-27 in the project, at Rp0 and for simulated AI only
 - **Gate recommendation:** **CONDITIONAL**. What was built passes every criterion that could be tested here. No finding of medium weight or above is open in the software. One failure of a Windows test is **not explained**, and this blocks every distribution of the app. Excluded are the environments in the last row of the criteria and any use beyond simulated mode on one computer.
-- **Founder decision:** pending. A pass would **not** start Phase 7 and would not approve real AI, keys, spending, hosting, contact with testers or giving the app to anyone. Each needs its own decision.
+- **Founder decision:** **CONDITIONAL PASS**, by Rayyan on 2026-12-28, "Accept with these limits", for simulated use on one computer. QA-G6-06 and QA-G6-08 are corrected in the change after this gate. QA-P6-04B-01 stays open and blocks every distribution. The decision does **not** start Phase 7 and does not approve real AI, keys, spending, hosting, contact with testers or giving the app to anyone. Each needs its own decision.
 
 ## Tasks
 
@@ -14,9 +14,9 @@
 | P6-00 contract 2.10.0, ADR-026 | Accepted | 64 | `4851d37` |
 | P6-01 limits, access, administration, privacy | Accepted | 66, 67 | `77caef5`, `82886f8` |
 | P6-02 prices, terms, adapters that stay off | Accepted | 65, 68 | `b83341a`, `72304a0` |
-| P6-03 plans for a later test | Drafts written, private | none | none |
+| P6-03 plans for a later test | Drafts written, private, not accepted yet | none | none |
 | P6-04 screens and installer, contract 2.11.0 | Merged | 69, 70, 71 | `415415b`, `a868c70`, `cef01f0` |
-| P6-05 this check | This pull request | this one | |
+| P6-05 this check | Accepted | 72 | `5f291e6` |
 
 ## Criteria
 
@@ -67,8 +67,8 @@ This check read the logs of all 218 runs of the Windows workflow that were not c
 | QA-G6-03 | Low, accessibility | A pause hid the focused control in narrow windows of 420 pixels height and more. | Fixed in PR 71, checked here |
 | QA-G6-04 | Low | The end of an access could fail if the administrator paused at the same moment. | Fixed in PR 71 (migration 0008), checked here |
 | QA-G6-05 | Medium with several testers | The list of invites did not show whose access a row is. | Fixed in PR 71 with a short number, checked here |
-| QA-G6-06 | Low, before hosting | If the database is away for longer than about 0.6 seconds when a task ends, the task stays open and holds its credits until its person stops it or the server starts again. No credits are lost. | **Open.** Planned for the first change after this gate |
-| QA-G6-08 | Low, readability | Under about 480 pixels the administrator page breaks the amounts letter by letter, mostly in Bahasa Indonesia. At 320 pixels also the buttons of the invites. | **Open.** Planned for the first change after this gate, and before anybody else uses that page |
+| QA-G6-06 | Low, before hosting | If the database is away for longer than about 0.6 seconds when a task ends, the task stays open and holds its credits until its person stops it or the server starts again. No credits are lost. | Open at this gate. Corrected in the first change after it: the server keeps the end of the task and stores it as soon as the database answers, with a test |
+| QA-G6-08 | Low, readability | Under about 480 pixels the administrator page breaks the amounts letter by letter, mostly in Bahasa Indonesia. At 320 pixels also the buttons of the invites. | Open at this gate. Corrected in the first change after it, with a test for broken words in both languages |
 | QA-P6-04B-01 | Not known | The Windows failure above. | **Open.** Blocks distribution |
 
 ## Conditions
@@ -76,7 +76,7 @@ This check read the logs of all 218 runs of the Windows workflow that were not c
 | Before | What has to happen |
 | --- | --- |
 | Any distribution of the Windows app | The repeated tests on real Windows computers, see above |
-| Any tester | The two open findings corrected. Consent texts reviewed by a qualified person and proofread. The list that connects invite numbers with people kept confidential and deleted in time. Its rules exist in the private plans and were judged as enough. Two invites could by chance show the same short number, so the rules say to replace such an invite. |
+| Any tester | Consent texts reviewed by a qualified person and proofread. The list that connects invite numbers with people kept confidential and deleted in time. Its rules exist in the private plans and were judged as enough. Two invites could by chance show the same short number, so the rules say to replace such an invite. |
 | Any hosting | A security review of its own. Password reset and a second administrator. The server answers only on its own computer today. |
 | Any real AI | A separate approval with an amount and an end. Tax, fees and terms cleared. The work listed in [LIVE-ADAPTERS.md](../../packages/providers/docs/LIVE-ADAPTERS.md). |
 
