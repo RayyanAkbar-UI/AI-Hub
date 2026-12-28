@@ -56,7 +56,9 @@ On `7d1b885` the test "removes the data too when the person chooses that" failed
 
 This check read the logs of all 218 runs of the Windows workflow that were not cancelled. The test passed 209 times and failed this one time. The same error did not appear in any other test. The code that opens the window gave no cause. The log cannot tell whether the window was empty or only the test did not get the page. A diagnosis was added that can tell it the next time. The test passed again at `cef01f0`, after this count.
 
-**So this is neither fixed nor shown to be a fault of the test.** Before any distribution, installing, reinstalling, deleting and updating has to be repeated on real Windows computers.
+**So at this gate, it is neither fixed nor shown to be a fault of the test.** Before any distribution, installing, reinstalling, deleting and updating has to be repeated on real Windows computers.
+
+**After the gate, on 2026-12-28,** it came back [once](https://github.com/RayyanAkbar-UI/AI-Hub/actions/runs/52214858786) in another test, "updates while the old app is open", when the app of Phase 1 was started for the first time. The diagnosis says more now: WebView2 listed the page of the app with its right address, and its window was visible and answered. So the page existed, and the connection of the test did not get it. What a person would have seen in it was not recorded. The test had connected as soon as WebView2 answered, which can be before the window opens its page. It now connects after WebView2 lists the page, and if a page is still missed, the log says which heading it shows. This was not reproduced elsewhere: 2,326 early connections to Chromium on Linux all got their page. **The condition stays:** repeat it on real Windows computers before any distribution.
 
 ## Findings
 
