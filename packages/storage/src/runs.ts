@@ -400,21 +400,6 @@ export const markDispatched = (app: Pool, ownerId: Uuid, runId: Uuid): Promise<b
     return rowCount === 1;
   });
 
-/**
- * Takes a run that nobody has started, so that `markDispatched` refuses it from now on. False if the
- * work has begun or the run has ended. The lock on the run decides which of the two came first.
- */
-export const claimUnstarted = (app: Pool, ownerId: Uuid, runId: Uuid): Promise<boolean> =>
-  asAccount(app, ownerId, async (client) => {
-    const { rowCount } = await client.query(
-      `UPDATE runs SET cancel_requested = true, updated_at = now()
-       WHERE owner_id = $1 AND id = $2 AND status = 'queued' AND dispatched_at IS NULL
-         AND finished_at IS NULL`,
-      [ownerId, runId],
-    );
-    return rowCount === 1;
-  });
-
 /** Has no effect on a finished run. */
 export const setRunStatus = (
   app: Pool,
@@ -561,6 +546,8 @@ export const finishRun = (
   runId: Uuid,
   result: RunResult,
   overrun: Omit<RunResult, 'usage'> = result,
+  /** Changes nothing if the work has begun. The lock on the run decides which of the two was first. */
+  { onlyUnstarted = false }: { readonly onlyUnstarted?: boolean } = {},
 ): Promise<{
   readonly run: StoredRun;
   readonly isFirst: boolean;
@@ -569,8 +556,10 @@ export const finishRun = (
 }> =>
   asAccount(app, ownerId, async (client) => {
     const reservation = await lockReservation(client, ownerId, runId);
-    const { rows } = await client.query<StopRecord & { finished_at: Date | null }>(
-      `SELECT finished_at, context_revoked, cancel_requested, pause_expired
+    const { rows } = await client.query<
+      StopRecord & { finished_at: Date | null; dispatched_at: Date | null }
+    >(
+      `SELECT finished_at, dispatched_at, context_revoked, cancel_requested, pause_expired
        FROM runs WHERE owner_id = $1 AND id = $2 FOR UPDATE`,
       [ownerId, runId],
     );
@@ -587,6 +576,10 @@ export const finishRun = (
         isFirst: false,
         isAboveReservation: overruns !== 0,
       };
+    }
+    if (onlyUnstarted && record.dispatched_at) {
+      const run = await readRun(client, ownerId, runId);
+      return { run, isFirst: false, isAboveReservation: false };
     }
     const booking = await book(client, ownerId, reservation, result.usage);
     const wanted = booking === 'overrun' ? overrun : result;

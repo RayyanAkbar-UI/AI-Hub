@@ -123,3 +123,4 @@ Phase 7, started by Rayyan on 2026-12-30 at Rp0, with simulated or pretended pro
 | Task | Extra paths | Why |
 | --- | --- | --- |
 | P7-00 | `apps/desktop/e2e/windows.ts` | Made by COORD: the installer tests connect only once the page of the app shows its heading, and say apart whether the app or the connection failed (QA-P6-04B-01, seen again in this pull request). No check is removed and nothing is repeated. The cause is not proven. |
+| P7-00 | `packages/storage/src/runs.ts`, `apps/api/src/runner.ts`, `packages/storage/test/ledger.test.ts`, `docs/decisions/ADR-026` | Made by COORD: a task that never began is checked and ended in one transaction. A test failed once in this pull request, because a refused start could store another end in between |

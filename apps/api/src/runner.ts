@@ -19,7 +19,6 @@ import type { Pausing } from '@ai-hub/orchestrator';
 import type { UsageOutcome } from '@ai-hub/ledger';
 import {
   appendEvent,
-  claimUnstarted,
   decideAction,
   deleteRunContent,
   endPause,
@@ -285,8 +284,13 @@ export const createRunner = (options: RunnerOptions): Runner => {
     ownerId: Uuid,
     runId: Uuid,
     result: ExecutionResult,
-    options: { readonly cause?: StopCause; readonly resultRefs?: Job['resultRefs'] } = {},
-  ): Promise<void> => {
+    options: {
+      readonly cause?: StopCause;
+      readonly resultRefs?: Job['resultRefs'];
+      /** Tries once, and only if the work has not begun. */
+      readonly onlyUnstarted?: boolean;
+    } = {},
+  ): Promise<boolean> => {
     const usage = readUsage(result.usage);
     /** The database gives the last events their number, after whatever was stored before. */
     const last = (body: NewEvent): RunEvent => numbered(runId, 1, body);
@@ -346,8 +350,15 @@ export const createRunner = (options: RunnerOptions): Runner => {
       };
     };
     const overrun = failed('PROVIDER_INVALID_RESPONSE', { kind: 'unknown' });
-    await store(ownerId, runId, [decide(), overrun]);
+    const { onlyUnstarted = false } = options;
+    if (onlyUnstarted) {
+      // Never kept for later, because the work could have begun by then.
+      const end = await finishRun(app, ownerId, runId, decide(), overrun, { onlyUnstarted });
+      if (!end.isFirst) return false;
+      log('run.finished', { runId, code: end.run.errorCode ?? end.run.status });
+    } else await store(ownerId, runId, [decide(), overrun]);
     wake(runId);
+    return true;
   };
 
   const work = async (
@@ -746,15 +757,21 @@ export const createRunner = (options: RunnerOptions): Runner => {
       log('run.content_not_deleted', describeError(error));
     }
   };
-  /** What is left of a run that nobody works on. Only what never began is known to be free. */
-  const endLeftBehind = ({ ownerId, runId, wasDispatched }: UnfinishedRun): Promise<void> =>
+  /**
+   * What is left of a run that nobody works on. Only what never began is known to be free. False if
+   * its work has begun in the meantime.
+   */
+  const endLeftBehind = (
+    { ownerId, runId, wasDispatched }: UnfinishedRun,
+    options: { readonly onlyUnstarted?: boolean } = {},
+  ): Promise<boolean> =>
     finish(
       ownerId,
       runId,
       wasDispatched
         ? { status: 'failed', code: 'UNKNOWN_USAGE', usage: { kind: 'unknown' } }
         : { status: 'cancelled', usage: { kind: 'none' } },
-      { cause: 'shutdown' },
+      { cause: 'shutdown', ...options },
     );
   let cleaning: Promise<void> = Promise.resolve();
   let cleanUpTimer: NodeJS.Timeout | undefined;
@@ -960,11 +977,9 @@ export const createRunner = (options: RunnerOptions): Runner => {
       let count = 0;
       for (const run of found) {
         if (!seenBefore.has(run.runId)) continue;
-        // A repeated request can still start a run that never began. The database decides which of
-        // the two was first. A run that has begun cannot begin again.
-        if (!run.wasDispatched && !(await claimUnstarted(app, run.ownerId, run.runId))) continue;
-        await endLeftBehind(run);
-        count += 1;
+        // A repeated request can still start a run that never began. Whether it has begun is checked
+        // in the transaction that ends it, so there is no moment between the two.
+        if (await endLeftBehind(run, { onlyUnstarted: !run.wasDispatched })) count += 1;
       }
       if (count > 0) log('runs.recovered', { count });
     },
