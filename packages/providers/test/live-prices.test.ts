@@ -16,6 +16,7 @@ import {
   type Source,
   type TokenRates,
 } from '../src/live/price-record.ts';
+import { createOpenAiProvider } from '../src/live/openai.ts';
 import { PRICE_RECORDS } from '../src/live/records.ts';
 
 /* Every price, rate and page in this file is invented, except for the ones from `PRICE_RECORDS`. */
@@ -624,8 +625,8 @@ describe('random prices and usage', () => {
 });
 
 describe('the records from official pages', () => {
-  // The best case: a fresh exchange rate and a purchase.
-  const context = makeContext();
+  // The best case: a fresh exchange rate and a purchase, after the last page was read.
+  const context = makeContext({ at: new Date('2026-12-30T12:00:00.000Z') });
   const gapsOf = (record: PriceRecord) =>
     findPriceGaps(record, context).map(({ part, problem }) => `${part}: ${problem}`);
 
@@ -643,7 +644,7 @@ describe('the records from official pages', () => {
       PRICE_RECORDS.map((record) => [record.version, gapsOf(record)]),
     );
     expect(reasons).toMatchObject({
-      'openai-gpt-6-luna-2026-12-27': ['purchaseFee: unclear', 'tax: unclear'],
+      'openai-gpt-6-luna-2026-12-30': ['purchaseFee: unclear', 'tax: unclear'],
       'anthropic-claude-haiku-5-5-2026-12-27': [
         'tax: unclear',
         'commercialUse: unclear',
@@ -672,6 +673,60 @@ describe('the records from official pages', () => {
   });
 });
 
+describe('the reservation for one question to gpt-6-luna', () => {
+  const at = new Date('2026-12-30T12:00:00.000Z');
+  const recorded = PRICE_RECORDS.find(({ modelId }) => modelId === 'gpt-6-luna');
+  if (!recorded) throw new Error('No record');
+  // Tax, fee and exchange rate are invented here, only to calculate.
+  const record: PriceRecord = {
+    ...recorded,
+    tax: verified('11'),
+    purchaseFee: verified({ percent: '0', minimumUsd: '0' }),
+  };
+  const exchangeRate = { idrPerUsd: '20476', bufferPercent: '5', source };
+  const priceContext = makeContext({ at, exchangeRate });
+  const provider = createOpenAiProvider({
+    transport: async () => Promise.reject(new Error('Not used')),
+    records: [record],
+    exchangeRate: () => exchangeRate,
+    purchaseUsd: '5',
+    now: () => at,
+  });
+  const highest = provider.highestCostOf('gpt-6-luna', 1_500);
+
+  it('is the longest input at the highest rate, calculated a second time', () => {
+    // 922,000 x $0.50 (written for 12 hours) + 1,500 x $0.75, for a million tokens.
+    const picoUsd = 922_000n * 500_000n + 1_500n * 750_000n;
+    const top = picoUsd * 20_476n * 105n * 111n;
+    const amount = top / 10_000_000_000n + (top % 10_000_000_000n === 0n ? 0n : 1n);
+    expect(highest).toMatchObject({ price: 'bounded', amountMicroIdr: Number(amount) });
+    // About Rp11,000 with these numbers.
+    expect(Number(amount) / 1_000_000).toBeGreaterThan(10_000);
+    expect(Number(amount) / 1_000_000).toBeLessThan(13_000);
+  });
+
+  it('covers every length and every kind of token', () => {
+    if (highest.price !== 'bounded') throw new Error('No highest cost');
+    const price = complete(record, priceContext);
+    const costs = [1, 271_999, 272_000, 272_001, 921_999, 922_000].flatMap((prompt) =>
+      [
+        { input: prompt },
+        { cachedInput: prompt },
+        { cacheWrites: { '30m': prompt } },
+        { cacheWrites: { '12h': prompt } },
+      ].flatMap((kind) =>
+        [0, 1, 1_500].map((output) => realCost(price, makeUsage({ ...kind, output }))),
+      ),
+    );
+    for (const cost of costs) {
+      if (cost.state !== 'known') throw new Error(cost.reason);
+      expect(cost.amountMicroIdr).toBeLessThanOrEqual(highest.amountMicroIdr);
+    }
+    // And it is not higher than it has to be.
+    expect(costs).toContainEqual({ state: 'known', amountMicroIdr: highest.amountMicroIdr });
+  });
+});
+
 describe('the folder src/live', () => {
   const root = join(import.meta.dirname, '../../..');
   const folder = join(import.meta.dirname, '../src/live');
@@ -697,11 +752,13 @@ describe('the folder src/live', () => {
     }
   });
 
-  it('is used by nothing in the product', () => {
+  it('is used by nobody in the product except the local server', () => {
     const { exports } = JSON.parse(
       readFileSync(join(root, 'packages/providers/package.json'), 'utf8'),
     ) as { exports: Record<string, string> };
-    expect(Object.values(exports).filter((path) => path.includes('live'))).toEqual([]);
+    expect(Object.entries(exports).filter(([, path]) => path.includes('live'))).toEqual([
+      ['./live', './src/live/index.ts'],
+    ]);
     const users = ['apps', 'packages', 'workers', 'scripts']
       .flatMap((name) =>
         readdirSync(join(root, name), { recursive: true, encoding: 'utf8' }).map(
@@ -711,8 +768,11 @@ describe('the folder src/live', () => {
       .filter((file) => /\.(ts|tsx|mts|mjs|js)$/.test(file) && !/node_modules|\/dist\//.test(file))
       .filter((file) => !file.startsWith('packages/providers/src/live/'))
       .filter((file) =>
-        /['"/]live\/|from '[^']*\/live'/.test(readFileSync(join(root, file), 'utf8')),
-      );
+        /providers\/live'|['"/]live\/|from '[^']*\/live'/.test(
+          readFileSync(join(root, file), 'utf8'),
+        ),
+      )
+      .filter((file) => !/^apps\/api\/(?:src|test)\//.test(file));
     expect(users.sort()).toEqual([
       'packages/providers/test/invented-prices.ts',
       'packages/providers/test/live-adapters.test.ts',

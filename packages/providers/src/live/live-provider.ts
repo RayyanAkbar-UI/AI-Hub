@@ -1,6 +1,8 @@
 import {
   AiHubError,
   type ErrorCode,
+  type LiveFacts,
+  type MicroIdr,
   type ModelDescriptor,
   type RunEvent,
   type TaskRequest,
@@ -12,6 +14,7 @@ import {
   highestCost,
   realCost,
   type CompletePrice,
+  type PriceResult,
   type TokenUsage,
 } from './cost.ts';
 import { createPrompt, type Prompt } from './prompt.ts';
@@ -21,7 +24,7 @@ import type { LiveRequest, LiveTransport } from './transport.ts';
 
 /*
  * What all adapters share. They turn a task into one request and a stream into events, and contain no
- * way to send anything. Nothing in the product creates one, and the registry has no live mode.
+ * way to send anything. The registry has no live mode. ADR-027 has the rules.
  */
 
 /** How a call has ended, as far as the provider said so. */
@@ -78,7 +81,44 @@ export interface LiveProviderOptions {
   readonly newId?: () => Uuid;
 }
 
-/** What a provider adds around the parts, generously. A real test has to confirm it. */
+/** What the engine adds for a real call. */
+export interface LiveCall extends ModelCall {
+  /**
+   * Checks everything again and stores that the call is sent (step 2 of ADR-027). Asked once, when
+   * the request is ready. Without `true`, nothing is sent. After it, the call counts as sent.
+   */
+  readonly mark: () => Promise<boolean>;
+}
+
+export type HighestCostOfCall =
+  | { readonly price: 'bounded'; readonly amountMicroIdr: MicroIdr; readonly priceVersion: string }
+  | { readonly price: Exclude<LiveFacts['price'], 'bounded'> };
+
+export interface LiveModelProvider extends ModelProvider {
+  /** The longest that a call can take, from the moment it is sent. */
+  readonly callMs: number;
+  /**
+   * The most that the provider can bill for one call, whatever the question is. The input counts with
+   * the longest one that the provider documents, never with the length of the question.
+   */
+  readonly highestCostOf: (modelId: string, maxOutputTokens: number) => HighestCostOfCall;
+  /**
+   * Ends in one of three ways. With `usage.reported`, the exact cost is known, whatever comes after
+   * it. With `UNKNOWN_USAGE`, nobody knows it. With another error and no usage, nothing was sent.
+   */
+  stream(request: TaskRequest, signal: AbortSignal, call: LiveCall): AsyncIterable<RunEvent>;
+}
+
+/** Without these, nobody can prove the most that a call costs. Every other gap concerns its price. */
+const BOUNDS: readonly string[] = ['limits', 'reasoning'];
+
+/** The longest time that a timer of Node can wait. A longer one would end at once. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/**
+ * What a provider adds around the parts, generously. Only for the second check of a report. The
+ * highest cost does not depend on it.
+ */
 const FRAME_TOKENS = 1_000;
 
 const STATUS_CAUSES: Readonly<Record<number, ErrorCode>> = {
@@ -98,9 +138,9 @@ class Late extends Error {}
 /** A failure after the request has left. Only this file makes one, so its parts can be trusted. */
 class CallFailure extends Error {
   readonly reason: string;
-  /** If the provider reported what the call used. It helps the administrator who books it. */
-  readonly amountMicroIdr: number | null;
-  constructor(reason: string, amountMicroIdr: number | null = null) {
+  /** What a report was worth that contradicts the request. Only shown to who books the call. */
+  readonly amountMicroIdr: MicroIdr | null;
+  constructor(reason: string, amountMicroIdr: MicroIdr | null = null) {
     super(reason);
     this.reason = reason;
     this.amountMicroIdr = amountMicroIdr;
@@ -111,27 +151,52 @@ class CallFailure extends Error {
 interface PreparedCall {
   readonly price: CompletePrice;
   readonly sent: LiveRequest;
-  readonly maxInputTokens: number;
+  /** No report can be above it, because a token has at least one byte. */
+  readonly mostInputTokens: number;
   readonly maxOutputTokens: number;
-  readonly highestMicroIdr: number;
 }
 
 export const createLiveProvider = (
   protocol: Protocol,
   options: LiveProviderOptions,
-): ModelProvider => {
+): LiveModelProvider => {
   const limits: LiveLimits = { ...LIVE_LIMITS, ...options.limits };
+  for (const limit of Object.values(limits) as readonly unknown[]) {
+    if (!Number.isSafeInteger(limit) || Number(limit) <= 0 || Number(limit) > MAX_TIMER_MS) {
+      throw new RangeError('Every limit of a call has to be a whole number above zero');
+    }
+  }
   const now = options.now ?? (() => new Date());
   const newId = options.newId ?? (() => crypto.randomUUID());
   /** Holds from now until the call has ended at the latest. */
-  const findPrice = (modelId: string) => {
-    const result = completePrice(options.records, protocol.provider, modelId, {
+  const checkPrice = (modelId: string): PriceResult =>
+    completePrice(options.records, protocol.provider, modelId, {
       at: now(),
       callMs: limits.answerMs,
       exchangeRate: options.exchangeRate(),
       purchaseUsd: options.purchaseUsd,
     });
+  const findPrice = (modelId: string): CompletePrice | null => {
+    const result = checkPrice(modelId);
     return result.state === 'complete' ? result.price : null;
+  };
+  /** Always the longest input that the provider documents, at the highest rate (ADR-027). */
+  const highestOf = (price: CompletePrice, maxOutputTokens: number) =>
+    highestCost(price, { maxInputTokens: price.maxInputTokens, maxOutputTokens });
+  const highestCostOf = (modelId: string, maxOutputTokens: number): HighestCostOfCall => {
+    const result = checkPrice(modelId);
+    if (result.state === 'incomplete') {
+      const isBound = result.gaps.every(({ part }) => BOUNDS.includes(part));
+      return { price: isBound ? 'not_bounded' : 'incomplete' };
+    }
+    const highest = highestOf(result.price, maxOutputTokens);
+    return highest.state === 'refused'
+      ? { price: 'not_bounded' }
+      : {
+          price: 'bounded',
+          amountMicroIdr: highest.amountMicroIdr,
+          priceVersion: result.price.version,
+        };
   };
   const fail = createFail(newId);
   const refuse = (code: ErrorCode, why: string) => fail(code, why);
@@ -141,23 +206,24 @@ export const createLiveProvider = (
 
   /**
    * After a request has left, a failure never means that it was free. So nobody repeats the call, and
-   * the credits stay held. Whatever was thrown, also an error of AI Hub itself, only its kind gets out:
+   * the money stays held. Whatever was thrown, also an error of AI Hub itself, only its kind gets out:
    * a transport could have put anything into it.
    */
   const unknownUsage = (error: unknown, isStopped: boolean): AiHubError => {
-    const isOwn = error instanceof CallFailure;
-    const cause = isOwn
-      ? error.reason
-      : isStopped
+    const own = error instanceof CallFailure ? error : null;
+    const cause =
+      own?.reason ??
+      (isStopped
         ? 'stopped'
         : error instanceof Late
           ? 'PROVIDER_TIMEOUT'
           : error instanceof UnreadableStream
             ? 'PROVIDER_INVALID_RESPONSE'
-            : 'PROVIDER_FAILED';
+            : 'PROVIDER_FAILED');
+    const amountMicroIdr = own?.amountMicroIdr ?? null;
     return fail('UNKNOWN_USAGE', `${protocol.name} may have billed a call that failed`, false, {
       cause,
-      ...(isOwn && error.amountMicroIdr !== null && { amountMicroIdr: error.amountMicroIdr }),
+      ...(amountMicroIdr !== null && { amountMicroIdr }),
     });
   };
 
@@ -188,16 +254,18 @@ export const createLiveProvider = (
     const sent = protocol.createRequest(createPrompt(request, call), modelId, maxOutputTokens);
     // A token has at least one byte, so the bytes of the whole request are an upper bound.
     const bytes = new TextEncoder().encode(JSON.stringify(sent.body)).length;
-    const maxInputTokens = bytes + FRAME_TOKENS;
-    const highest = highestCost(price, { maxInputTokens, maxOutputTokens });
+    const mostInputTokens = bytes + FRAME_TOKENS;
+    if (mostInputTokens > price.maxInputTokens) {
+      throw refuse('INVALID_INPUT', 'The question may be too long for the model');
+    }
+    const highest = highestOf(price, maxOutputTokens);
     if (highest.state === 'refused') {
       throw refuse('INVALID_INPUT', `There is no highest cost for this call: ${highest.reason}`);
     }
     if (maxCharge.kind !== 'real' || highest.amountMicroIdr > maxCharge.amountMicroIdr) {
       throw refuse('QUOTA_EXCEEDED', 'The call could cost more than was agreed');
     }
-    const highestMicroIdr = highest.amountMicroIdr;
-    return { price, sent, maxInputTokens, maxOutputTokens, highestMicroIdr };
+    return { price, sent, mostInputTokens, maxOutputTokens };
   };
 
   /** Ends at the latest when a time is over, even if the transport ignores its signal. */
@@ -260,8 +328,9 @@ export const createLiveProvider = (
         try {
           next = await clock.within(events.next(), end ? limits.closeMs : limits.silenceMs);
         } catch (error) {
-          // The answer is complete. The provider only keeps the connection open.
-          if (end && error instanceof Late && !clock.signal.aborted) return end;
+          // The answer is complete, and so is its usage. Only the connection was still open, so a stop
+          // or the end of the time changes nothing.
+          if (end && (error instanceof Late || clock.signal.aborted)) return end;
           throw error;
         }
         if (next.done) {
@@ -283,7 +352,7 @@ export const createLiveProvider = (
   async function* stream(
     request: TaskRequest,
     signal: AbortSignal,
-    call?: ModelCall,
+    call: LiveCall,
   ): AsyncGenerator<RunEvent> {
     const event = createEvents(newId(), now);
     const messageId = newId();
@@ -300,9 +369,22 @@ export const createLiveProvider = (
       return;
     }
     if (isStopped()) return;
-
-    // From here on, no error is passed on as it is.
+    let mark: unknown;
     try {
+      mark = await call.mark();
+    } catch {
+      yield event('run.failed', { error: fail('SERVER_FAILED', 'The start was not stored').data });
+      return;
+    }
+    if (mark !== true) {
+      yield event('run.failed', { error: refuse('MODE_DISABLED', 'The start was refused').data });
+      return;
+    }
+
+    // From here on the call counts as sent, and no error is passed on as it is.
+    // Nothing waits between the look at the signal and the transport.
+    try {
+      if (isStopped()) throw new CallFailure('stopped');
       const { price } = prepared;
       const answer = readAnswer(prepared.sent, signal);
       let hasText = false;
@@ -321,15 +403,16 @@ export const createLiveProvider = (
       if (!usage || cost.state === 'unknown') {
         throw new CallFailure(`usage_${cost.state === 'unknown' ? cost.reason : 'missing'}`);
       }
-      // A report above what was sent or allowed contradicts it, however much was agreed. Its amount is
-      // not worth more than the rest of it, so it is left out.
-      if (promptOf(usage) > prepared.maxInputTokens) throw new CallFailure('above_input_limit');
-      if (usage.output > prepared.maxOutputTokens) throw new CallFailure('above_output_limit');
       const { amountMicroIdr } = cost;
-      if (amountMicroIdr > prepared.highestMicroIdr) throw new CallFailure('above_highest_cost');
-      // No event can say yet that an answer was cut off, so it must not look complete.
-      if (finish !== 'complete') throw new CallFailure(finish, amountMicroIdr);
-      if (!hasText) throw new CallFailure('no_text', amountMicroIdr);
+      // A report above what was sent or allowed contradicts it, however much was agreed. So it frees
+      // no money, and its amount only helps the administrator who books the call.
+      if (promptOf(usage) > prepared.mostInputTokens) {
+        throw new CallFailure('above_input_limit', amountMicroIdr);
+      }
+      if (usage.output > prepared.maxOutputTokens) {
+        throw new CallFailure('above_output_limit', amountMicroIdr);
+      }
+      // From here on the cost is known, also if there is no answer to show.
       yield event('usage.reported', {
         usage: {
           providerRequestId,
@@ -344,7 +427,17 @@ export const createLiveProvider = (
           status: 'confirmed',
         },
       });
-      yield event('run.completed', { messageId });
+      const isAnswer = hasText && (finish === 'complete' || finish === 'output_limit');
+      if (!isAnswer) {
+        const cause = finish === 'complete' ? 'no_text' : finish;
+        const why = `${protocol.name} billed a call without an answer`;
+        yield event('run.failed', { error: fail('PROVIDER_FAILED', why, false, { cause }).data });
+        return;
+      }
+      yield event('run.completed', {
+        messageId,
+        ...(finish === 'output_limit' && { cutOff: 'output_limit' as const }),
+      });
     } catch (error) {
       // Also after a stop: the provider may bill what it has written until then.
       yield event('run.failed', { error: unknownUsage(error, isStopped()).data });
@@ -352,7 +445,9 @@ export const createLiveProvider = (
   }
 
   return {
-    // Known models, and every one of them off. There is nothing that could switch one on.
+    callMs: limits.answerMs,
+    highestCostOf,
+    // For the registry, which has no live mode. Only an approval switches a model on (ADR-027).
     listModels: async (): Promise<readonly ModelDescriptor[]> =>
       [...new Set(options.records.map(({ modelId }) => modelId))]
         .flatMap((modelId) => findPrice(modelId) ?? [])

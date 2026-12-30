@@ -543,6 +543,7 @@ export const createTestServer = async (
         appDatabaseUrl: appUrl.href,
         authDatabaseUrl: env.AI_HUB_AUTH_DATABASE_URL,
         sessionSecret: env.AI_HUB_SESSION_SECRET,
+        live: null,
       },
       log: createLog((line) => log.push(line)),
       executor: options.engine ?? executor,

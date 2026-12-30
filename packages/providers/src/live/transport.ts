@@ -1,5 +1,5 @@
 /*
- * The only way out for an adapter, and this repository has none. Whoever creates an adapter has to
+ * The only way out for an adapter. This package has none. Whoever creates an adapter has to
  * pass a transport. The address of the provider and the way to sign in belong to the transport, so an
  * adapter knows neither. See ADR-026.
  */
