@@ -255,7 +255,7 @@ describe.skipIf(!canRunPostgres)('real answers', { timeout: 60_000 }, () => {
       ['of the server', () => server.restart(), nothing],
     ];
 
-    describe.each(ways)('%s', (_way, stop, goOn) => {
+    describe.each(ways)('%s', (way, stop, goOn) => {
       it.each(REAL_STEPS)('while a call stands still at "%s"', async (step) => {
         const hold = holdAt(step);
         const job = await ask('wait');
@@ -284,7 +284,9 @@ describe.skipIf(!canRunPostgres)('real answers', { timeout: 60_000 }, () => {
         if (isHeld) expect(ended.error?.code).toBe('UNKNOWN_USAGE');
         else expect(ended.error?.code).not.toBe('UNKNOWN_USAGE');
         expect(chargedIn(events)).toEqual([]);
-        expect(ended.cancelRequested).toBe(_way === 'of the person' || _way === 'of all tasks');
+        // The stop of all tasks sets the signal before it asks for the end of each task. A call that
+        // ends in between was never asked, and both orders are right.
+        if (way !== 'of all tasks') expect(ended.cancelRequested).toBe(way === 'of the person');
       });
     });
 

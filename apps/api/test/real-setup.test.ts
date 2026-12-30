@@ -16,13 +16,16 @@ import {
 import {
   addPerson,
   createTestDatabase,
+  simulatedLedger,
   type TestDatabase,
   type TestPerson,
 } from '../../../packages/storage/test/support.ts';
+import { convertBill } from '@ai-hub/providers/live';
 import {
   approve,
   enterPrices,
   formatIdr,
+  showBill,
   showState,
   type ApprovalInput,
   type RealSetup,
@@ -67,6 +70,7 @@ describe.skipIf(!canRunPostgres)('the commands for real money', { timeout: 60_00
         inputs
           ? { price: 'bounded', amountMicroIdr: PER_CALL, priceVersion: 'invented-1' }
           : { price: 'incomplete' },
+      convertBill,
     };
   }, 60_000);
   afterAll(() => database.stop());
@@ -86,6 +90,9 @@ describe.skipIf(!canRunPostgres)('the commands for real money', { timeout: 60_00
     lastDay: day(6),
     ...changes,
   });
+  const simulatedAndReal = async () =>
+    (await simulatedLedger(database.owner)) +
+    JSON.stringify(await readRealOverview(database.owner));
   const newest = async () => (await readRealOverview(database.owner)).approval;
 
   it('store nothing while the price is not complete', async () => {
@@ -94,6 +101,8 @@ describe.skipIf(!canRunPostgres)('the commands for real money', { timeout: 60_00
     expect(questions).toEqual([]);
     await showState(setup);
     expect(lines.join('\n')).toContain('There never was an approval');
+    expect(lines).toContain('Tax, fee and exchange rate for openai: never entered');
+    await expect(showBill(setup, 'openai', '1')).rejects.toThrow('never entered');
   });
 
   it('store tax, fee and exchange rate only as a whole, and after one question', async () => {
@@ -116,6 +125,22 @@ describe.skipIf(!canRunPostgres)('the commands for real money', { timeout: 60_00
     expect(await enterPrices(setup, 'openai', PRICES)).toBe(true);
     expect((await readPriceInputs(database.owner, 'openai'))?.inputs).toEqual(PRICES);
     expect(lines.join('\n')).toContain('Tax: 11%, read on 2026-12-30 at https://example.com/tax');
+  });
+
+  it('show a dollar bill in rupiah, and store nothing', async () => {
+    const before = await simulatedAndReal();
+    // 1 × 1.11 × 16,500.5 × 1.05
+    await showBill(setup, 'openai', '1');
+    expect(lines).toContain('1 US dollars are Rp19,231.332750');
+    expect(lines).toContain('To book it: { "billedMicroIdr": 19231332750 }');
+    expect(lines.join('\n')).toContain('Exchange rate: 16500.5 rupiah');
+    await showBill(setup, 'openai', '0.000000000001');
+    expect(lines).toContain('To book it: { "billedMicroIdr": 1 }');
+    for (const wrong of ['', '-1', '1e3', '1,5', '$1', '999999999999']) {
+      await expect(showBill(setup, 'openai', wrong)).rejects.toThrow('not a plain number');
+    }
+    expect(questions).toEqual([]);
+    expect(await simulatedAndReal()).toBe(before);
   });
 
   it('show everything, ask once and store what was shown', async () => {
@@ -228,6 +253,12 @@ describe.skipIf(!canRunPostgres)('the commands for real money', { timeout: 60_00
       expect(status).toBe(1);
       expect(stderr).toContain('missing or too old');
       expect(await newest()).toEqual(before);
+    });
+
+    it('calculate a bill', () => {
+      const { status, stdout } = run('bill', '--provider', 'openai', '--usd', '1');
+      expect(status).toBe(0);
+      expect(stdout).toContain('19231332750');
     });
 
     it('say what is missing', () => {

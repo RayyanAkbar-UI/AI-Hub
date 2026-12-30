@@ -41,6 +41,8 @@ export interface RealSetup {
     modelId: string,
     maxOutputTokens: number,
   ) => RealPrice;
+  /** An amount from the usage records of the provider, or `null` if it is no plain number. */
+  readonly convertBill: (inputs: RealPriceInputs, usd: string) => MicroIdr | null;
 }
 
 /** Exactly, also the last micro-rupiah. */
@@ -130,11 +132,9 @@ export const approve = async (setup: RealSetup, input: ApprovalInput): Promise<b
     : { rowCount: 0 };
   if (rowCount !== 1) throw new Error(REFUSALS.unknown_account);
 
-  const stored = await readPriceInputs(owner, provider);
-  const inputs = RealPriceInputsSchema.safeParse(stored?.inputs);
   const highest = setup.highestCostOf(
     provider,
-    inputs.success ? inputs.data : null,
+    await readPrices(setup, provider),
     modelId,
     LIVE_BOUNDS.outputTokens,
   );
@@ -181,6 +181,31 @@ export const approve = async (setup: RealSetup, input: ApprovalInput): Promise<b
   return true;
 };
 
+const printPrices = (
+  print: RealSetup['print'],
+  provider: Provider,
+  { tax, purchaseFee, exchangeRate, purchaseUsd }: RealPriceInputs,
+): void => {
+  const from = ({ url, readOn }: typeof tax.source): string => `read on ${readOn} at ${url}`;
+  print(`Provider: ${provider}`);
+  print(`Tax: ${tax.percent}%, ${from(tax.source)}`);
+  print(
+    `Fee for buying credit: ${purchaseFee.percent}%, at least ${purchaseFee.minimumUsd} US dollars, ${from(purchaseFee.source)}`,
+  );
+  print(
+    `Exchange rate: ${exchangeRate.idrPerUsd} rupiah for one US dollar and ${exchangeRate.bufferPercent}% on top, ${from(exchangeRate.source)}`,
+  );
+  print(`One purchase of credit: ${purchaseUsd} US dollars`);
+};
+
+const readPrices = async (
+  { owner }: RealSetup,
+  provider: Provider,
+): Promise<RealPriceInputs | null> => {
+  const inputs = RealPriceInputsSchema.safeParse((await readPriceInputs(owner, provider))?.inputs);
+  return inputs.success ? inputs.data : null;
+};
+
 /** Stores tax, fee and exchange rate from a file that the person has written. */
 export const enterPrices = async (
   { owner, print, ask }: RealSetup,
@@ -192,17 +217,7 @@ export const enterPrices = async (
     const issues = parsed.error.issues.map(({ path, message }) => `${path.join('.')}: ${message}`);
     throw new Error(`The file is not complete: ${issues.join('; ')}`);
   }
-  const { tax, purchaseFee, exchangeRate, purchaseUsd } = parsed.data;
-  const from = ({ url, readOn }: typeof tax.source): string => `read on ${readOn} at ${url}`;
-  print(`Provider: ${provider}`);
-  print(`Tax: ${tax.percent}%, ${from(tax.source)}`);
-  print(
-    `Fee for buying credit: ${purchaseFee.percent}%, at least ${purchaseFee.minimumUsd} US dollars, ${from(purchaseFee.source)}`,
-  );
-  print(
-    `Exchange rate: ${exchangeRate.idrPerUsd} rupiah for one US dollar and ${exchangeRate.bufferPercent}% on top, ${from(exchangeRate.source)}`,
-  );
-  print(`One purchase of credit: ${purchaseUsd} US dollars`);
+  printPrices(print, provider, parsed.data);
   if ((await ask('Type SAVE to store these values: ')).trim() !== 'SAVE') {
     print('Nothing was stored');
     return false;
@@ -210,6 +225,23 @@ export const enterPrices = async (
   await writePriceInputs(owner, provider, { id: randomUUID(), inputs: parsed.data });
   print('Stored. The values before stay in the history, and every new call uses these');
   return true;
+};
+
+/**
+ * Shows what a dollar amount from the usage records of the provider is in rupiah, for the booking of
+ * a held call. It stores and books nothing.
+ */
+export const showBill = async (setup: RealSetup, provider: Provider, usd: string) => {
+  const { print, convertBill } = setup;
+  const inputs = await readPrices(setup, provider);
+  if (!inputs) throw new Error('The tax, the fee and the exchange rate were never entered');
+  const amount = convertBill(inputs, usd);
+  if (amount === null)
+    throw new Error(`"${usd}" is not a plain number of US dollars such as 0.0123`);
+  printPrices(print, provider, inputs);
+  print(`${usd} US dollars are ${formatIdr(amount)}`);
+  print(`To book it: { "billedMicroIdr": ${amount} }`);
+  print('Nothing was stored or booked');
 };
 
 export const showState = async (setup: RealSetup): Promise<void> => {
@@ -228,6 +260,11 @@ export const showState = async (setup: RealSetup): Promise<void> => {
     print(`Reserved, with everything held: ${formatIdr(state.reservedMicroIdr)}`);
   }
   printHeld(setup, state);
+  for (const provider of LiveApprovalSchema.shape.provider.options) {
+    const inputs = await readPrices(setup, provider);
+    if (inputs) printPrices(print, provider, inputs);
+    else print(`Tax, fee and exchange rate for ${provider}: never entered`);
+  }
   print(`Paused for everyone: ${state.isPaused ? 'yes' : 'no'}`);
   print(
     state.differences === 0

@@ -12,7 +12,7 @@ export {
   type LiveProviderOptions,
 } from './live-provider.ts';
 export { createOpenAiProvider } from './openai.ts';
-export { createPriceCheck, withInputs, type PriceInputs } from './price-inputs.ts';
+export { convertBill, createPriceCheck, withInputs, type PriceInputs } from './price-inputs.ts';
 export {
   findPriceGaps,
   MAX_EXCHANGE_RATE_AGE_DAYS,

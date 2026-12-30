@@ -8,7 +8,7 @@ import {
   type RunEvent,
   type TaskRequest,
 } from '@ai-hub/contracts';
-import { createPriceCheck } from '@ai-hub/providers/live';
+import { convertBill, createPriceCheck } from '@ai-hub/providers/live';
 import { createPool, type Pool } from '@ai-hub/storage';
 import { canRunPostgres } from '@ai-hub/storage/test-cluster';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -24,7 +24,7 @@ import {
 } from '../../../packages/providers/test/invented-answers.ts';
 import { simulatedLedger } from '../../../packages/storage/test/support.ts';
 import { createLiveConnection } from '../src/live.ts';
-import { approve, enterPrices, showState, type RealSetup } from '../src/real-setup.ts';
+import { approve, enterPrices, showBill, showState, type RealSetup } from '../src/real-setup.ts';
 import {
   inventKey,
   startPretendedProvider,
@@ -109,6 +109,7 @@ describe.skipIf(!canRunPostgres)('a rehearsal of real calls', { timeout: 60_000 
       ask: async (question) => (question.includes('SAVE') ? 'SAVE' : 'APPROVE'),
       highestCostOf: (name, inputs, modelId, maxOutputTokens) =>
         createPriceCheck(name, inputs, () => TODAY).highestCostOf(modelId, maxOutputTokens),
+      convertBill,
     };
   }, 60_000);
   afterAll(async () => {
@@ -259,6 +260,9 @@ describe.skipIf(!canRunPostgres)('a rehearsal of real calls', { timeout: 60_000 
       const one = held.reservations.at(-1);
       // 6.4 for the input and 1,501 tokens at 0.50, times 1.11 and 21,000.
       expect(one).toMatchObject({ amountMicroIdr: PER_CALL, reportedMicroIdr: 17_643_339 });
+      // The same usage as in the first answer: 21.4 millionths of a dollar.
+      await showBill(setup, 'openai', '0.0000214');
+      expect(printed.at(-2)).toBe(`To book it: { "billedMicroIdr": ${USED} }`);
       await server.admin.json('POST', `/real/held/${one?.id}/settle`, { billedMicroIdr: USED });
       expect(await status()).toMatchObject({ settledMicroIdr: USED, reservedMicroIdr: 0 });
     });

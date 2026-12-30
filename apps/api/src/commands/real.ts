@@ -1,13 +1,14 @@
 /** Approves real calls, enters what their price needs, or shows the state. See README.md. */
-import { createPriceCheck } from '@ai-hub/providers/live';
+import { convertBill, createPriceCheck } from '@ai-hub/providers/live';
 import { createPool } from '@ai-hub/storage';
 import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
-import { approve, enterPrices, showState, type RealSetup } from '../real-setup.ts';
+import { approve, enterPrices, showBill, showState, type RealSetup } from '../real-setup.ts';
 
 const USAGE = `real status
 real prices --provider openai --file <path>
+real bill --provider openai --usd <amount in US dollars, such as 0.0123>
 real approve --provider openai --model <id> --account <id> --amount <whole rupiah> --calls <number> --first-day <2027-01-01> --last-day <2027-01-07>`;
 
 const { positionals, values } = parseArgs({
@@ -21,6 +22,7 @@ const { positionals, values } = parseArgs({
     'first-day': { type: 'string' },
     'last-day': { type: 'string' },
     file: { type: 'string' },
+    usd: { type: 'string' },
   },
 });
 
@@ -49,15 +51,17 @@ const setup: RealSetup = {
   // Needs no key and can send nothing.
   highestCostOf: (provider, inputs, modelId, maxOutputTokens) =>
     createPriceCheck(provider, inputs).highestCostOf(modelId, maxOutputTokens),
+  convertBill,
 };
 
 try {
   const [command] = positionals;
   if (command === 'status') await showState(setup);
-  else if (command === 'prices') {
+  else if (command === 'prices' || command === 'bill') {
     const provider = need('provider');
     if (provider !== 'openai' && provider !== 'anthropic') throw new Error('Unknown provider');
-    await enterPrices(setup, provider, JSON.parse(readFileSync(need('file'), 'utf8')));
+    if (command === 'bill') await showBill(setup, provider, need('usd'));
+    else await enterPrices(setup, provider, JSON.parse(readFileSync(need('file'), 'utf8')));
   } else if (command === 'approve') {
     await approve(setup, {
       provider: need('provider'),
