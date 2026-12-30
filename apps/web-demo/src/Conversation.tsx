@@ -168,7 +168,14 @@ export const MessageCard = ({
           {message.ending && (
             <span className="badge badge-warning">
               <CircleAlert size={14} aria-hidden="true" />
-              {t(message.ending === 'stopped' ? 'history.stopped' : 'history.failed')}
+              {t(
+                message.ending === 'stopped'
+                  ? 'history.stopped'
+                  : // The service does not say whether a stop or a fault left its cost unknown.
+                    isReal
+                    ? 'real.unfinished'
+                    : 'history.failed',
+              )}
             </span>
           )}
           {credits !== null && <span>{t('answer.cost', { credits })}</span>}
@@ -215,7 +222,10 @@ export const MessageCard = ({
         }
       })}
       {message.role === 'assistant' && (
-        <AnswerNote stage={message.stage ?? null} hasFailed={message.ending === 'failed'} />
+        <AnswerNote
+          stage={message.stage ?? null}
+          hasFailed={!isReal && message.ending === 'failed'}
+        />
       )}
       {message.cutOff && (
         <p className="warning">
@@ -262,14 +272,14 @@ const LiveCard = ({
         {answer.status === 'failed' ? (
           <span className="badge badge-warning">
             <CircleAlert size={14} aria-hidden="true" />
-            {t('history.failed')}
+            {t(isReal ? 'real.unfinished' : 'history.failed')}
           </span>
         ) : answer.status === 'running' ? (
-          t('run.running')
+          t(isReal ? 'real.running' : 'run.running')
         ) : null}
       </AnswerMeta>
       <p className="message-text">{isFromOutside ? plainText(answer.text) : answer.text}</p>
-      <AnswerNote stage={answer.stage} hasFailed={answer.status === 'failed'} />
+      <AnswerNote stage={answer.stage} hasFailed={!isReal && answer.status === 'failed'} />
     </article>
   );
 };

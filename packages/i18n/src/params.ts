@@ -223,6 +223,7 @@ export const messageParams = {
   'real.settleWhat': { billed: 'string', left: 'string' },
   'real.settleAbove': { billed: 'string', amount: 'string' },
   'real.exportAnswer': { model: 'string' },
+  'real.usedOpen': { amount: 'string' },
 } as const satisfies Partial<Record<MessageKey, Readonly<Record<string, ParamType>>>>;
 
 type Declared = typeof messageParams;

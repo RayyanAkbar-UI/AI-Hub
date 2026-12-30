@@ -1688,4 +1688,8 @@ export const id = {
   'real.aboutStorage':
     'Percakapan, draf, alur kerja, jadwal, dan preferensi akun ini disimpan di peramban ini tanpa enkripsi, juga setelah Anda keluar. Server lokal di komputer ini menyimpan akun, proyek, catatan, berkas, instruksi khusus, jawaban, kredit, dan catatan uang sungguhan. Dari tugas Anda, hanya pertanyaan untuk AI sungguhan yang dikirim ke internet. Jika Anda memakai suara, berlaku penjelasan yang tampil sebelum Anda berbicara.',
   'real.aboutMoney': 'Kredit demo tidak bernilai uang dan tidak dapat membayar AI sungguhan.',
+  'real.usedOpen': '{amount}, belum termasuk biaya yang belum diketahui',
+  'real.unfinished': 'Belum lengkap',
+  'real.welcome':
+    'Jawaban di AI Hub adalah simulasi yang sudah disiapkan, kecuali jika Anda memilih AI sungguhan. AI sungguhan memakai uang sungguhan, dan biaya tertingginya selalu ditanyakan dahulu.',
 } as const;

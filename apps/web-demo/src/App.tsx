@@ -257,7 +257,13 @@ export const App = ({
             credits={state?.simulatedCreditBalance ?? null}
             // The introduction has its own. While loading, one here would vanish under the focus.
             showLanguage={
-              !((state || isLoading) && route.view === 'chat' && intro === 'pending' && !hasEnded)
+              !(
+                (state || isLoading) &&
+                route.view === 'chat' &&
+                intro === 'pending' &&
+                !hasEnded &&
+                !isReal
+              )
             }
             railOpen={railOpen}
             onToggleRail={() => setRailOpen(!railOpen)}

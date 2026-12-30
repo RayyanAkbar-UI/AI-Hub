@@ -1686,4 +1686,8 @@ export const en = {
   'real.aboutStorage':
     'The conversations, drafts, workflows, schedules and preferences of this account are stored in this browser without encryption, also after you sign out. The local server on this computer stores the account, projects, notes, files, custom instructions, answers, credits and the records of real money. Of your tasks, only questions for real AI are sent to the internet. If you use your voice, the explanation shown before you speak applies.',
   'real.aboutMoney': 'Demo credits have no monetary value and cannot pay for real AI.',
+  'real.usedOpen': '{amount}, without the costs that are not known yet',
+  'real.unfinished': 'Not complete',
+  'real.welcome':
+    'The answers in AI Hub are prepared simulations, unless you choose real AI. Real AI uses real money, and you are always asked about the highest cost first.',
 } as const satisfies MessageCatalog;

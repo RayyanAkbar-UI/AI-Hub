@@ -1,6 +1,7 @@
 import { TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { usePreferences } from './preferences.tsx';
+import { useReal } from './real-answers.ts';
 import { LanguageChoice } from './Segmented.tsx';
 
 const STEPS = 3;
@@ -18,6 +19,7 @@ export const Introduction = ({
   readonly onDone: () => void;
 }) => {
   const { t } = usePreferences();
+  const hasReal = useReal() !== null;
   const [step, setStep] = useState(1);
   const heading = useRef<HTMLHeadingElement>(null);
   const shownStep = useRef(step);
@@ -37,10 +39,10 @@ export const Introduction = ({
         {step === 2 && t('onboarding.dataTitle')}
         {step === 3 && t('onboarding.startTitle')}
       </h2>
-      {step === 1 && <p>{t('onboarding.welcomeBody')}</p>}
+      {step === 1 && <p>{t(hasReal ? 'real.welcome' : 'onboarding.welcomeBody')}</p>}
       {step === 2 && (
         <>
-          <p>{t('onboarding.dataBody')}</p>
+          <p>{t(hasReal ? 'real.aboutStorage' : 'onboarding.dataBody')}</p>
           <p className="warning">
             <TriangleAlert size={20} aria-hidden="true" />
             {t('onboarding.dataWarning')}

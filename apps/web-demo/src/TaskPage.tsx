@@ -479,7 +479,8 @@ export const TaskPage = ({
           <span className="badge badge-warning">{t('mode.concept')}</span>
         )}
       </div>
-      <p className="intro">{t(isTemporary ? 'temporary.what' : introKey)}</p>
+      {/* It speaks of sample answers. */}
+      {!isReal && <p className="intro">{t(isTemporary ? 'temporary.what' : introKey)}</p>}
       {isTemporary && temporary && (
         <TemporaryNotes temporary={temporary} isServer={canStoreFiles} />
       )}
@@ -498,7 +499,7 @@ export const TaskPage = ({
         </p>
       )}
 
-      {view === 'chat' && !isTemporary && intro === 'pending' && !hasEnded && (
+      {view === 'chat' && !isTemporary && intro === 'pending' && !hasEnded && !isReal && (
         <Introduction
           onDone={() => {
             setIntro('done');

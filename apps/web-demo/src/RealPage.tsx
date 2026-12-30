@@ -37,7 +37,11 @@ const Amounts = ({ status }: { readonly status: LiveStatus }) => {
       <dt>{t('real.limit')}</dt>
       <dd>{money(approval.limitMicroIdr)}</dd>
       <dt>{t('real.used')}</dt>
-      <dd>{money(settledMicroIdr)}</dd>
+      <dd>
+        {held.count > 0
+          ? t('real.usedOpen', { amount: money(settledMicroIdr) })
+          : money(settledMicroIdr)}
+      </dd>
       <dt>{t('real.reserved')}</dt>
       <dd>{money(reservedMicroIdr)}</dd>
       <dt>{t('real.held')}</dt>
