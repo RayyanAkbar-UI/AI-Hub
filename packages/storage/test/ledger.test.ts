@@ -314,6 +314,38 @@ describe.skipIf(!canRunPostgres)('simulated ledger on PostgreSQL', () => {
       await requestCancel(database.app, person.id, stopped.id);
       expect(await markDispatched(database.app, person.id, stopped.id)).toBe(false);
     });
+
+    it('ends a run that never began, or lets it begin, and never both', async () => {
+      const failed: RunResult = { status: 'failed', usage: { kind: 'none' }, events: [] };
+      const endUnstarted = (run: NewRun) =>
+        finishRun(database.app, run.ownerId, run.id, failed, failed, { onlyUnstarted: true });
+      const person = await addPerson(database, 1_000);
+      const began = await startRun(database, person, 10);
+      expect(await markDispatched(database.app, person.id, began.id)).toBe(true);
+      expect(await endUnstarted(began)).toMatchObject({
+        isFirst: false,
+        run: { status: 'running' },
+      });
+      expect(await balance(person)).toMatchObject({ reserved: 10 });
+      await finish(began, cancelled);
+      const ended = await startRun(database, person, 10);
+      expect(await endUnstarted(ended)).toMatchObject({ isFirst: true, run: { status: 'failed' } });
+      expect(await markDispatched(database.app, person.id, ended.id)).toBe(false);
+      // What the refused start stores afterwards changes nothing.
+      await finish(ended, cancelled);
+      expect((await findRun(database.app, person.id, ended.id)).status).toBe('failed');
+      // Both at once, each time with one of the two results.
+      for (let round = 0; round < 25; round += 1) {
+        const run = await startRun(database, person, 10);
+        const [hasBegun, { isFirst }] = await Promise.all([
+          markDispatched(database.app, person.id, run.id),
+          endUnstarted(run),
+        ]);
+        expect(hasBegun).toBe(!isFirst);
+        await finish(run, cancelled);
+      }
+      expect(await balance(person)).toMatchObject({ reserved: 0, settled: 0 });
+    });
   });
 
   describe('a decision about an action', () => {

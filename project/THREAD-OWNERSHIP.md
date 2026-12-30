@@ -117,3 +117,10 @@ Phase 6, approved by COORD on 2026-12-27. Not founder approvals.
 | P6-04, step B | `db/migrations/0008_revoke_without_deadlock.sql`, `packages/storage/test/limits.test.ts` | Allowed by COORD: the correction of QA-G6-04 from the independent check |
 | P6-04, step A2 | `tests/e2e/phase5-schedules.spec.ts` | Allowed by COORD: the keyboard test waits for the focus on the heading of each new page before its next key, because it lost an Enter on a slow computer. Three checks more, none removed. |
 | P6-05 | `packages/storage/test/cluster.ts`, `tests/integration/real-server.ts`, `packages/providers/docs/PRICES-AND-TERMS.md` | Allowed by COORD: one shared way to find a free port for all test servers, and the note that the fees of OpenRouter are not confirmed again. No check is removed. |
+
+Phase 7, started by Rayyan on 2026-12-30 at Rp0, with simulated or pretended providers only. Not founder approvals.
+
+| Task | Extra paths | Why |
+| --- | --- | --- |
+| P7-00 | `apps/desktop/e2e/windows.ts` | Made by COORD: the installer tests connect only once the page of the app shows its heading, and say apart whether the app or the connection failed (QA-P6-04B-01, seen again in this pull request). No check is removed and nothing is repeated. The cause is not proven. |
+| P7-00 | `packages/storage/src/runs.ts`, `apps/api/src/runner.ts`, `packages/storage/test/ledger.test.ts`, `docs/decisions/ADR-026` | Made by COORD: a task that never began is checked and ended in one transaction. A test failed once in this pull request, because a refused start could store another end in between |
