@@ -1,9 +1,11 @@
+import * as fs from 'node:fs';
 import {
   chmodSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -11,9 +13,11 @@ import {
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { inspect } from 'node:util';
+import { ConfigError } from '@ai-hub/config';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadServerConfig } from '../src/config.ts';
-import { readKeyFile } from '../src/key-file.ts';
+import { readKeyFile, type FileSystem } from '../src/key-file.ts';
 import { createLiveConnection } from '../src/live.ts';
 import { inventKey } from './pretended-provider.ts';
 
@@ -116,6 +120,132 @@ describe('the file with the key', () => {
       rmSync(inside);
     }
   });
+});
+
+describe('a file that changes while it is read', () => {
+  /** Runs `act` right before the call of `name` with this number. */
+  const during = (name: keyof FileSystem, act: () => void, number = 1): FileSystem => {
+    let calls = 0;
+    const original = fs[name] as (...args: unknown[]) => unknown;
+    return {
+      ...fs,
+      [name]: (...args: unknown[]) => {
+        calls += 1;
+        if (calls === number) act();
+        return original(...args);
+      },
+    };
+  };
+  const outcome = (system: FileSystem): string => {
+    try {
+      return readKeyFile(path, undefined, system);
+    } catch (error) {
+      const text = inspect(error, { depth: 9, showHidden: true });
+      expect(error).toBeInstanceOf(ConfigError);
+      // The stack names the files of the program. Nothing names the file with the key.
+      expect(text).not.toContain(folder);
+      expect(text).not.toContain(key);
+      expect(text).not.toContain(other);
+      return String(error);
+    }
+  };
+  const other = inventKey();
+  /** Another file takes the name, with the same rights. */
+  const exchange = () => {
+    const next = join(folder, 'next');
+    writeFileSync(next, other, { mode: 0o600 });
+    renameSync(next, path);
+  };
+
+  it('gives the key if nothing happens', () => {
+    expect(outcome({ ...fs })).toBe(key);
+  });
+
+  it('is refused if another file or a link takes its place', () => {
+    expect(outcome(during('realpathSync', exchange))).toContain('was exchanged');
+    writeFileSync(path, key, { mode: 0o600 });
+    expect(outcome(during('lstatSync', exchange))).toContain('was exchanged');
+    const link = () => {
+      const target = join(folder, 'target');
+      writeFileSync(target, other, { mode: 0o600 });
+      rmSync(path);
+      symlinkSync(target, path);
+    };
+    expect(outcome(during('realpathSync', link))).toContain('was exchanged');
+  });
+
+  it.each(['realpathSync', 'lstatSync', 'readSync', 'fstatSync'] as const)(
+    'is refused without a word about it if it is deleted before %s',
+    (name) => {
+      expect(outcome(during(name, () => rmSync(path)))).toMatch(
+        /^ConfigError: INVALID_LIVE_KEY_FILE: The file of AI_HUB_LIVE_KEY_FILE /,
+      );
+    },
+  );
+
+  it('is refused if its content or its rights change', () => {
+    for (const act of [
+      () => writeFileSync(path, other),
+      () => writeFileSync(path, key.slice(0, 25)),
+      () => chmodSync(path, 0o644),
+    ]) {
+      writeFileSync(path, key, { mode: 0o600 });
+      expect(outcome(during('readSync', act))).toContain('was changed');
+      chmodSync(path, 0o600);
+    }
+  });
+
+  it('never reads more than the limit, also if it grows', () => {
+    let most = 0;
+    const system: FileSystem = {
+      ...during('readSync', () => writeFileSync(path, 'x'.repeat(5_000_000))),
+    };
+    const { readSync } = system as { readSync: (...args: unknown[]) => number };
+    const counting = {
+      ...system,
+      readSync: (...args: unknown[]) => {
+        const count = readSync(...args);
+        most += count;
+        return count;
+      },
+    } as FileSystem;
+    expect(outcome(counting)).toContain('too long');
+    expect(most).toBe(1_025);
+  });
+
+  it('is read whole if the system gives it in small pieces', () => {
+    const inPieces = {
+      ...fs,
+      readSync: (file: number, buffer: Buffer, offset: number, _length: number, place: number) =>
+        fs.readSync(file, buffer, offset, 1, place),
+    } as unknown as FileSystem;
+    expect(outcome(inPieces)).toBe(key);
+  });
+
+  it.each(['openSync', 'fstatSync', 'realpathSync', 'lstatSync', 'readSync', 'closeSync'] as const)(
+    'says nothing of a fault of the system in %s, and closes the file',
+    (name) => {
+      const closed = vi.fn();
+      const system = {
+        ...fs,
+        closeSync: (file: number) => {
+          closed();
+          fs.closeSync(file);
+        },
+      } as FileSystem;
+      const fault = Object.assign(new Error(`EIO: ${path} ${key}`), { code: 'EIO', path });
+      const original = system[name] as (...args: unknown[]) => unknown;
+      const failing = {
+        ...system,
+        [name]: (...args: unknown[]) => {
+          if (name === 'closeSync') original(...args);
+          throw fault;
+        },
+      } as FileSystem;
+      expect(outcome(failing)).toMatch(/cannot be (?:opened|read)$/);
+      expect(closed).toHaveBeenCalledTimes(name === 'openSync' ? 0 : 1);
+    },
+  );
 });
 
 describe('the start for real calls', () => {

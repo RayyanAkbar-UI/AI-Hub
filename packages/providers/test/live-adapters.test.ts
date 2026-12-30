@@ -252,6 +252,27 @@ describe.each(NAMES)('an invented answer of %s', (name) => {
     expectHeld(await play(name, twice), twice, { cause: 'PROVIDER_INVALID_RESPONSE' });
   });
 
+  it('keeps its known cost if the line breaks after its end, but not with more data', async () => {
+    const bytes = toStream(PROVIDERS[name].answer());
+    const broken = (more: string) =>
+      makeTransport(async function* () {
+        yield bytes;
+        if (more !== '') yield new TextEncoder().encode(more);
+        await Promise.resolve();
+        throw new Error('Private words of the transport');
+      });
+    const reset = broken('');
+    const events = await play(name, reset);
+    expect(kindsOf(events).slice(-2)).toEqual(['usage.reported', 'run.completed']);
+    expect(kindsOf(events).filter((kind) => kind === 'usage.reported')).toHaveLength(1);
+    expect(chargeOf(events)).toEqual(real(COST));
+    expect(reset).toHaveBeenCalledTimes(1);
+    for (const more of ['data: {oops\n\n', 'data: {"type":"ping","sequence_number":99}\n\n']) {
+      const transport = broken(more);
+      expectHeld(await play(name, transport), transport, { cause: 'PROVIDER_INVALID_RESPONSE' });
+    }
+  });
+
   it.each(['\n', '\r\n', '\r'])('may have data on several lines, with the end %j', async (end) => {
     const text = PROVIDERS[name]
       .answer()

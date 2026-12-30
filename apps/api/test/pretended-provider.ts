@@ -61,6 +61,8 @@ export interface RunningProvider {
   /** Connections, also those that never became a request. */
   readonly connections: () => number;
   answering: Answering;
+  /** Breaks every open connection with a reset, as a network does. */
+  readonly reset: () => void;
   readonly stop: () => Promise<void>;
 }
 
@@ -93,6 +95,9 @@ export const startPretendedProvider = async (
     arrived,
     connections: () => connections,
     answering,
+    reset: () => {
+      for (const socket of sockets) socket.resetAndDestroy();
+    },
     stop: () =>
       new Promise((resolve) => {
         server.close(() => resolve());

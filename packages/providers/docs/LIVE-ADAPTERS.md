@@ -35,7 +35,9 @@ Neither adapter asks for tools, storage of the answer or a write to a cache. Bot
 
 `UNKNOWN_USAGE` stands for every status except 200, silence, a stop, a stream without an end, a second end, numbers that contradict each other, usage that is missing or that nobody knows, another model or way of processing than asked for, and a tool that nobody asked for. It also stands for a report of more tokens than the request has bytes, with 1,000 more for what the provider adds, or of more output than it allowed. Such a report frees no money. Its amount is in `details.amountMicroIdr`, for the administrator who books the call.
 
-If the provider has ended the answer and only the connection is still open, a stop or the end of the time changes nothing: the cost is known. Nobody repeats a call. Texts of an error, from a provider or a transport, are never shown or stored.
+If the provider has ended the answer and only the connection is still open, a stop, the end of the time or a broken line changes nothing: the cost is known. More data that makes no sense makes it unknown. Nobody repeats a call. Texts of an error, from a provider or a transport, are never shown or stored.
+
+**The server gets an adapter only through [`onlyQuestions`](../src/live/question-only.ts).** It refuses, before the mark, everything except one single question as ADR-027 allows it: another kind of task, notes, files, pages, instructions, earlier answers, and any hint that it does not know.
 
 ## Sending and the key
 

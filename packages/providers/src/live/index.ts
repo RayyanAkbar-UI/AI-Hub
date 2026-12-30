@@ -25,5 +25,6 @@ export {
   type PurchaseFee,
   type Source,
 } from './price-record.ts';
+export { onlyQuestions } from './question-only.ts';
 export { PRICE_RECORDS } from './records.ts';
 export type { LiveRequest, LiveResponse, LiveTransport } from './transport.ts';

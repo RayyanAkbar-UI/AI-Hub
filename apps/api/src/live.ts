@@ -2,6 +2,7 @@ import type { LiveSettings } from '@ai-hub/config';
 import {
   createOpenAiProvider,
   LIVE_LIMITS,
+  onlyQuestions,
   withInputs,
   type LiveModelProvider,
   type PriceInputs,
@@ -20,7 +21,10 @@ export interface LiveConnection {
   readonly callMs: number;
   /** Reads the file each time, so that deleting it stops new calls at once. */
   readonly hasUsableKey: () => boolean;
-  /** One for each call. `null` if nobody has entered tax, fee and exchange rate. */
+  /**
+   * One for each call, and only for a single question. `null` if nobody has entered tax, fee and
+   * exchange rate.
+   */
   readonly createProvider: (
     inputs: PriceInputs | null,
   ) => Pick<LiveModelProvider, 'highestCostOf' | 'stream'>;
@@ -53,10 +57,12 @@ export const createLiveConnection = (
       }
     },
     createProvider: (inputs) =>
-      createOpenAiProvider({
-        ...withInputs(inputs),
-        transport,
-        ...(rehearsal?.now && { now: rehearsal.now }),
-      }),
+      onlyQuestions(
+        createOpenAiProvider({
+          ...withInputs(inputs),
+          transport,
+          ...(rehearsal?.now && { now: rehearsal.now }),
+        }),
+      ),
   };
 };

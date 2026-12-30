@@ -61,6 +61,9 @@ afterEach(() => {
   provider.answering = answering;
 });
 
+const real = (amount: number) =>
+  ({ kind: 'real', currency: 'IDR', amountMicroIdr: microIdr(amount) }) as const;
+
 const makeRequest = (): TaskRequest => ({
   clientRequestId: crypto.randomUUID(),
   modelId: INVENTED_MODEL,
@@ -169,6 +172,14 @@ describe('a call to a pretended provider', () => {
       'PROVIDER_FAILED',
     ],
     [
+      'data after the end, and a cut',
+      (response) => {
+        response.writeHead(200).write(Buffer.concat([answer, Buffer.from('data: {oops\n\n')]));
+        setTimeout(() => response.socket?.destroy(), 20);
+      },
+      'PROVIDER_INVALID_RESPONSE',
+    ],
+    [
       'an end during the answer',
       (response) => response.writeHead(200).end(answer.subarray(0, 900)),
       'PROVIDER_INVALID_RESPONSE',
@@ -190,6 +201,19 @@ describe('a call to a pretended provider', () => {
     await moment();
     expect(endOf(events)).toEqual(held(cause));
     expect(provider.arrived).toHaveLength(before + 1);
+  });
+
+  it('knows the cost if the connection is reset after the end of the answer', async () => {
+    provider.answering = (response) => {
+      response.writeHead(200).write(answer);
+      setTimeout(() => provider.reset(), 20);
+    };
+    // Longer than a test may take, so only the reset can end the call.
+    const { events, arrived } = await ask({ limits: { closeMs: 60_000 } });
+    await moment();
+    expect(events.map(({ kind }) => kind).slice(-2)).toEqual(['usage.reported', 'run.completed']);
+    expect(events.filter(({ kind }) => kind === 'usage.reported')).toHaveLength(1);
+    expect(arrived).toHaveLength(1);
   });
 
   it('shows nothing of an error that repeats the question and the key', async () => {
@@ -411,6 +435,91 @@ describe('the connection for the server', () => {
     expect(events.find((event) => event.kind === 'usage.reported')?.payload.usage).toMatchObject({
       totalCharge: { kind: 'real', amountMicroIdr: 498_834 },
       priceVersion: 'openai-gpt-6-luna-2026-12-30',
+    });
+  });
+
+  const text = 'Isi rahasia yang tidak boleh keluar';
+  const question = { ...makeRequest(), modelId: 'gpt-6-luna', maxCharge: real(1_000_000_000_000) };
+  const playQuestion = async (request: object, hints: object) => {
+    const before = provider.connections();
+    const mark = vi.fn(async () => true);
+    provider.answering = (response) => {
+      response.writeHead(200).end(toStream(openAiAnswer({ model: 'gpt-6-luna' })));
+    };
+    const events = await Array.fromAsync(
+      connect()
+        .createProvider(inputs)
+        .stream({ ...question, ...request }, new AbortController().signal, {
+          locale: 'id',
+          stage: null,
+          mark,
+          ...hints,
+        }),
+    );
+    return { events, mark, connections: provider.connections() - before };
+  };
+
+  it.each<[string, object, object]>([
+    ['a note', {}, { given: [{ source: 'note', text, isPartial: false }] }],
+    ['a file', {}, { given: [{ source: 'file', text, isPartial: true }] }],
+    ['an empty list of notes', {}, { given: [] }],
+    ['an instruction', {}, { instruction: text }],
+    ['a page', {}, { sources: [{ role: 'data', url: 'https://page.example/', title: '', text }] }],
+    ['an earlier answer', {}, { earlier: [{ role: 'data', stage: 'draft', text }] }],
+    ['a stage', {}, { stage: 'critique' }],
+    ['a failed critique', {}, { critiqueFailed: true }],
+    ['a file to make', {}, { makesFile: true }],
+    ['the end of an action', {}, { outcome: 'approved' }],
+    ['something new', {}, { anything: text }],
+    ['another language', {}, { locale: text }],
+    ['a comparison', { taskType: 'compare' }, {}],
+    ['a council', { taskType: 'council' }, {}],
+    ['research with pages', { taskType: 'research' }, { sources: [] }],
+    ['a file task', { taskType: 'create' }, {}],
+    ['a simulated task', { mode: 'mock' }, {}],
+    ['a tool', { toolPolicy: { allowedCapabilities: ['search'], requireApproval: true } }, {}],
+    ['an attachment', { attachmentIds: [crypto.randomUUID()] }, {}],
+    ['a memory', { memoryScope: 'project' }, {}],
+    ['a project', { projectId: crypto.randomUUID() }, {}],
+    ['a stored instruction', { instructionId: crypto.randomUUID() }, {}],
+    ['a review', { reviewModelId: 'gpt-6-luna' }, {}],
+    ['a long question', { prompt: 'x'.repeat(2_001) }, {}],
+    ['a long answer', { maxOutputTokens: 1_501 }, {}],
+    ['an unknown field', { extra: text }, {}],
+  ])('refuses %s before the start is stored, and sends nothing', async (_what, request, hints) => {
+    const { events, mark, connections } = await playQuestion(request, hints);
+    expect(events.map(({ kind }) => kind)).toEqual(['run.failed']);
+    expect(endOf(events)).toMatchObject({ code: 'INVALID_INPUT' });
+    expect(JSON.stringify(events)).not.toContain(text);
+    expect(mark).not.toHaveBeenCalled();
+    expect(connections).toBe(0);
+  });
+
+  it('sends the question, the fixed rules and nothing else', async () => {
+    const { events, mark, connections } = await playQuestion({}, {});
+    expect(endOf(events)).toBe('run.completed');
+    expect(mark).toHaveBeenCalledTimes(1);
+    expect(connections).toBe(1);
+    const { input, instructions, ...rest } = JSON.parse(
+      provider.arrived.at(-1)?.body ?? '',
+    ) as Record<string, unknown>;
+    expect(input).toEqual([
+      {
+        role: 'user',
+        content: [
+          { type: 'input_text', text: JSON.stringify({ kind: 'question', text: QUESTION }) },
+        ],
+      },
+    ]);
+    expect(instructions).toMatch(/^You answer inside AI Hub/);
+    expect(instructions).not.toContain(question.clientRequestId);
+    expect(rest).toEqual({
+      model: 'gpt-6-luna',
+      max_output_tokens: 100,
+      stream: true,
+      store: false,
+      service_tier: 'default',
+      prompt_cache_options: { mode: 'explicit' },
     });
   });
 

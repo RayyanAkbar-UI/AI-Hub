@@ -328,9 +328,9 @@ export const createLiveProvider = (
         try {
           next = await clock.within(events.next(), end ? limits.closeMs : limits.silenceMs);
         } catch (error) {
-          // The answer is complete, and so is its usage. Only the connection was still open, so a stop
-          // or the end of the time changes nothing.
-          if (end && (error instanceof Late || clock.signal.aborted)) return end;
+          // The answer is complete, and so is its usage. Only the connection was still open, so a stop,
+          // the end of the time or a broken line changes nothing. More data that makes no sense does.
+          if (end && !(error instanceof UnreadableStream)) return end;
           throw error;
         }
         if (next.done) {
