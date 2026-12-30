@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./live": "./src/live/index.ts",
     "./ollama": "./src/ollama-provider.ts"
   },
   "scripts": {

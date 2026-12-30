@@ -1,9 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { microIdr, type RunMode } from '@ai-hub/contracts';
-import { loadConfigInput } from '@ai-hub/config/env-files';
+import { loadConfigInput, loadLiveSettings } from '@ai-hub/config/env-files';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createModelRegistry, type ModelProvider } from '../src/index.ts';
 import { createAnthropicProvider } from '../src/live/anthropic.ts';
@@ -13,8 +13,9 @@ import { INVENTED_MODEL } from './invented-answers.ts';
 import { pricesOf } from './invented-prices.ts';
 
 /*
- * Nothing in AI Hub can switch a live model on: not the configuration, the registry, the server, the
- * page or the Windows app. See ADR-026.
+ * Nothing can switch a live model on in the registry, the pages, the Windows app and the extension
+ * (ADR-026). The local server is off by default. Since P7-06 it can be started for real calls, with
+ * its own setting and a file with a key, and then an approval decides about each call (ADR-027).
  */
 
 const root = join(import.meta.dirname, '../../..');
@@ -102,7 +103,19 @@ describe('live mode', () => {
     },
   );
 
-  it.each(REQUESTS)('stops the server at its start with %o', (env, code) => {
+  it.each([
+    [{ AI_HUB_MODE: 'live' }, 'MODE_NOT_AVAILABLE'],
+    // The setting alone is not enough, and neither is a file that is not there.
+    [{ AI_HUB_LIVE_ENABLED: 'true' }, 'INVALID_LIVE_KEY_FILE'],
+    [
+      { AI_HUB_LIVE_ENABLED: 'true', AI_HUB_LIVE_KEY_FILE: join(tmpdir(), 'ai-hub', 'no-key') },
+      'INVALID_LIVE_KEY_FILE',
+    ],
+    [{ AI_HUB_LIVE_ENABLED: 'yes', AI_HUB_LIVE_KEY_FILE: '/x' }, 'INVALID_LIVE_FLAG'],
+    // Off, so the start goes on to the next setting that is missing.
+    [{}, 'AI_HUB_SESSION_SECRET is missing'],
+    [{ AI_HUB_LIVE_KEY_FILE: '/x' }, 'AI_HUB_SESSION_SECRET is missing'],
+  ])('is off in the server unless everything is there, with %o', (env, code) => {
     const { status, stdout, stderr } = spawnSync(
       process.execPath,
       [join(root, 'apps/api/src/commands/start.ts')],
@@ -111,18 +124,46 @@ describe('live mode', () => {
     expect(status).toBe(1);
     expect(stdout + stderr).toContain(code);
   });
+
+  it('cannot be switched on for the server in the file .env', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'ai-hub-env-'));
+    try {
+      writeFileSync(join(folder, '.env'), 'AI_HUB_LIVE_ENABLED=true\n');
+      const processEnv = { AI_HUB_LIVE_ENABLED: 'true', AI_HUB_LIVE_KEY_FILE: '/x' };
+      expect(() =>
+        loadLiveSettings({
+          rootDirectory: folder,
+          appDirectory: join(root, 'packages/providers/test'),
+          processEnv,
+        }),
+      ).toThrow('LIVE_NOT_AUTHORIZED');
+    } finally {
+      rmSync(folder, { recursive: true });
+    }
+  });
 });
 
 describe('the adapters', () => {
   it.each([
-    ['the server', 'apps/api/src/commands/start.ts', 'packages/providers/src/registry.ts'],
     ['the demo page', 'apps/web-demo/src/main.tsx', 'packages/providers/src/registry.ts'],
     ['the page of the server', 'apps/web-demo/src/server-main.tsx', 'packages/server-client/'],
+    ['the extension, its popup', 'apps/extension/src/popup.ts', 'packages/i18n/'],
+    ['the extension, its other page', 'apps/extension/src/access.ts', 'packages/i18n/'],
+    ['the extension, in AI Hub', 'apps/extension/src/hub.ts', 'packages/contracts/'],
   ])('are not reached from %s', (_what, entry, known) => {
     const files = reachedFrom(entry);
     // Otherwise the search itself would not work.
     expect(files.some((file) => file.startsWith(known))).toBe(true);
     expect(files.filter((file) => file.startsWith(LIVE_FOLDER))).toEqual([]);
+  });
+
+  it('are reached from the server only through its own files for real calls', () => {
+    const files = reachedFrom('apps/api/src/live.ts');
+    expect(files).toContain('apps/api/src/live-transport.ts');
+    // The registry chooses for simulated tasks, also in the server.
+    expect(
+      reachedFrom('packages/providers/src/index.ts').filter((file) => file.startsWith(LIVE_FOLDER)),
+    ).toEqual([]);
   });
 
   it('are found by the same search', () => {
@@ -137,7 +178,7 @@ const MARKS = [
   'anthropic-version',
   'standard_only',
   'prompt_cache_options',
-  'above_highest_cost',
+  'above_output_limit',
   'claude-haiku-5-5',
   'gpt-6-luna',
 ] as const;
@@ -203,6 +244,7 @@ describe('the finished pages', () => {
       expect(text.length).toBeGreaterThan(300_000);
       expect(MARKS.filter((mark) => text.includes(mark))).toEqual([]);
       expect(TRACES.exec(text)?.[0]).toBeUndefined();
+      expect(text).not.toContain('AI_HUB_LIVE_KEY_FILE');
       expect(text).toContain('OpenRouter');
     },
     60_000,

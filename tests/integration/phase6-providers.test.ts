@@ -35,7 +35,8 @@ describe.skipIf(!canRunPostgres)('the command of the server', { timeout: 60_000 
     ['AI_HUB_MODE', ' live', 'UNKNOWN_MODE'],
     ['AI_HUB_MODE', 'mock,live', 'UNKNOWN_MODE'],
     ['AI_HUB_MODE', 'local', 'MODE_NOT_AVAILABLE'],
-    ['AI_HUB_LIVE_ENABLED', 'true', 'LIVE_NOT_AUTHORIZED'],
+    // Since P7-06, a server can be started for real calls, but not without a file with a key.
+    ['AI_HUB_LIVE_ENABLED', 'true', 'INVALID_LIVE_KEY_FILE'],
     ['AI_HUB_LIVE_ENABLED', 'TRUE', 'INVALID_LIVE_FLAG'],
     ['AI_HUB_LIVE_ENABLED', '1', 'INVALID_LIVE_FLAG'],
     ['AI_HUB_LIVE_ENABLED', 'yes', 'INVALID_LIVE_FLAG'],
@@ -143,7 +144,7 @@ const source: Source = {
 };
 const verified = <T>(value: T): Finding<T> => ({ state: 'verified', value, source });
 const context: PriceContext = {
-  at: new Date('2026-12-27T12:00:00.000Z'),
+  at: new Date('2026-12-30T12:00:00.000Z'),
   callMs: 600_000,
   exchangeRate: { idrPerUsd: '18442', bufferPercent: '5', source },
   purchaseUsd: '100',

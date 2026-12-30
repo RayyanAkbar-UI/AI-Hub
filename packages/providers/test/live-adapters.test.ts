@@ -11,8 +11,9 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 import type { ModelCall } from '../src/index.ts';
 import { createAnthropicProvider } from '../src/live/anthropic.ts';
-import type { LiveLimits, LiveProviderOptions } from '../src/live/live-provider.ts';
+import type { LiveCall, LiveLimits, LiveProviderOptions } from '../src/live/live-provider.ts';
 import { createOpenAiProvider } from '../src/live/openai.ts';
+import type { Finding, PriceRecord } from '../src/live/price-record.ts';
 import type { LiveRequest, LiveTransport } from '../src/live/transport.ts';
 import {
   anthropicAnswer,
@@ -79,17 +80,28 @@ const makeTransport = (
     body: typeof body === 'function' ? body() : piecesOf(body),
   }));
 
+const HINTS: ModelCall = { locale: 'id', stage: null };
+/** The engine has stored the start of the call. */
+const marked = (hints: ModelCall = HINTS): LiveCall => ({ ...hints, mark: async () => true });
+
 interface Play {
   readonly request?: TaskRequest;
   readonly call?: ModelCall;
   readonly limits?: Partial<LiveLimits>;
   readonly signal?: AbortSignal;
+  readonly mark?: LiveCall['mark'];
 }
 
 const play = async (
   name: Name,
   transport: LiveTransport,
-  { request = makeRequest(), call, limits, signal = new AbortController().signal }: Play = {},
+  {
+    request = makeRequest(),
+    call,
+    limits,
+    signal = new AbortController().signal,
+    mark = async () => true,
+  }: Play = {},
 ): Promise<readonly RunEvent[]> => {
   const options: LiveProviderOptions = {
     transport,
@@ -97,7 +109,7 @@ const play = async (
     ...(limits && { limits }),
   };
   const events = await Array.fromAsync(
-    PROVIDERS[name].create(options).stream(request, signal, call),
+    PROVIDERS[name].create(options).stream(request, signal, { ...(call ?? HINTS), mark }),
   );
   for (const [index, event] of events.entries()) {
     expect(RunEventSchema.parse(event)).toEqual(event);
@@ -116,7 +128,7 @@ const errorOf = (events: readonly RunEvent[]) => {
   return last.payload.error;
 };
 
-/** The credits stay held, nobody repeats the call, and no usage was reported. */
+/** The money stays held, nobody repeats the call, and no usage was reported. */
 const expectHeld = (
   events: readonly RunEvent[],
   transport: ReturnType<typeof makeTransport>,
@@ -128,6 +140,24 @@ const expectHeld = (
   expect(kindsOf(events)).not.toContain('usage.reported');
   expect(transport).toHaveBeenCalledTimes(1);
 };
+
+/** The provider billed the call, and there is no answer to show. */
+const expectBilled = (
+  events: readonly RunEvent[],
+  transport: ReturnType<typeof makeTransport>,
+  cause: string,
+): void => {
+  expect(kindsOf(events).slice(-2)).toEqual(['usage.reported', 'run.failed']);
+  expect(chargeOf(events)).toEqual(real(COST));
+  expect(errorOf(events)).toMatchObject({
+    code: 'PROVIDER_FAILED',
+    retryable: false,
+    details: { cause },
+  });
+  expect(transport).toHaveBeenCalledTimes(1);
+};
+const chargeOf = (events: readonly RunEvent[]) =>
+  events.find((event) => event.kind === 'usage.reported')?.payload.usage.totalCharge;
 
 const playEvents = async (name: Name, events: readonly Invented[], options: Play = {}) => {
   const transport = makeTransport(toStream(events));
@@ -181,7 +211,7 @@ describe.each(NAMES)('an invented answer of %s', (name) => {
       const answers = new Set<string>();
       const read = async () => {
         const events = await Array.fromAsync(
-          provider.stream(makeRequest(), new AbortController().signal),
+          provider.stream(makeRequest(), new AbortController().signal, marked()),
         );
         expect(events.at(-1)?.kind).toBe('run.completed');
         answers.add(textOf(events));
@@ -220,6 +250,27 @@ describe.each(NAMES)('an invented answer of %s', (name) => {
       yield await Promise.resolve(bytes);
     });
     expectHeld(await play(name, twice), twice, { cause: 'PROVIDER_INVALID_RESPONSE' });
+  });
+
+  it('keeps its known cost if the line breaks after its end, but not with more data', async () => {
+    const bytes = toStream(PROVIDERS[name].answer());
+    const broken = (more: string) =>
+      makeTransport(async function* () {
+        yield bytes;
+        if (more !== '') yield new TextEncoder().encode(more);
+        await Promise.resolve();
+        throw new Error('Private words of the transport');
+      });
+    const reset = broken('');
+    const events = await play(name, reset);
+    expect(kindsOf(events).slice(-2)).toEqual(['usage.reported', 'run.completed']);
+    expect(kindsOf(events).filter((kind) => kind === 'usage.reported')).toHaveLength(1);
+    expect(chargeOf(events)).toEqual(real(COST));
+    expect(reset).toHaveBeenCalledTimes(1);
+    for (const more of ['data: {oops\n\n', 'data: {"type":"ping","sequence_number":99}\n\n']) {
+      const transport = broken(more);
+      expectHeld(await play(name, transport), transport, { cause: 'PROVIDER_INVALID_RESPONSE' });
+    }
   });
 
   it.each(['\n', '\r\n', '\r'])('may have data on several lines, with the end %j', async (end) => {
@@ -383,7 +434,7 @@ describe.each(NAMES)('a call to %s that fails', (name) => {
 
     const stop = new AbortController();
     const provider = PROVIDERS[name].create({ transport, ...pricesOf(name) });
-    for await (const { kind } of provider.stream(makeRequest(), stop.signal)) {
+    for await (const { kind } of provider.stream(makeRequest(), stop.signal, marked())) {
       expect(kind).toBe('run.started');
       stop.abort();
     }
@@ -400,7 +451,8 @@ describe.each(NAMES)('a call to %s that fails', (name) => {
       }
     });
     const provider = PROVIDERS[name].create({ transport, ...pricesOf(name) });
-    for await (const { kind } of provider.stream(makeRequest(), new AbortController().signal)) {
+    const { signal } = new AbortController();
+    for await (const { kind } of provider.stream(makeRequest(), signal, marked())) {
       if (kind === 'text.delta') break;
     }
     expect(isClosed).toBe(true);
@@ -480,11 +532,6 @@ describe('what OpenAI reports', () => {
 
   it.each<[string, readonly Invented[], string]>([
     [
-      'was cut off',
-      openAiAnswer({ status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } }),
-      'output_limit',
-    ],
-    [
       'was filtered',
       openAiAnswer({ status: 'incomplete', incomplete_details: { reason: 'content_filter' } }),
       'refused',
@@ -495,18 +542,41 @@ describe('what OpenAI reports', () => {
       openAiAnswer({}, { before: [{ type: 'response.refusal.delta', delta: 'Private' }] }),
       'refused',
     ],
-  ])('names the cost of an answer that %s', async (_what, invented, cause) => {
+  ])('has the exact cost of an answer that %s', async (_what, invented, cause) => {
     const { events, transport } = await playEvents('openai', invented);
-    expectHeld(events, transport, { cause, amountMicroIdr: COST });
+    expectBilled(events, transport, cause);
     expect(JSON.stringify(events)).not.toContain('Private');
   });
 
-  it('is held without any text', async () => {
-    const invented = openAiAnswer({ output: [] }).filter(
+  const CUT_OFF = { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } };
+
+  it('completes an answer that was cut off, and says so', async () => {
+    const { events } = await playEvents('openai', openAiAnswer(CUT_OFF));
+    expect(textOf(events)).toBe(INVENTED_TEXT);
+    expect(chargeOf(events)).toEqual(real(COST));
+    expect(events.at(-1)).toMatchObject({
+      kind: 'run.completed',
+      payload: { cutOff: 'output_limit' },
+    });
+  });
+
+  it('is held if the usage of an answer that was cut off is not known', async () => {
+    const { events, transport } = await playEvents(
+      'openai',
+      openAiAnswer({ ...CUT_OFF, usage: null }),
+    );
+    expectHeld(events, transport, { cause: 'usage_missing' });
+  });
+
+  it.each([
+    ['at the end', {}, 'no_text'],
+    ['because reasoning took everything', CUT_OFF, 'output_limit'],
+  ])('has the exact cost without any text, %s', async (_what, changes, cause) => {
+    const invented = openAiAnswer({ output: [], ...changes }).filter(
       ({ type }) => type !== 'response.output_text.delta',
     );
     const { events, transport } = await playEvents('openai', invented);
-    expectHeld(events, transport, { cause: 'no_text', amountMicroIdr: COST });
+    expectBilled(events, transport, cause);
   });
 });
 
@@ -580,12 +650,13 @@ describe('what Anthropic reports', () => {
     expectHeld(events, transport, { cause: 'PROVIDER_INVALID_RESPONSE' });
   });
 
-  it('names the cost of an answer that was cut off', async () => {
-    const { events, transport } = await playEvents(
-      'anthropic',
-      anthropicAnswer({ stopReason: 'max_tokens' }),
-    );
-    expectHeld(events, transport, { cause: 'output_limit', amountMicroIdr: COST });
+  it('completes an answer that was cut off, and says so', async () => {
+    const { events } = await playEvents('anthropic', anthropicAnswer({ stopReason: 'max_tokens' }));
+    expect(chargeOf(events)).toEqual(real(COST));
+    expect(events.at(-1)).toMatchObject({
+      kind: 'run.completed',
+      payload: { cutOff: 'output_limit' },
+    });
   });
 
   it('ignores a new kind of event', async () => {
@@ -656,10 +727,119 @@ describe.each(NAMES)('before a call to %s', (name) => {
       if (await works(middle)) high = middle;
       else low = middle;
     }
-    // Every byte of the request counts as a token, with 1,000 more for what the provider adds.
-    const { body } = await sentBy(name);
-    const bytes = new TextEncoder().encode(JSON.stringify(body)).length;
-    expect(high).toBe(100 * 50_000 + (bytes + 1_000) * 10_000);
+    // The longest input that the model takes counts, not the length of the question.
+    expect(high).toBe(100 * 50_000 + 50_000 * 10_000);
+    const provider = PROVIDERS[name].create({ transport: makeTransport(), ...pricesOf(name) });
+    expect(provider.highestCostOf(INVENTED_MODEL, 100)).toEqual({
+      price: 'bounded',
+      amountMicroIdr: high,
+      priceVersion: 'invented-1',
+    });
+  });
+
+  it('proves no highest cost without every part of the proof', () => {
+    const prices = pricesOf(name);
+    const [record] = prices.records;
+    if (!record) throw new Error('No record');
+    const transport = makeTransport();
+    const priceOf = (changes: Partial<PriceRecord>, more: Partial<LiveProviderOptions> = {}) =>
+      PROVIDERS[name]
+        .create({ transport, ...prices, records: [{ ...record, ...changes }], ...more })
+        .highestCostOf(INVENTED_MODEL, 100).price;
+    const unclear = { state: 'unclear', why: 'Invented' } as const;
+    const old = <T>(finding: Finding<T>): Finding<T> =>
+      finding.state === 'verified'
+        ? { ...finding, source: { ...finding.source, readOn: '2026-11-27' } }
+        : finding;
+    expect(priceOf({})).toBe('bounded');
+    expect(priceOf({ limits: unclear })).toBe('not_bounded');
+    expect(priceOf({ limits: old(record.limits) })).toBe('not_bounded');
+    expect(priceOf({ reasoning: unclear })).toBe('not_bounded');
+    expect(priceOf({ reasoning: old(record.reasoning) })).toBe('not_bounded');
+    for (const part of ['prices', 'tax', 'purchaseFee'] as const) {
+      expect(priceOf({ [part]: unclear }), part).toBe('incomplete');
+      expect(priceOf({ [part]: old<unknown>(record[part]) }), part).toBe('incomplete');
+    }
+    // With two reasons, the earlier one of the contract is named.
+    expect(priceOf({ limits: unclear, tax: unclear })).toBe('incomplete');
+    expect(priceOf({}, { exchangeRate: () => null })).toBe('incomplete');
+    expect(priceOf({}, { records: [record, record] })).toBe('incomplete');
+    expect(priceOf({}, { records: [] })).toBe('incomplete');
+    const provider = PROVIDERS[name].create({ transport, ...prices });
+    for (const output of [0, -1, 1.5, Number.NaN, 1_001]) {
+      expect(provider.highestCostOf(INVENTED_MODEL, output).price).toBe('not_bounded');
+    }
+  });
+
+  it.each([0, -1, 1.5, Number.NaN, Infinity, 2 ** 31])('refuses a duration of %s', (answerMs) => {
+    const create = () =>
+      PROVIDERS[name].create({
+        transport: makeTransport(),
+        ...pricesOf(name),
+        limits: { answerMs },
+      });
+    expect(create).toThrow(RangeError);
+  });
+
+  it('asks for the start once, after every check and before anything is sent', async () => {
+    const order: string[] = [];
+    const answer = makeTransport(toStream(PROVIDERS[name].answer()));
+    const transport: LiveTransport = (...args) => {
+      order.push('sent');
+      return answer(...args);
+    };
+    const mark = async () => {
+      order.push('marked');
+      // Work that was waiting before the transport is called would be found here.
+      void Promise.resolve().then(() => order.push('waited'));
+      return true;
+    };
+    await play(name, transport, { mark, request: makeRequest({ maxCharge: real(1) }) });
+    expect(order).toEqual([]);
+    await play(name, transport, { mark });
+    expect(order.filter((step) => step !== 'waited')).toEqual(['marked', 'sent']);
+  });
+
+  it('sends nothing if the start is refused or fails', async () => {
+    const transport = makeTransport(toStream(PROVIDERS[name].answer()));
+    for (const [mark, code] of [
+      [async () => false, 'MODE_DISABLED'],
+      [async () => undefined as unknown as boolean, 'MODE_DISABLED'],
+      [async () => Promise.reject(new Error('Private')), 'SERVER_FAILED'],
+      [undefined as unknown as LiveCall['mark'], 'SERVER_FAILED'],
+    ] as const) {
+      const provider = PROVIDERS[name].create({ transport, ...pricesOf(name) });
+      const events = await Array.fromAsync(
+        provider.stream(makeRequest(), new AbortController().signal, { ...HINTS, mark }),
+      );
+      expect(errorOf(events)).toMatchObject({ code });
+      expect(JSON.stringify(events)).not.toContain('Private');
+    }
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing after a stop during the start, and the money stays held', async () => {
+    const transport = makeTransport(toStream(PROVIDERS[name].answer()));
+    const stop = new AbortController();
+    const mark = async () => {
+      stop.abort();
+      return true;
+    };
+    const events = await play(name, transport, { mark, signal: stop.signal });
+    expect(errorOf(events)).toMatchObject({ code: 'UNKNOWN_USAGE', details: { cause: 'stopped' } });
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it('knows the cost if the stop comes after the whole answer', async () => {
+    const stop = new AbortController();
+    const transport = makeTransport(async function* () {
+      yield toStream(PROVIDERS[name].answer());
+      setTimeout(() => stop.abort(), 5);
+      await forever();
+    });
+    const events = await play(name, transport, { signal: stop.signal });
+    expect(chargeOf(events)).toEqual(real(COST));
+    expect(events.at(-1)?.kind).toBe('run.completed');
   });
 
   it('holds a report above what was sent or allowed, however much was agreed', async () => {
@@ -687,7 +867,7 @@ describe.each(NAMES)('before a call to %s', (name) => {
       [mostInput + 1, 10, 'above_input_limit'],
     ] as const) {
       const { events, transport } = await playEvents(name, report(input, output));
-      expectHeld(events, transport, { cause });
+      expectHeld(events, transport, { cause, amountMicroIdr: expect.any(Number) as number });
     }
   });
 
@@ -697,8 +877,11 @@ describe.each(NAMES)('before a call to %s', (name) => {
     let time = new Date('2027-01-02T23:49:59.000Z');
     const provider = PROVIDERS[name].create({ transport, ...pricesOf(name), now: () => time });
     const lastOf = async () =>
-      (await Array.fromAsync(provider.stream(makeRequest(), new AbortController().signal))).at(-1)
-        ?.kind;
+      (
+        await Array.fromAsync(
+          provider.stream(makeRequest(), new AbortController().signal, marked()),
+        )
+      ).at(-1)?.kind;
     expect(await lastOf()).toBe('run.completed');
     expect(await provider.listModels()).toHaveLength(1);
     time = new Date('2027-01-02T23:50:00.000Z');

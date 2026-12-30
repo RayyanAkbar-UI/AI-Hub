@@ -43,10 +43,12 @@ const openAiTerms: Terms = {
   reasoning: verified(
     'part_of_output',
     `${OPENAI_DOCS}/guides/reasoning.md`,
-    '2026-12-21',
-    'including reasoning tokens, visible output tokens, and non-visible formatting tokens',
+    '2026-12-28',
+    'limit the total number of tokens the model generates, including reasoning tokens',
   ),
-  purchaseFee: unclear('The page about prepaid billing could not be read.'),
+  purchaseFee: unclear(
+    'The page about prepaid billing names a smallest purchase of $5 and no fee. It does not say that there is none.',
+  ),
   tax: unclear(
     'The agreement says "Fees are exclusive of taxes". No official page with the rate for Indonesia could be read.',
   ),
@@ -184,8 +186,9 @@ const record = (
   facts: Pick<PriceRecord, 'limits' | 'prices'> &
     Partial<Pick<PriceRecord, 'validFrom' | 'validUntil'>>,
   suffix = '',
+  checkedOn = READ,
 ): PriceRecord => ({
-  version: `${provider}-${modelId.replace('/', '-')}-${READ}${suffix}`,
+  version: `${provider}-${modelId.replace('/', '-')}-${checkedOn}${suffix}`,
   provider,
   modelId,
   currency: 'USD',
@@ -195,27 +198,41 @@ const record = (
   ...terms,
 });
 
-const openAi = (modelId: string, readOn: string, short: TokenRates, long: TokenRates) =>
-  record('openai', modelId, openAiTerms, {
-    limits: verified(
-      { maxInputTokens: 922_000, maxOutputTokens: 128_000 },
-      `${OPENAI_DOCS}/models/${modelId}.md`,
-      readOn,
-      'Maximum input tokens: 922,000; 128,000 max output tokens',
-    ),
-    prices: verified(
-      {
-        tiers: [
-          { upToPromptTokens: 272_000, rates: short },
-          { upToPromptTokens: 922_000, rates: long },
-        ],
-        other: {},
-      },
-      `${OPENAI_DOCS}/pricing.md`,
-      '2026-12-26',
-      'Above 272,000 input tokens, Long rates apply to all input and output tokens in that request.',
-    ),
-  });
+interface OpenAiDays {
+  /** When the page of the model and the page of the prices were read, and the version. */
+  readonly model: string;
+  readonly prices: string;
+  readonly version: string;
+}
+
+const openAi = (modelId: string, days: OpenAiDays, short: TokenRates, long: TokenRates) =>
+  record(
+    'openai',
+    modelId,
+    openAiTerms,
+    {
+      limits: verified(
+        { maxInputTokens: 922_000, maxOutputTokens: 128_000 },
+        `${OPENAI_DOCS}/models/${modelId}.md`,
+        days.model,
+        'Maximum input tokens: 922,000; 128,000 max output tokens',
+      ),
+      prices: verified(
+        {
+          tiers: [
+            { upToPromptTokens: 272_000, rates: short },
+            { upToPromptTokens: 922_000, rates: long },
+          ],
+          other: {},
+        },
+        `${OPENAI_DOCS}/pricing.md`,
+        days.prices,
+        'Above 272,000 input tokens, Long rates apply to all input and output tokens in that request.',
+      ),
+    },
+    '',
+    days.version,
+  );
 
 const claude = (modelId: string, tiers: readonly (readonly [number, TokenRates])[]) =>
   record('anthropic', modelId, anthropicTerms, {
@@ -273,13 +290,13 @@ const GEMINI_CHANGE = { before: '2026-12-31T00:00:00.000Z', after: '2027-01-02T0
 export const PRICE_RECORDS: readonly PriceRecord[] = [
   openAi(
     'gpt-6-luna',
-    '2026-12-24',
+    { model: '2026-12-29', prices: '2026-12-30', version: '2026-12-30' },
     rates('0.10', '0.01', '0.50', { '30m': '0.125', '12h': '0.25' }),
     rates('0.20', '0.02', '0.75', { '30m': '0.25', '12h': '0.50' }),
   ),
   openAi(
     'gpt-6.2-sol',
-    '2026-12-21',
+    { model: '2026-12-21', prices: '2026-12-26', version: READ },
     rates('2', '0.10', '10', { '30m': '2.50', '12h': '5' }),
     rates('4', '0.20', '15', { '30m': '5', '12h': '10' }),
   ),

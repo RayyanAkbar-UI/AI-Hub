@@ -5,6 +5,7 @@ export type ConfigProblem =
   | 'MODE_NOT_AVAILABLE'
   | 'INVALID_LIVE_FLAG'
   | 'LIVE_NOT_AUTHORIZED'
+  | 'INVALID_LIVE_KEY_FILE'
   | 'UNSUPPORTED_ENV_FILE'
   | 'UNREADABLE_ENV_FILE';
 
@@ -26,6 +27,15 @@ export interface RuntimeConfig {
 export interface ConfigInput {
   readonly AI_HUB_MODE?: string | undefined;
   readonly AI_HUB_LIVE_ENABLED?: string | undefined;
+}
+
+/** Only for the local server. It names the file, and never holds the key itself. */
+export interface ServerConfigInput extends ConfigInput {
+  readonly AI_HUB_LIVE_KEY_FILE?: string | undefined;
+}
+
+export interface LiveSettings {
+  readonly keyFile: string;
 }
 
 /**
@@ -51,4 +61,23 @@ export const parseRuntimeConfig = (input: ConfigInput): RuntimeConfig => {
     throw new ConfigError('MODE_NOT_AVAILABLE', `Mode "${mode.data}" is not available in Phase 0`);
   }
   return { mode: 'mock', liveEnabled: false };
+};
+
+/**
+ * The same for the local server, which alone may be started for real calls (ADR-027). Without the
+ * exact word "true" it is off. That starts no call: an approval in the database decides about each.
+ * The mode stays "mock", because every task that does not ask for a real call is simulated.
+ */
+export const parseServerRuntimeConfig = (input: ServerConfigInput): LiveSettings | null => {
+  const isLive = input.AI_HUB_LIVE_ENABLED === 'true';
+  parseRuntimeConfig(isLive ? { ...input, AI_HUB_LIVE_ENABLED: 'false' } : input);
+  if (!isLive) return null;
+  const keyFile = input.AI_HUB_LIVE_KEY_FILE;
+  if (!keyFile) {
+    throw new ConfigError(
+      'INVALID_LIVE_KEY_FILE',
+      'AI_HUB_LIVE_ENABLED=true also needs AI_HUB_LIVE_KEY_FILE, the path of the file with the key',
+    );
+  }
+  return { keyFile };
 };
