@@ -200,7 +200,7 @@ const crossFieldRules = {
   Message: [
     'usedContext follows the rules of UsedContextList',
     'charge is only for an assistant message without ending, and is simulated exactly when mode is mock',
-    'cutOff is only for an assistant message in live mode without ending',
+    'cutOff is only for an assistant message in live mode with a charge and without ending',
     'source_check follows the rules of SourceCheck, and browser_step those of BrowserStepResult',
   ],
   SourceCheck: ['reason is set exactly when outcome is blocked or failed'],
@@ -263,9 +263,9 @@ const crossFieldRules = {
   ],
   CreateLiveRunRequest: ['request follows the rules of CreateLiveEstimateRequest'],
   LiveStatus: [
-    'approval is null only if offReason is not_configured or not_approved',
+    'approval is null exactly when offReason is not_approved, or possibly when it is not_configured',
     'approval.endsAt is after startsAt, by at most 31 days, and limitMicroIdr is above 0',
-    'if offReason is null, calls are below approval.maxCalls, settledMicroIdr and reservedMicroIdr together are below approval.limitMicroIdr, and held.amountMicroIdr is at most reservedMicroIdr',
+    'the order of the reasons is the order of the enum, and the first one that applies is named: ledger_mismatch if held.amountMicroIdr is above reservedMicroIdr, calls_used exactly if calls reach approval.maxCalls, amount_used exactly if settledMicroIdr and reservedMicroIdr together reach approval.limitMicroIdr, busy exactly if reservedMicroIdr is above held.amountMicroIdr. An earlier reason can stand instead of each',
   ],
   StatisticsSummary: [
     'people of a row is at most people of the summary and at most count of the row',

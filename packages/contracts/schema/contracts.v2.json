@@ -61,7 +61,7 @@
     "Message": [
       "usedContext follows the rules of UsedContextList",
       "charge is only for an assistant message without ending, and is simulated exactly when mode is mock",
-      "cutOff is only for an assistant message in live mode without ending",
+      "cutOff is only for an assistant message in live mode with a charge and without ending",
       "source_check follows the rules of SourceCheck, and browser_step those of BrowserStepResult"
     ],
     "SourceCheck": [
@@ -143,9 +143,9 @@
       "request follows the rules of CreateLiveEstimateRequest"
     ],
     "LiveStatus": [
-      "approval is null only if offReason is not_configured or not_approved",
+      "approval is null exactly when offReason is not_approved, or possibly when it is not_configured",
       "approval.endsAt is after startsAt, by at most 31 days, and limitMicroIdr is above 0",
-      "if offReason is null, calls are below approval.maxCalls, settledMicroIdr and reservedMicroIdr together are below approval.limitMicroIdr, and held.amountMicroIdr is at most reservedMicroIdr"
+      "the order of the reasons is the order of the enum, and the first one that applies is named: ledger_mismatch if held.amountMicroIdr is above reservedMicroIdr, calls_used exactly if calls reach approval.maxCalls, amount_used exactly if settledMicroIdr and reservedMicroIdr together reach approval.limitMicroIdr, busy exactly if reservedMicroIdr is above held.amountMicroIdr. An earlier reason can stand instead of each"
     ],
     "StatisticsSummary": [
       "people of a row is at most people of the summary and at most count of the row"
@@ -17338,10 +17338,13 @@
                 "not_approved",
                 "stopped",
                 "ledger_mismatch",
+                "paused",
                 "outside_period",
                 "calls_used",
                 "amount_used",
-                "price_incomplete"
+                "price_incomplete",
+                "cost_not_bounded",
+                "busy"
               ]
             },
             {
@@ -17468,6 +17471,11 @@
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
               },
+              "approvalId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
               "amountMicroIdr": {
                 "type": "integer",
                 "minimum": 0,
@@ -17493,6 +17501,7 @@
             },
             "required": [
               "id",
+              "approvalId",
               "amountMicroIdr",
               "reportedMicroIdr",
               "heldSince"
