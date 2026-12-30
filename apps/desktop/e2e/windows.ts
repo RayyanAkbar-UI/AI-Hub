@@ -118,18 +118,27 @@ const launch = (): void => {
 export const start = async (): Promise<App> => {
   launch();
   const address = `http://127.0.0.1:${PORT}`;
-  // WebView2 answers before the window has opened its page. A connection from that moment missed
-  // the page in 3 of about 220 runs. Twice it is known that the page was there (QA-P6-04B-01).
+  // Playwright connects only once the page shows its heading. In 4 of about 230 runs it connected
+  // earlier and never got the page. In the last one, the page had no heading 15 seconds later either
+  // (QA-P6-04B-01). If that happens before Playwright is there, the app itself is at fault.
   const launched = Date.now();
-  while (!(await listTargets(address)).some(isAppPage)) {
+  let listed: number | undefined;
+  for (;;) {
+    const target = (await listTargets(address)).find(isAppPage);
+    if (target) {
+      listed ??= Date.now() - launched;
+      if (hasHeading(await readPage(target))) break;
+    }
     if (Date.now() - launched > 30_000) {
       await diagnoseMissingPage(address, []);
-      throw new Error('WebView2 lists no page of the app');
+      throw new Error(
+        target ? 'The page of the app stays empty' : 'WebView2 lists no page of the app',
+      );
     }
     await sleep(100);
   }
   // A start that becomes slow stays visible in the log.
-  console.log(`Page listed ${Date.now() - launched} ms after the start`);
+  console.log(`Page listed after ${listed} ms, heading after ${Date.now() - launched} ms`);
   // Without its defaults, Playwright leaves downloads and theme to WebView2.
   const browser = await chromium.connectOverCDP(address, { noDefaults: true });
   const [context] = browser.contexts();
@@ -228,8 +237,15 @@ const diagnoseOpenApp = async (): Promise<void> => {
   console.log(`Pages, unsaved marks: ${await describePage().catch(problem)}`);
 };
 
-/** Asks a page for the heading in its document, without Playwright. Not what is on the screen. */
-const readHeading = ({ webSocketDebuggerUrl }: Target): Promise<string> =>
+const NO_HEADING = 'heading: none';
+const hasHeading = (answer: string): boolean =>
+  answer.includes('heading: ') && !answer.includes(NO_HEADING);
+
+/**
+ * Asks a page for its state and its heading, without Playwright. With no heading, also how much the
+ * page has built and loaded. Not what is on the screen.
+ */
+const readPage = ({ webSocketDebuggerUrl }: Target): Promise<string> =>
   new Promise((resolve) => {
     if (!webSocketDebuggerUrl) {
       resolve('no address');
@@ -243,15 +259,17 @@ const readHeading = ({ webSocketDebuggerUrl }: Target): Promise<string> =>
     };
     const timer = setTimeout(() => end('no answer'), 5_000);
     socket.onerror = () => end('no connection');
-    socket.onmessage = ({ data }) => end(String(data).slice(0, 300));
+    socket.onmessage = ({ data }) => end(String(data).slice(0, 600));
     socket.onopen = () =>
       socket.send(
         JSON.stringify({
           id: 1,
           method: 'Runtime.evaluate',
           params: {
-            expression:
-              "document.readyState + ', heading: ' + (document.querySelector('h1')?.textContent ?? 'none')",
+            expression: `document.readyState + ', ' + (document.querySelector('h1')
+              ? 'heading: ' + document.querySelector('h1').textContent
+              : '${NO_HEADING}, elements: ' + document.querySelectorAll('#root *').length + ', loaded: ' +
+                performance.getEntriesByType('resource').map((item) => item.name.split('/').at(-1) + ' ' + Math.round(item.duration)).join(' '))`,
             returnByValue: true,
           },
         }),
@@ -268,7 +286,7 @@ const diagnoseMissingPage = async (address: string, got: readonly Page[]): Promi
   const names = targets.map(({ type, url }) => `${type} ${url}`).join(', ') || 'none';
   console.log(`No page of the app. WebView2 lists: ${names}`);
   console.log(`The test has: ${got.map((page) => page.url()).join(', ') || 'none'}`);
-  for (const target of targets.filter(isAppPage)) console.log(await readHeading(target));
+  for (const target of targets.filter(isAppPage)) console.log(await readPage(target));
   try {
     console.log(`${describeOpenApp()}\n${describeProcesses()}`);
   } catch {
