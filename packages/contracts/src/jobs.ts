@@ -7,6 +7,7 @@ import {
   AnswerStageSchema,
   CapabilitySchema,
   CountSchema,
+  CutOffSchema,
   ModelIdSchema,
   RunModeSchema,
   TimestampSchema,
@@ -219,7 +220,16 @@ export const RunEventSchema = z.discriminatedUnion('kind', [
     ...envelope,
     kind: z.literal('run.completed'),
     /** The answer, also if it was reviewed, or the synthesis of a council. Null for a comparison. */
-    payload: z.strictObject({ messageId: UuidSchema.nullable() }),
+    payload: z
+      .strictObject({
+        messageId: UuidSchema.nullable(),
+        /** The model stopped at the longest answer allowed. It is paid like a complete one. */
+        cutOff: CutOffSchema.optional(),
+      })
+      .refine(({ messageId, cutOff }) => !cutOff || messageId !== null, {
+        error: 'Only an answer can be cut off',
+        path: ['cutOff'],
+      }),
   }),
   z.strictObject({
     ...envelope,

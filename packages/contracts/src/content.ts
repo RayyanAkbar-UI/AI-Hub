@@ -4,6 +4,7 @@ import { LocaleSchema } from './locale.ts';
 import { chargeMatchesMode, ChargeSchema } from './money.ts';
 import {
   AnswerStageSchema,
+  CutOffSchema,
   ModelIdSchema,
   RunModeSchema,
   Sha256Schema,
@@ -87,7 +88,14 @@ export const MessageSchema = z
      * is zero.
      */
     charge: ChargeSchema.optional(),
+    /** The task is complete and paid, but its text ends at the longest answer allowed. */
+    cutOff: CutOffSchema.optional(),
   })
+  .refine(
+    ({ role, mode, ending, cutOff }) =>
+      !cutOff || (role === 'assistant' && mode === 'live' && ending === undefined),
+    { error: 'Only the answer of a real model can be cut off', path: ['cutOff'] },
+  )
   .refine(({ role, ending, charge }) => !charge || (role === 'assistant' && ending === undefined), {
     error: 'Only a complete answer has a cost',
     path: ['charge'],

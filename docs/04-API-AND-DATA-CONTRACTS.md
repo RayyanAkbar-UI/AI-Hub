@@ -62,6 +62,10 @@ All adapters implement declared supported subset; unsupported returns typed erro
 | GET /admin/beta/invites | admin only, without names, addresses or content of tasks (ADR-026) |
 | GET /admin/beta/statistics | admin only; totals of the days that are over, in UTC. `people` is the number of testers who agreed, not of those who did something. A row with fewer than 3 people is left out without a hint. A task whose credits are held counts with 0 credits, also after they are settled (ADR-026) |
 | GET /admin/beta/feedback | admin only; without the person, with the day only (ADR-026) |
+| GET /real | the account that the approval names, and an administrator; state and amounts of the approval in micro-rupiah (ADR-027) |
+| POST /real/estimates; POST /real/runs | only the account that the approval names; one question to the approved model. The routes for simulated tasks go on refusing live mode (ADR-027) |
+| POST /real/stop | admin only, audited; ends the approval for good and stops its call; answers like GET /real. No route starts or raises an approval (ADR-027) |
+| GET /real/held; POST /real/held/:id/settle | admin only, without a person or content; books what the provider really billed (ADR-027) |
 | POST /admin/beta/adjust | explicit founder authorization, idempotent limited grants/audit |
 | POST /payments/sandbox/webhook | P8 or approved sandbox; authenticated signature and event dedup |
 

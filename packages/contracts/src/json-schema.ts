@@ -36,6 +36,13 @@ import {
   UsageStatisticSchema,
 } from './beta.ts';
 import {
+  CreateLiveEstimateRequestSchema,
+  CreateLiveRunRequestSchema,
+  LiveHeldListSchema,
+  LiveStatusSchema,
+  SettleLiveHeldRequestSchema,
+} from './live.ts';
+import {
   AccountExportSchema,
   AccountSchema,
   BetaSpendSchema,
@@ -136,6 +143,11 @@ const schemas = {
   SendFeedbackRequest: SendFeedbackRequestSchema,
   OwnFeedbackList: OwnFeedbackListSchema,
   FeedbackList: FeedbackListSchema,
+  CreateLiveEstimateRequest: CreateLiveEstimateRequestSchema,
+  CreateLiveRunRequest: CreateLiveRunRequestSchema,
+  LiveStatus: LiveStatusSchema,
+  LiveHeldList: LiveHeldListSchema,
+  SettleLiveHeldRequest: SettleLiveHeldRequestSchema,
 };
 
 /**
@@ -188,6 +200,7 @@ const crossFieldRules = {
   Message: [
     'usedContext follows the rules of UsedContextList',
     'charge is only for an assistant message without ending, and is simulated exactly when mode is mock',
+    'cutOff is only for an assistant message in live mode without ending',
     'source_check follows the rules of SourceCheck, and browser_step those of BrowserStepResult',
   ],
   SourceCheck: ['reason is set exactly when outcome is blocked or failed'],
@@ -203,6 +216,7 @@ const crossFieldRules = {
   ],
   LocalState: ['every scheduleId with its dueAt is in occurrences once'],
   RunEvent: [
+    'cutOff of run.completed needs a messageId',
     'items of context.used follow the rules of UsedContextList',
     'source.checked, browser.planned and browser.step follow the rules of SourceCheck, BrowserPlan and BrowserStepResult',
   ],
@@ -242,6 +256,16 @@ const crossFieldRules = {
     'integrity is inconsistent exactly if reserved and settled together are above limit, held.credits is above reserved, or a number in reconciliation.differences is not 0',
     'pauseReason is set if integrity is inconsistent',
     'alertPercent is the highest of 0, 50, 75 and 90 that reserved and settled together reach',
+  ],
+  CreateLiveEstimateRequest: [
+    'request is an ask in live mode with only the capability text, a prompt of at most 2000 characters and maxOutputTokens of at most 1500',
+    'request has no attachment, memory, project, instruction, review, suggestion or temporary chat',
+  ],
+  CreateLiveRunRequest: ['request follows the rules of CreateLiveEstimateRequest'],
+  LiveStatus: [
+    'approval is null only if offReason is not_configured or not_approved',
+    'approval.endsAt is after startsAt, by at most 31 days, and limitMicroIdr is above 0',
+    'if offReason is null, calls are below approval.maxCalls, settledMicroIdr and reservedMicroIdr together are below approval.limitMicroIdr, and held.amountMicroIdr is at most reservedMicroIdr',
   ],
   StatisticsSummary: [
     'people of a row is at most people of the summary and at most count of the row',

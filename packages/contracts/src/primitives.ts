@@ -1,7 +1,14 @@
 import { z } from 'zod';
 
 /** Raise this for every contract change. ADR-007 says which part to raise. */
-export const CONTRACT_VERSION = '2.11.0';
+export const CONTRACT_VERSION = '2.12.0';
+
+/**
+ * Why a complete task has an answer that is not complete. Only answers of a real model have it, and
+ * a page has to ask for live mode first, so an older page never gets it (ADR-027).
+ */
+export const CutOffSchema = z.literal('output_limit');
+export type CutOff = z.infer<typeof CutOffSchema>;
 
 export const UuidSchema = z.uuid();
 export type Uuid = z.infer<typeof UuidSchema>;
