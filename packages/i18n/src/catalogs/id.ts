@@ -1655,7 +1655,7 @@ export const id = {
     'Server belum memastikan bahwa persetujuan ini berakhir. Coba lagi sampai halaman ini menunjukkannya.',
   'real.heldTitle': 'Biaya yang belum diketahui',
   'real.heldIntro':
-    'Biaya pertanyaan-pertanyaan ini belum pasti, jadi jumlah tertingginya tetap ditahan. Catatan penyedia memakai dolar: baca jumlahnya di sana, ubah ke rupiah dengan kurs, biaya, dan pajak yang dimasukkan di komputer server, lalu bukukan di sini. Server tidak menebak.',
+    'Biaya pertanyaan-pertanyaan ini belum pasti, jadi jumlah tertingginya tetap ditahan. Catatan penyedia memakai dolar: baca jumlahnya tanpa pajak di sana, ubah ke rupiah dengan perintah “real bill” di komputer server, lalu bukukan di sini. Server tidak menebak.',
   'real.heldNone': 'Tidak ada biaya yang perlu dibukukan.',
   'real.heldItem': '{amount} ditahan sejak {time}',
   'real.heldReported': 'Penyedia menyebut {amount}, tetapi jumlah itu belum pasti.',

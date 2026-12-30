@@ -44,15 +44,20 @@ const write = (
   {
     title = 'Judul',
     locale = 'id',
+    mode = 'mock',
     ...state
-  }: Partial<ConversationExport['state']> & { title?: string; locale?: 'id' | 'en' } = {},
+  }: Partial<ConversationExport['state']> & {
+    title?: string;
+    locale?: 'id' | 'en';
+    mode?: 'mock' | 'live';
+  } = {},
 ): string =>
   exportConversation({
     conversation: {
       id: CONVERSATION,
       projectId: null,
       title,
-      mode: 'mock',
+      mode,
       createdAt: at,
       updatedAt: at,
     },
@@ -92,6 +97,29 @@ describe('the file of one conversation', () => {
       expect(text).toContain('```text\nJawab 3\n```');
     }
   });
+
+  it.each(['id', 'en'] as const)(
+    'names the real cost, and an unknown one as unknown (%s)',
+    (locale) => {
+      const t = createTranslator(locale);
+      const asked = { ...question(2, null), mode: 'live' as const };
+      const real = (messages: Message[]) => write(messages, { locale, mode: 'live' });
+      const charge = { kind: 'real', currency: 'IDR', amountMicroIdr: microIdr(400_000) } as const;
+      const known = real([asked, answer(3, 2, { mode: 'live', charge, cutOff: 'output_limit' })]);
+      expect(known).toContain(t('real.exportNotice'));
+      expect(known).not.toContain(t('export.simulated'));
+      expect(known).toContain(t('real.exportAnswer', { model: 'Mock Model A' }));
+      expect(known).toMatch(/(?:Rp|IDR)\s?0[.,]4/);
+      expect(known).toContain(t('real.cutOff'));
+      for (const text of [
+        real([asked, answer(3, 2, { mode: 'live', ending: 'failed' })]),
+        real([asked]),
+      ]) {
+        expect(text).toContain(t('real.costNotHere'));
+        expect(text).not.toMatch(/(?:Rp|IDR)\s?\d/);
+      }
+    },
+  );
 
   it('has every version of a question, each with its own answers', () => {
     const text = write([

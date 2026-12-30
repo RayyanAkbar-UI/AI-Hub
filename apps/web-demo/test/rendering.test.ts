@@ -2,6 +2,7 @@ import {
   DEMO_ACTIONS,
   DEMO_SAMPLES,
   DEMO_STAGES,
+  microIdr,
   simulatedCredits,
   UnavailableReasonSchema,
   type Artifact,
@@ -149,6 +150,32 @@ describe.each(['id', 'en'] as const)('in %s', (locale) => {
     expect(html).toContain('Mock Model B');
     expect(html.split(t('history.failed'))).toHaveLength(2);
     expect(html.split(t('history.simulatedBadge')).length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('keeps a real answer apart from simulated ones, and never shows its cost as nothing', () => {
+    const asked = answer(1, { role: 'user', modelId: null, parentId: null, mode: 'live' });
+    const real = (change: Partial<Message> = {}) =>
+      conversation(locale, [asked, answer(11, { mode: 'live', modelId: 'invented', ...change })]);
+    const charge = (amount: number) =>
+      ({ kind: 'real', currency: 'IDR', amountMicroIdr: microIdr(amount) }) as const;
+
+    const known = real({ charge: charge(400_000), cutOff: 'output_limit' });
+    expect(known).toContain(t('real.badge'));
+    expect(known).not.toContain(t('history.simulatedBadge'));
+    expect(known).toContain(t('real.cutOff'));
+    expect(known).toMatch(/(?:Rp|IDR)\s?0[.,]4/);
+    expect(known).not.toContain(t('real.costNotHere'));
+
+    // Unknown, or the provider wrote nothing at all.
+    for (const html of [
+      real({ ending: 'failed' }),
+      real({ ending: 'stopped' }),
+      conversation(locale, [asked]),
+    ]) {
+      expect(html).toContain(t('real.costNotHere'));
+      expect(html).not.toMatch(/(?:Rp|IDR)\s?\d/);
+    }
+    expect(conversation(locale, [answer(11)])).not.toContain(t('real.costNotHere'));
   });
 
   it('names the three parts of a joint answer', () => {

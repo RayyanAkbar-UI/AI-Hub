@@ -1652,7 +1652,7 @@ export const en = {
     'The server has not confirmed that this approval has ended. Try again until this page shows it.',
   'real.heldTitle': 'Costs that are not known yet',
   'real.heldIntro':
-    "The cost of these questions is not certain, so their highest cost stays reserved. The provider's records are in dollars: read the amount there, convert it to rupiah with the exchange rate, fee and tax that were entered on the server computer, then book it here. The server does not guess.",
+    "The cost of these questions is not certain, so their highest cost stays reserved. The provider's records are in dollars: read the amount without tax there, convert it to rupiah with the “real bill” command on the server computer, then book it here. The server does not guess.",
   'real.heldNone': 'There is no cost to book.',
   'real.heldItem': '{amount} reserved since {time}',
   'real.heldReported': 'The provider named {amount}, but that amount is not certain.',
