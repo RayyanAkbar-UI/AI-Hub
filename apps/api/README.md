@@ -46,7 +46,15 @@ They are off, and **no real call is approved**. [ADR-027](../../docs/decisions/A
 | `AI_HUB_LIVE_ENABLED`  | Exactly `true`. Refused in `.env`                                                         |
 | `AI_HUB_LIVE_KEY_FILE` | Whole path of a file outside the repository that holds only the key. Never the key itself |
 
-Only you may be able to read the file (`chmod 600`), and it may not be a link. Under Windows, keep it in the home folder of WSL and not below `/mnt/c`. Until P7-05 is connected, these settings change nothing except the checks at the start.
+Only you may be able to read the file (`chmod 600`), and it may not be a link. Under Windows, keep it in the home folder of WSL and not below `/mnt/c`.
+
+With both settings the server has the routes below `/real`, and real calls are still off until an approval exists. Only these commands write one. They need `AI_HUB_OWNER_DATABASE_URL`, like `setup:database`. `prices` and `approve` ask once, at a terminal, and store nothing without the shown word.
+
+```bash
+pnpm --filter @ai-hub/api real status                               # approval, use, held calls
+pnpm --filter @ai-hub/api real prices --provider NAME --file FILE   # tax, fee and exchange rate
+pnpm --filter @ai-hub/api real approve --provider NAME --model ID --account ID --amount RUPIAH --calls N --first-day YYYY-MM-DD --last-day YYYY-MM-DD
+```
 
 ## Projects, notes and files
 
@@ -77,16 +85,6 @@ An administrator uses these routes, with the session cookie of the page. There i
 | `GET /api/v1/admin/beta/feedback`            | Feedback with its day, without the person                           |
 
 If a pause has the reason `ledger_mismatch`, no route corrects the amounts. See [ADR-026](../../docs/decisions/ADR-026-limits-access-privacy-live-adapters.md). If the last administrator has deleted the account, `setup:database` shows a new invite.
-
-## Real money
-
-No real call is approved, and `start` cannot make one. [ADR-027](../../docs/decisions/ADR-027-bounded-real-calls.md) has the rules. These commands need `AI_HUB_OWNER_DATABASE_URL`, like `setup:database`. `prices` and `approve` ask once and store nothing without the shown word.
-
-```bash
-pnpm --filter @ai-hub/api real status                               # approval, use, held calls
-pnpm --filter @ai-hub/api real prices --provider NAME --file FILE   # tax, fee and exchange rate
-pnpm --filter @ai-hub/api real approve --provider NAME --model ID --account ID --amount RUPIAH --calls N --first-day YYYY-MM-DD --last-day YYYY-MM-DD
-```
 
 ## Tests
 

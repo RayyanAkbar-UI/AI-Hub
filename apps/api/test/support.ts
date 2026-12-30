@@ -527,6 +527,10 @@ export const createTestServer = async (
     readonly maintenanceMs?: number;
     /** A pretended provider of real answers. */
     readonly real?: RealConnection;
+    /** Added to the settings of the separate server. */
+    readonly separateEnv?: Readonly<Record<string, string>>;
+    /** The start command of the product in place of the separate server for tests. */
+    readonly usesStartCommand?: boolean;
   } = {},
 ): Promise<TestServer> => {
   const cluster = await startCluster();
@@ -649,13 +653,17 @@ export const createTestServer = async (
       },
       crashDuring: async (work, separateExecutor, realStep) => {
         await server.stop();
-        const child = spawn(process.execPath, [join(import.meta.dirname, 'separate-server.ts')], {
+        const program = options.usesStartCommand
+          ? '../src/commands/start.ts'
+          : 'separate-server.ts';
+        const child = spawn(process.execPath, [join(import.meta.dirname, program)], {
           env: {
             PATH: process.env.PATH,
             ...env,
             AI_HUB_API_PORT: String(port),
             ...(separateExecutor && { TEST_EXECUTOR: separateExecutor }),
             ...(realStep && { TEST_REAL_STEP: realStep }),
+            ...options.separateEnv,
           },
           stdio: ['ignore', 'pipe', 'inherit'],
         });

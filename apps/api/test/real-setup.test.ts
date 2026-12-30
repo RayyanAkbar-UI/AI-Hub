@@ -219,14 +219,14 @@ describe.skipIf(!canRunPostgres)('the commands for real money', { timeout: 60_00
       expect(stdout).toContain('Newest approval');
     });
 
-    it('approve nothing while no provider is connected', async () => {
+    it('approve nothing for a model without a price record', async () => {
       const before = await newest();
       const { status, stderr } = run(
         ...['approve', '--provider', 'openai', '--model', MODEL, '--account', person.id],
         ...['--amount', '50000', '--calls', '1', '--first-day', day(0), '--last-day', day(1)],
       );
       expect(status).toBe(1);
-      expect(stderr).toContain('Nobody can prove');
+      expect(stderr).toContain('missing or too old');
       expect(await newest()).toEqual(before);
     });
 

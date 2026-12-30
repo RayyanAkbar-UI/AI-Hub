@@ -1,4 +1,5 @@
 /** Approves real calls, enters what their price needs, or shows the state. See README.md. */
+import { createPriceCheck } from '@ai-hub/providers/live';
 import { createPool } from '@ai-hub/storage';
 import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
@@ -45,8 +46,9 @@ const setup: RealSetup = {
       terminal.close();
     }
   },
-  // No provider is connected yet, so no cost is proven and no approval can be written (P7-06).
-  highestCostOf: () => ({ price: 'not_bounded' }),
+  // Needs no key and can send nothing.
+  highestCostOf: (provider, inputs, modelId, maxOutputTokens) =>
+    createPriceCheck(provider, inputs).highestCostOf(modelId, maxOutputTokens),
 };
 
 try {

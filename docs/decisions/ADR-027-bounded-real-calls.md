@@ -164,7 +164,6 @@ Built and tested only against a pretended provider on the same computer. No requ
 - **Sending.** `apps/api/src/live-transport.ts`. Each call has an own connection. A test can name a port on this computer and an issuer for its certificate, and has to show a certificate for the real name. No setting leads there.
 - **Key.** `apps/api/src/key-file.ts`. Besides the cases above, it refuses a file of another user, a hard link, a file that is exchanged or changed while it is read, and any content that is not exactly one key. All checks are about the opened file, and no error names the path or the content. The key that is in the file when the request leaves is used. On Windows without WSL the server refuses real calls, because it cannot check who may read the file.
 - **Start.** `AI_HUB_LIVE_ENABLED=true` and `AI_HUB_LIVE_KEY_FILE` have to come with the command. In `.env` the first one is refused, so that it cannot be forgotten there. `AI_HUB_MODE` stays `mock`, because all other tasks stay simulated. `NODE_DEBUG`, `NODE_DEBUG_NATIVE` and `NODE_TLS_REJECT_UNAUTHORIZED` are refused with it.
-- **Not a part of it.** The start command does not use the connection yet. P7-05 connects it with the ledger.
 
 ## Limits
 
@@ -178,7 +177,7 @@ Built and tested only against a pretended provider on the same computer. No requ
 Built and tested only with a provider that is a part of the test and opens no connection.
 
 - **Tables.** Migration 0009. The money, the approvals, their ends and the entered prices are in tables of their own. The application may read them, but it has no right to change or delete an approval, a price or an entry. The list of runs is shared, because a run holds no money: it has a `mode`, which is set when it is written and never changed. Everything that ends or releases runs looks at it.
-- **Commands.** `pnpm --filter @ai-hub/api real status`, `real prices` and `real approve`. The last two show everything, ask once for a word and store nothing without it. Days are days in Jakarta, and the last day is included. The command cannot approve anything until it is connected with the highest cost of P7-06, because it refuses an amount without a proven cost of one call.
+- **Commands.** `pnpm --filter @ai-hub/api real status`, `real prices` and `real approve`. The last two show everything, ask once for a word and store nothing without it. Days are days in Jakarta, and the last day is included.
 - **The mark** repeats every check under the locks, with the price and the tax of that moment. If the highest cost has grown above the reservation, nothing is sent. The adapter is told the reserved amount, and not the higher one that the person agreed to.
 - **After a stop** the engine waits one second for the cost.
 - **A stopped call whose cost nobody knows ends as failed with `UNKNOWN_USAGE`**, and `cancelRequested` still says that it was stopped. With a known cost it ends as cancelled, and with none sent it is free.
@@ -186,4 +185,5 @@ Built and tested only with a provider that is a part of the test and opens no co
 - **Real calls are not counted in the voluntary statistics**, because their consent text speaks of simulated tasks. They do not count towards the 3 unfinished tasks of a person either.
 - **Export and deletion.** An export leaves real runs out, unless it is asked with `include=real-runs`. A deletion always covers them. The amounts stay without a name, like those of simulated credits.
 - **A difference in the real amounts** stops real calls only. Simulated tasks go on.
-- **Not a part of it.** `start.ts` does not name a provider, so the routes do not exist on a server that was started normally. Whichever of P7-05 and P7-06 is merged second connects both.
+- **The connection of both parts.** Only `start.ts` can make one, with the two settings of P7-06. Without them the routes do not exist. With them, real calls are still off until an approval is written. `real approve` takes the highest cost from the price record and the entered parts, and has no way to send anything.
+- **The rehearsal** (`apps/api/test/rehearsal.test.ts`) goes the whole way with the commands, the ledger, the adapter, the transport and the key file of the product, to a pretended provider on the same computer. It searches the log, the database, the export, the pages of the administrator and the output of the commands for the key and the question. It does not show that a real provider answers in the same way.
