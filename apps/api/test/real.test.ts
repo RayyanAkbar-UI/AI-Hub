@@ -182,8 +182,6 @@ describe.skipIf(!canRunPostgres)('real answers', { timeout: 60_000 }, () => {
     const known: readonly [RealScript, Job['status'], string | undefined, number][] = [
       ['cut-off', 'completed', undefined, REAL_USED],
       ['refused', 'failed', 'PROVIDER_FAILED', REAL_USED],
-      ['report-without-end', 'failed', 'PROVIDER_FAILED', REAL_USED],
-      ['another-message', 'failed', 'PROVIDER_INVALID_RESPONSE', REAL_USED],
       ['above', 'completed', undefined, REAL_ABOVE],
     ];
     it.each(known)('the exact cost of "%s"', async (script, how, code, amount) => {
@@ -208,16 +206,27 @@ describe.skipIf(!canRunPostgres)('real answers', { timeout: 60_000 }, () => {
       }
     });
 
-    const unknown: readonly RealScript[] = [
-      'throw',
-      'two-reports',
-      'no-report',
-      'report-taken-back',
-      'text-after-report',
-      'simulated-report',
-      'invalid-event',
+    // The second part is what an administrator sees of a report that nobody may book by itself.
+    const unknown: readonly [RealScript, number | null][] = [
+      ['throw', null],
+      ['two-reports', null],
+      ['no-report', null],
+      ['report-taken-back', REAL_USED],
+      ['text-after-report', REAL_USED],
+      ['simulated-report', null],
+      ['invalid-event', null],
+      // No end, or one that does not fit.
+      ['report-without-end', REAL_USED],
+      ['report-then-throw', REAL_USED],
+      ['another-message', REAL_USED],
+      // More after the end.
+      ['end-twice', REAL_USED],
+      ['end-then-failure', REAL_USED],
+      ['end-then-report', REAL_USED],
+      ['end-then-throw', REAL_USED],
+      ['end-then-silence', REAL_USED],
     ];
-    it.each(unknown)('nothing and hold everything after "%s"', async (script) => {
+    it.each(unknown)('nothing and hold everything after "%s"', async (script, reported) => {
       const { job, events, status: after } = await finish(await ask(script));
       expect([job.status, job.error?.code]).toEqual(['failed', 'UNKNOWN_USAGE']);
       // Neither an event nor a number may look like a cost of zero.
@@ -228,6 +237,18 @@ describe.skipIf(!canRunPostgres)('real answers', { timeout: 60_000 }, () => {
         reservedMicroIdr: REAL_PER_CALL,
         held: { count: 1, amountMicroIdr: REAL_PER_CALL },
       });
+      expect(pretended.arrived).toHaveLength(1);
+      const { reservations } = LiveHeldListSchema.parse(
+        await server.admin.json('GET', '/real/held'),
+      );
+      expect(reservations.at(-1)?.reportedMicroIdr).toBe(reported);
+      // It stays so: neither the regular work nor a restart sends, books or ends it again.
+      const entries = await owner.query('SELECT * FROM real_entries ORDER BY position');
+      await server.restart();
+      expect((await owner.query('SELECT * FROM real_entries ORDER BY position')).rows).toEqual(
+        entries.rows,
+      );
+      expect((await finish(job)).events).toEqual(events);
       expect(pretended.arrived).toHaveLength(1);
     });
 
@@ -298,6 +319,17 @@ describe.skipIf(!canRunPostgres)('real answers', { timeout: 60_000 }, () => {
       expect(ended.status).toBe('cancelled');
       expect(events.slice(-2).map(({ kind }) => kind)).toEqual(['usage.reported', 'run.cancelled']);
       expect(after).toMatchObject({ settledMicroIdr: REAL_USED, reservedMicroIdr: 0 });
+    });
+
+    it('between the report and the end holds the money', async () => {
+      const job = await ask('report-then-silence');
+      await expect.poll(() => pretended.arrived.length).toBe(1);
+      await cancel(job);
+      const { job: ended, events, status: after } = await finish(job);
+      expect(ended).toMatchObject({ cancelRequested: true, error: { code: 'UNKNOWN_USAGE' } });
+      expect(chargedIn(events)).toEqual([]);
+      expect(after).toMatchObject({ settledMicroIdr: 0, reservedMicroIdr: REAL_PER_CALL });
+      expect(pretended.arrived).toHaveLength(1);
     });
 
     it('does not wait for a provider that ignores it', async () => {

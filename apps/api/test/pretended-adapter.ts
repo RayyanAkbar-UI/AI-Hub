@@ -34,6 +34,14 @@ export type RealScript =
   | 'two-reports'
   | 'no-report'
   | 'report-without-end'
+  | 'report-then-throw'
+  /** Reports, and then says nothing until it is stopped, and nothing after that. */
+  | 'report-then-silence'
+  | 'end-twice'
+  | 'end-then-failure'
+  | 'end-then-report'
+  | 'end-then-throw'
+  | 'end-then-silence'
   | 'report-taken-back'
   | 'text-after-report'
   | 'another-message'
@@ -184,6 +192,9 @@ export const createPretendedProvider = ({ callMs = 5_000 } = {}): PretendedProvi
             }
             await pretended.at('answered');
             if (script === 'report-without-end') return;
+            if (script === 'report-then-throw')
+              throw new Error(`Foreign text about ${request.prompt}`);
+            if (script === 'report-then-silence') await new Promise(() => undefined);
             if (script === 'refused') yield failed('PROVIDER_FAILED');
             else if (script === 'report-taken-back') yield failed('UNKNOWN_USAGE');
             else {
@@ -191,6 +202,12 @@ export const createPretendedProvider = ({ callMs = 5_000 } = {}): PretendedProvi
                 messageId: script === 'another-message' ? randomUUID() : messageId,
                 ...(script === 'cut-off' && { cutOff: 'output_limit' as const }),
               });
+              if (script === 'end-twice') yield event('run.completed', { messageId });
+              if (script === 'end-then-failure') yield failed('PROVIDER_FAILED');
+              if (script === 'end-then-report') yield report();
+              if (script === 'end-then-throw')
+                throw new Error(`Foreign text about ${request.prompt}`);
+              if (script === 'end-then-silence') await new Promise(() => undefined);
             }
           },
         };

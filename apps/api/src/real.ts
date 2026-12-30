@@ -143,8 +143,10 @@ const reportedIn = (details: Readonly<Record<string, unknown>>): MicroIdr | null
 export const REAL_STOP_MS = 1_000;
 
 /**
- * Reads one call to its end. Everything that does not fit together makes the cost unknown. It never
- * throws and never waits longer than `stopMs` after a stop.
+ * Reads one call to its end. A cost is only known if the whole protocol was kept: one confirmed
+ * report, then exactly one end that fits what came before, and then nothing more. Everything else
+ * makes it unknown, and a report without that is only shown to an administrator (ADR-027). It never
+ * throws, and it waits no longer than `stopMs` after a stop or after the end.
  */
 export const readRealCall = async (
   open: () => AsyncIterable<RunEvent>,
@@ -163,14 +165,30 @@ export const readRealCall = async (
   let report: Usage | undefined;
   let amount: MicroIdr | null = null;
 
-  /** With a cost that is certain, whatever else went wrong costs exactly that. */
-  const endWith = (end: RealOutcome['end']): RealOutcome =>
-    report && amount !== null
-      ? { usage: { kind: 'known', amount }, report, reported: null, end }
-      : end.kind === 'completed'
-        ? UNKNOWN
-        : { usage: { kind: 'unknown' }, reported: null, end };
   const invalid = (): RealOutcome => failed('PROVIDER_INVALID_RESPONSE', amount);
+  /** The only place that makes a cost known. */
+  const endWith = async (
+    events: AsyncIterator<RunEvent>,
+    end: RealOutcome['end'],
+  ): Promise<RealOutcome> => {
+    const closing = events.next();
+    closing.catch(() => undefined);
+    const timer = new AbortController();
+    try {
+      const last = await Promise.race([
+        closing,
+        sleep(stopMs, 'late' as const, { ref: false, signal: timer.signal }),
+      ]);
+      // An adapter that goes on after its end contradicts itself.
+      if (last === 'late' || !last.done) return invalid();
+    } finally {
+      timer.abort();
+    }
+    if (report && amount !== null) {
+      return { usage: { kind: 'known', amount }, report, reported: null, end };
+    }
+    return end.kind === 'completed' ? UNKNOWN : failed(end.code);
+  };
 
   try {
     iterator = open()[Symbol.asyncIterator]();
@@ -179,8 +197,9 @@ export const readRealCall = async (
       // Nobody may be waiting for it any more when it fails.
       next.catch(() => undefined);
       const step = await Promise.race([next, late.promise]);
-      if (step === 'late') return endWith({ kind: 'failed', code: 'UNKNOWN_USAGE' });
-      if (step.done) return endWith({ kind: 'failed', code: 'PROVIDER_FAILED' });
+      if (step === 'late') return failed('UNKNOWN_USAGE', amount);
+      // Without an end, nobody knows whether the report was the last word.
+      if (step.done) return invalid();
       const event = RunEventSchema.safeParse(step.value);
       if (!event.success) return invalid();
       const { kind, payload } = event.data;
@@ -206,16 +225,14 @@ export const readRealCall = async (
         }
         case 'run.completed': {
           const { messageId, cutOff } = payload;
-          if (messageId === null || messageId !== answerId) {
-            return endWith({ kind: 'failed', code: 'PROVIDER_INVALID_RESPONSE' });
-          }
-          return endWith({ kind: 'completed', messageId, cutOff });
+          if (messageId === null || messageId !== answerId) return invalid();
+          return await endWith(iterator, { kind: 'completed', messageId, cutOff });
         }
         case 'run.failed': {
           const { code, details } = payload.error;
           // The provider takes its own report back.
           if (code === 'UNKNOWN_USAGE') return failed(code, reportedIn(details) ?? amount);
-          return endWith({ kind: 'failed', code });
+          return await endWith(iterator, { kind: 'failed', code });
         }
         default:
           return invalid();
@@ -223,7 +240,7 @@ export const readRealCall = async (
     }
   } catch {
     // An error can repeat the question, so nothing of it gets any further.
-    return endWith({ kind: 'failed', code: 'PROVIDER_FAILED' });
+    return failed('PROVIDER_FAILED', amount);
   } finally {
     signal.removeEventListener('abort', onAbort);
     // An adapter that never settles must not hold the task.
