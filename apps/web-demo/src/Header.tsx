@@ -1,10 +1,19 @@
-import { Coins, Menu, WifiOff } from 'lucide-react';
+import { Banknote, Coins, Menu, WifiOff } from 'lucide-react';
 import { useSyncExternalStore } from 'react';
 import { usePreferences } from './preferences.tsx';
 import { LanguageChoice, ThemeChoice } from './Segmented.tsx';
 
-export const ModeBadge = () => {
+/** Of what is on the screen. Real answers never stand under the badge of a simulation. */
+export const ModeBadge = ({ isReal = false }: { readonly isReal?: boolean }) => {
   const { t } = usePreferences();
+  if (isReal) {
+    return (
+      <span className="badge badge-real">
+        <Banknote size={14} aria-hidden="true" />
+        {t('real.headerBadge')}
+      </span>
+    );
+  }
   return (
     <span className="badge">
       <span className="badge-dot" aria-hidden="true" />
@@ -27,12 +36,15 @@ export const Header = ({
   showLanguage,
   railOpen,
   onToggleRail,
+  isReal,
 }: {
   readonly credits: number | null;
   /** False while the introduction shows the language selector itself. */
   readonly showLanguage: boolean;
   readonly railOpen: boolean;
   readonly onToggleRail: () => void;
+  /** The screen shows a real answer or the form for one. */
+  readonly isReal: boolean;
 }) => {
   const { t } = usePreferences();
   const online = useSyncExternalStore(subscribeToNetwork, () => navigator.onLine);
@@ -51,7 +63,7 @@ export const Header = ({
         <Menu size={20} aria-hidden="true" />
       </button>
       <span className="wordmark">AI Hub</span>
-      <ModeBadge />
+      <ModeBadge isReal={isReal} />
       {!online && (
         <span className="badge badge-neutral">
           <WifiOff size={14} aria-hidden="true" />

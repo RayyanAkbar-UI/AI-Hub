@@ -21,6 +21,7 @@ import {
 import { useState } from 'react';
 import { Modal, ConfirmDialog } from './Modal.tsx';
 import { usePreferences } from './preferences.tsx';
+import { isRealConversation } from './real-answers.ts';
 import type { ExtraPage } from './extension.ts';
 import { newTaskHref, routeHref, type Route, type TaskView } from './route.ts';
 
@@ -74,7 +75,7 @@ export const ConversationList = ({
   return (
     <>
       <ul className="conversation-list">
-        {newestFirst(conversations).map(({ id, title }) => {
+        {newestFirst(conversations).map(({ id, title, mode }) => {
           const name = title.trim() === '' ? t('history.untitled') : title;
           return (
             <li key={id}>
@@ -84,6 +85,7 @@ export const ConversationList = ({
                 aria-current={id === currentId ? 'page' : undefined}
               >
                 <span>{name}</span>
+                {mode === 'live' && <strong className="badge badge-real">{t('real.badge')}</strong>}
               </a>
               <button
                 type="button"
@@ -104,6 +106,9 @@ export const ConversationList = ({
           body={
             <>
               <p>{t('history.deleteBody')}</p>
+              {isRealConversation(conversations.find(({ id }) => id === asked)) && (
+                <p>{t('real.deleteCost')}</p>
+              )}
               {lostRuns.length > 0 && (
                 <p>
                   {t('workflow.withConversation', {

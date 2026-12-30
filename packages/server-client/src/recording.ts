@@ -1,4 +1,5 @@
 import {
+  microIdr,
   simulatedCredits,
   type ContentPart,
   type Locale,
@@ -8,16 +9,17 @@ import {
 } from '@ai-hub/contracts';
 import { toolSummary } from '@ai-hub/fixtures';
 import { createTranslator } from '@ai-hub/i18n';
-import {
-  createTaskRecord,
-  planTask,
-  type RecordedAnswer,
-  type TaskRecord,
-} from '@ai-hub/orchestrator';
+import type { AnswerRecord } from '@ai-hub/mock-client/local-state';
+import { createTaskRecord, planTask } from '@ai-hub/orchestrator';
 
 const ANY_PRICE = {
   priceVersion: 'none',
   charge: { kind: 'simulated', simulatedCredits: simulatedCredits(0) },
+} as const;
+/** For the plan only. What a real answer has cost comes from the server, or nobody knows it. */
+const ANY_REAL_PRICE = {
+  priceVersion: 'none',
+  charge: { kind: 'real', currency: 'IDR', amountMicroIdr: microIdr(0) },
 } as const;
 
 /**
@@ -67,9 +69,9 @@ export const recordRun = (
   events: readonly RunEvent[],
   locale: Locale,
   newId: () => Uuid,
-): Pick<TaskRecord, 'answers' | 'citations'> => {
+): AnswerRecord => {
   // Only for the answers. The price does not matter here, and this page may not know every model.
-  const plan = planTask(request, () => ANY_PRICE);
+  const plan = planTask(request, () => (request.mode === 'live' ? ANY_REAL_PRICE : ANY_PRICE));
   const known = new Set<Uuid>();
   const answerIds = plan.answers.map(({ modelId, stage }) => {
     const id = events.flatMap(({ kind, payload }) => {
@@ -102,10 +104,12 @@ export const recordRun = (
   }
   const isComplete = events.some(({ kind }) => kind === 'run.completed');
   const total = events.find((event) => event.kind === 'usage.reported')?.payload.usage.totalCharge;
-  const answers = (): readonly RecordedAnswer[] =>
+  const cutOff = events.find((event) => event.kind === 'run.completed')?.payload.cutOff;
+  const answers = (): ReturnType<AnswerRecord['answers']> =>
     record.answers().map(({ charge: own, ...answer }) => {
       const charge = plan.answers.length === 1 ? total : own;
-      return { ...answer, ...(isComplete && own && charge && { charge }) };
+      if (!isComplete || !own || !charge) return answer;
+      return { ...answer, charge, ...(cutOff && { cutOff }) };
     });
   const citations = () => record.citations();
   const missed = openAction(events, locale);

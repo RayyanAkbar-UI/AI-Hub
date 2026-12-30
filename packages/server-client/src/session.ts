@@ -565,6 +565,7 @@ export const createServerSession = (options: SessionOptions): ServerSession => {
     leaveIfDeleted();
     void check();
     void clientOf()?.refreshCredits();
+    void clientOf()?.real.refresh();
     void clientOf()?.refreshLibrary();
   });
 

@@ -1,6 +1,7 @@
-import type { CreditStatement, Job, Uuid } from '@ai-hub/contracts';
+import type { CreditStatement, Job, MicroIdr, Uuid } from '@ai-hub/contracts';
 import type { LucideIcon } from 'lucide-react';
 import type { ComponentType, ReactNode } from 'react';
+import type { RealService, RealView } from './real-answers.ts';
 import type { ExtraView } from './route.ts';
 
 /** What the ledger of the service says about one run. */
@@ -35,21 +36,26 @@ export interface RunService {
   readonly creditsOf: (runId: Uuid) => Promise<RunCredits | null>;
   /** The run that has begun although its start failed in this browser. */
   readonly runBehind: (error: unknown) => Uuid | null;
+  /** Questions to a real provider. Whether one may be asked now is a matter of `Extension.real`. */
+  readonly real: RealService;
   /** Finds the runs that began before this page was loaded. */
   readonly restore: () => Promise<{
     readonly run: {
       readonly job: Job;
       readonly modelId: string;
       readonly questionId: Uuid;
+      /** The accepted cost of a real answer. Null for a simulated one. */
+      readonly highest: MicroIdr | null;
     } | null;
     readonly hasLostStart: boolean;
+    readonly hasLostReal: boolean;
   }>;
 }
 
 export interface ExtraPage {
   readonly view: ExtraView;
   readonly icon: LucideIcon;
-  readonly label: 'nav.credits' | 'nav.account' | 'nav.feedback' | 'nav.admin';
+  readonly label: 'nav.credits' | 'nav.account' | 'nav.feedback' | 'nav.admin' | 'nav.real';
   readonly content: ReactNode;
 }
 
@@ -72,6 +78,8 @@ export interface Extension {
   readonly estimateKey: string;
   /** The person has just signed in, and what had the focus is gone. */
   readonly takesFocus: boolean;
+  /** Null while nothing on the page may speak of real answers. */
+  readonly real: RealView | null;
   /** Takes text from the browser extension. */
   readonly selection?: ComponentType<SelectionProps>;
 }

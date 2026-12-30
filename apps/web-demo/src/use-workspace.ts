@@ -7,6 +7,7 @@ import {
   type Estimate,
   type Instruction,
   type LocalState,
+  type MicroIdr,
   type Locale,
   type ModelDescriptor,
   type RunEvent,
@@ -23,6 +24,15 @@ import type { RunCredits, RunService, StoredSpace } from './extension.ts';
 import { saveFile } from './files.ts';
 import { activeConsentOf, checkRoom, CONSENT_VERSION, type UploadProblem } from './memory.ts';
 import { openActionOf, type OpenAction } from './open-action.ts';
+import {
+  buildRealRequest,
+  highestCostOf,
+  realOutcomeOf,
+  realReasonOf,
+  type RealOutcome,
+  type RealQuestion,
+  type RealReason,
+} from './real-answers.ts';
 import { applyRunEvent, newRun, textOf, type ActiveRun } from './run-view.ts';
 import {
   chosenModel,
@@ -107,6 +117,16 @@ export type Notice =
       readonly credits: RunCredits | null;
       readonly openAction: OpenAction | null;
     }
+  /** The end of a real answer, with its cost or why nobody knows it. Never in credits. */
+  | (RealOutcome & {
+      readonly kind: 'real_ended';
+      /** The answer could not be stored in this browser. */
+      readonly failure: Extract<Notice, { readonly kind: 'error' }> | null;
+    })
+  /** Nothing was sent. */
+  | { readonly kind: 'real_refused'; readonly reason: RealReason }
+  /** Nobody can say here whether the last real question was sent. */
+  | { readonly kind: 'real_lost' }
   | { readonly kind: 'cancelled'; readonly reason: CancelReason }
   | { readonly kind: SimpleNotice }
   | { readonly kind: 'reset_elsewhere'; readonly taskStopped: boolean }
@@ -140,6 +160,13 @@ export interface StartInput {
   readonly onAccepted: (conversationId: Uuid, questionId: Uuid | null) => void;
   /** Called if AI Hub suggests another model by now. The task did not start. */
   readonly onSuggestionChanged?: () => void;
+}
+
+export interface RealStartInput {
+  readonly question: RealQuestion;
+  readonly uiLocale: Locale;
+  /** Called once the question is accepted, with the new conversation that it began. */
+  readonly onAccepted: (conversationId: Uuid, questionId: Uuid | null) => void;
 }
 
 export interface NoteInput {
@@ -202,6 +229,10 @@ export interface Workspace {
   readonly clearNotice: () => void;
   readonly setDraft: (change: DraftChange) => void;
   readonly start: (input: StartInput) => Promise<void>;
+  /** What a real question costs at most. Fails if it may not be asked. */
+  readonly quoteReal: (question: RealQuestion, uiLocale: Locale) => Promise<MicroIdr>;
+  /** Sends one real question. Only after the person has accepted its highest cost. */
+  readonly startReal: (input: RealStartInput) => Promise<void>;
   readonly stop: () => void;
   /** Absent if the running task cannot be paused, or if there is none. */
   readonly pausing?:
@@ -495,37 +526,55 @@ export const useWorkspace = (
 
   /** Shows a run until it ends, and then tells how it did. */
   const follow = useCallback(
-    async (task: Task, begun: ActiveRun & { readonly runId: Uuid }): Promise<void> => {
+    async (
+      task: Task,
+      begun: ActiveRun & { readonly runId: Uuid },
+      /** What was reserved for a real answer. Null for a simulated one. */
+      highest: MicroIdr | null = null,
+    ): Promise<void> => {
       const isCurrent = (): boolean => activeTask.current === task;
       let live: ActiveRun = begun;
       let charged = 0;
       const events: RunEvent[] = [];
       let ending: Exclude<RunEnding, 'not_stored'> = { kind: 'error', code: 'unexpected' };
-      for await (const event of client.subscribe(begun.runId)) {
-        if (!isCurrent()) return;
-        events.push(event);
-        live = applyRunEvent(live, event);
-        setRun(live);
-        switch (event.kind) {
-          case 'usage.reported':
-            charged = simulatedAmount(event.payload.usage.totalCharge);
-            break;
-          case 'run.completed':
-            ending = 'completed';
-            break;
-          case 'run.cancelled':
-            ending = event.payload.reason;
-            break;
-          case 'run.failed':
-            ending = errorNotice(new AiHubError(event.payload.error), 'unexpected');
-            break;
+      let failure: Extract<Notice, { readonly kind: 'error' }> | null = null;
+      try {
+        for await (const event of client.subscribe(begun.runId)) {
+          if (!isCurrent()) return;
+          events.push(event);
+          live = applyRunEvent(live, event);
+          setRun(live);
+          switch (event.kind) {
+            case 'usage.reported':
+              charged = simulatedAmount(event.payload.usage.totalCharge);
+              break;
+            case 'run.completed':
+              ending = 'completed';
+              break;
+            case 'run.cancelled':
+              ending = event.payload.reason;
+              break;
+            case 'run.failed':
+              ending = errorNotice(new AiHubError(event.payload.error), 'unexpected');
+              break;
+          }
         }
+      } catch (error) {
+        // A real answer that this browser could not store has a cost all the same.
+        if (highest === null || events.length === 0) throw error;
+        failure = errorNotice(error, 'storage');
       }
       try {
         // Fails if the partial answer could not be stored.
         await task.stopping;
       } catch (error) {
-        ending = errorNotice(error, 'storage');
+        failure = errorNotice(error, 'storage');
+        ending = failure;
+      }
+      if (highest !== null) {
+        const outcome = realOutcomeOf(events, { highest, wasStopped: task.stopRequested });
+        if (isCurrent()) setNotice({ kind: 'real_ended', ...outcome, failure });
+        return;
       }
       let outcome: Notice;
       if (service) outcome = await withCredits(begun.runId, ending, openActionOf(events));
@@ -543,12 +592,13 @@ export const useWorkspace = (
     if (!service || !isLoaded) return;
     let ignore = false;
     const resume = async (): Promise<void> => {
-      const { run: found, hasLostStart } = await service.restore();
+      const { run: found, hasLostStart, hasLostReal } = await service.restore();
       if (ignore) return;
-      if (hasLostStart) setNotice({ kind: 'not_started' });
+      if (hasLostReal) setNotice({ kind: 'real_lost' });
+      else if (hasLostStart) setNotice({ kind: 'not_started' });
       // The person was faster. The run still goes on, and its answer appears when it is stored.
       if (!found || activeTask.current) return;
-      const { job, modelId, questionId } = found;
+      const { job, modelId, questionId, highest } = found;
       const task: Task = {
         isTemporary: false,
         runId: job.id,
@@ -557,10 +607,16 @@ export const useWorkspace = (
       };
       activeTask.current = task;
       const conversationId = job.conversationId ?? null;
-      const live = { ...newRun(modelId, job.type), runId: job.id, conversationId, questionId };
+      const mode = highest === null ? 'mock' : 'live';
+      const live = {
+        ...newRun(modelId, job.type, mode),
+        runId: job.id,
+        conversationId,
+        questionId,
+      };
       setRun(live);
       try {
-        await follow(task, live);
+        await follow(task, live, highest);
       } finally {
         if (activeTask.current === task) {
           activeTask.current = null;
@@ -701,6 +757,116 @@ export const useWorkspace = (
     [client, service, models, cancelTask, changeDraft, changeTemporaryDraft, follow, withCredits],
   );
 
+  const quoteReal = useCallback(
+    async (question: RealQuestion, uiLocale: Locale): Promise<MicroIdr> => {
+      const epoch = screen.current?.state.epoch;
+      if (!service || epoch === undefined) throw new Error('There is nothing to ask');
+      const request = buildRealRequest(question, uiLocale);
+      const highest = highestCostOf(await service.real.estimate({ request, epoch }));
+      if (highest === null) throw new Error('The estimate is not in real money');
+      return highest;
+    },
+    [service],
+  );
+
+  const startReal = useCallback(
+    async ({ question, uiLocale, onAccepted }: RealStartInput): Promise<void> => {
+      if (!service || activeTask.current || resetting.current) return;
+      if (readError.current) {
+        setNotice(readError.current);
+        client.loadState().catch(() => undefined);
+        return;
+      }
+      if (!screen.current) return;
+      const { state: current, draft: submitted } = screen.current;
+      const { epoch } = current;
+      const { prompt, modelId, accepted } = question;
+      const task: Task = {
+        isTemporary: false,
+        runId: null,
+        stopRequested: false,
+        stopping: null,
+      };
+      const isCurrent = (): boolean => activeTask.current === task;
+      activeTask.current = task;
+      setNotice(null);
+      const hasStopped = (): boolean => task.stopRequested;
+      setRun(newRun(modelId, 'ask', 'live'));
+      let isSent = false;
+      try {
+        let request = buildRealRequest(question, uiLocale);
+        let estimate = await service.real.estimate({ request, epoch });
+        let highest = highestCostOf(estimate);
+        if (highest !== null && highest < accepted) {
+          // Less than the person has accepted. The request names what is really reserved, so that
+          // this amount is known even after the page was closed.
+          request = buildRealRequest({ ...question, accepted: highest }, uiLocale);
+          estimate = await service.real.estimate({ request, epoch });
+          highest = highestCostOf(estimate);
+        }
+        if (!isCurrent()) return;
+        // The service has checked this too. Without an amount in real money, nobody has accepted it.
+        if (highest === null || highest > accepted) {
+          setNotice({ kind: 'real_refused', reason: 'above_accepted' });
+          return;
+        }
+        if (hasStopped()) {
+          setNotice({
+            kind: 'real_ended',
+            ending: 'stopped',
+            cost: { kind: 'none' },
+            failure: null,
+          });
+          return;
+        }
+        isSent = true;
+        const isDraft = submitted.text.trim() === prompt;
+        const job = await service.real.start({
+          request,
+          estimateId: estimate.estimateId,
+          epoch,
+          draftEditId: isDraft ? submitted.editId : crypto.randomUUID(),
+        });
+        if (!isCurrent()) return;
+        task.runId = job.id;
+        const { state: next, draft: shown } = screen.current;
+        if (isDraft && shown.editId === submitted.editId) changeDraft({ ...shown, text: '' });
+        const conversationId = job.conversationId ?? null;
+        // A real question is the first one of its conversation.
+        const questionId =
+          next.messages.find(
+            (message) => message.role === 'user' && message.conversationId === conversationId,
+          )?.id ?? null;
+        const live = {
+          ...newRun(modelId, 'ask', 'live'),
+          runId: job.id,
+          conversationId,
+          questionId,
+        };
+        setRun(live);
+        if (conversationId) onAccepted(conversationId, questionId);
+        if (task.stopRequested) cancelTask(task);
+        await follow(task, live, highest);
+      } catch (error) {
+        if (!isCurrent()) return;
+        const reason = realReasonOf(error);
+        const hasNoAnswer = error instanceof AiHubError && error.data.code === 'SERVER_FAILED';
+        if (service.runBehind(error) !== null) {
+          const cost = { kind: 'unclear' } as const;
+          setNotice({ kind: 'real_ended', ending: 'not_stored', cost, failure: null });
+        } else if (reason) setNotice({ kind: 'real_refused', reason });
+        else
+          setNotice(isSent && hasNoAnswer ? { kind: 'real_lost' } : errorNotice(error, 'storage'));
+      } finally {
+        if (isCurrent()) {
+          activeTask.current = null;
+          setRun(null);
+        }
+      }
+    },
+    [client, service, cancelTask, changeDraft, follow],
+  );
+
   const stop = useCallback((): void => {
     if (!activeTask.current) return;
     activeTask.current.stopRequested = true;
@@ -824,7 +990,11 @@ export const useWorkspace = (
         if (done && screen.current.state.epoch === epoch) {
           // If the change also ended a running task, that message says more.
           setNotice((current) =>
-            current?.kind === 'cancelled' || current?.kind === 'ended' ? current : { kind: done },
+            current?.kind === 'cancelled' ||
+            current?.kind === 'ended' ||
+            current?.kind === 'real_ended'
+              ? current
+              : { kind: done },
           );
         }
         return true;
@@ -1045,6 +1215,8 @@ export const useWorkspace = (
     clearNotice,
     setDraft,
     start,
+    quoteReal,
+    startReal,
     stop,
     pausing,
     decide,

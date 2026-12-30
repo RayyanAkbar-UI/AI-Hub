@@ -6,7 +6,9 @@ import type {
   AnswerStage,
   LocalState,
   Message,
+  MicroIdr,
   RunEvent,
+  RunMode,
   SourceCheck,
   TaskType,
   UsedContext,
@@ -43,6 +45,8 @@ export interface ActiveRun {
   readonly questionId: Uuid | null;
   readonly modelId: string;
   readonly taskType: TaskType;
+  /** `live` is a real answer, which costs real money. */
+  readonly mode: RunMode;
   readonly lastSeq: number;
   readonly answers: readonly LiveAnswer[];
   readonly steps: readonly LiveStep[];
@@ -61,12 +65,17 @@ export interface ActiveRun {
   readonly usedContext: readonly UsedContext[] | null;
 }
 
-export const newRun = (modelId: string, taskType: TaskType = 'ask'): ActiveRun => ({
+export const newRun = (
+  modelId: string,
+  taskType: TaskType = 'ask',
+  mode: RunMode = 'mock',
+): ActiveRun => ({
   runId: null,
   conversationId: null,
   questionId: null,
   modelId,
   taskType,
+  mode,
   lastSeq: 0,
   answers: [],
   steps: [],
@@ -204,6 +213,10 @@ export const visibleRun = (
     artifacts: run.artifacts.filter(({ id }) => !shown.has(id)),
   };
 };
+
+/** The cost of a real answer. Null if it is not stored with it, which never means nothing. */
+export const realCostIn = ({ charge }: Pick<Message, 'charge'>): MicroIdr | null =>
+  charge?.kind === 'real' ? charge.amountMicroIdr : null;
 
 /** Null if the cost is not known. Real money is never shown as credits. */
 export const creditsIn = ({ charge }: Pick<Message, 'charge'>): number | null =>

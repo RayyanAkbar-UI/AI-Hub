@@ -1531,4 +1531,159 @@ export const en = {
     'The server does not delete the conversations, workflows and schedules in this browser. You can delete them yourself.',
   'server.localPast':
     'The access of an account ended long ago, and the server should have deleted that account after {time}. The conversations and other data of that account are still in this browser.',
+  // Real AI answers (P7-07). Only the page of the server shows them.
+  'nav.real': 'Real AI',
+  'real.title': 'Real AI answers',
+  'real.intro':
+    'Here you can see whether a real question can be asked and how much real money was used. All other tasks in AI Hub stay simulated.',
+  'real.stateTitle': 'Current state',
+  'real.on': 'On. A real question can be asked.',
+  'real.off': 'Off. No real question can be asked now.',
+  'real.provider': 'Provider',
+  'real.firstDay': 'First day',
+  'real.lastDay': 'Last day',
+  'real.day': '{day} (Jakarta time)',
+  'real.limit': 'Approved amount',
+  'real.used': 'Already used',
+  'real.reserved': 'Reserved',
+  'real.held': 'Part of it whose cost is not known yet',
+  'real.heldCount':
+    '{amount} for {count, plural, one {{count, number} question} other {{count, number} questions}}',
+  'real.left': 'Still available',
+  'real.calls': 'Questions already sent',
+  'real.callsOf': '{used, number} of at most {limit, number}',
+  'real.moneyNote':
+    'All amounts on this page are real money in rupiah. Demo credits are not part of them.',
+  'real.fixed':
+    'An approval can only be made on the server computer. This page cannot make, raise or extend one.',
+  'real.askLink': 'Ask a real question',
+  'real.openPage': 'Open the Real AI page',
+  'real.reason.not_configured':
+    'The server was not started for real AI, or its key cannot be used. The person who runs the server has to check this on the server computer.',
+  'real.reason.not_approved':
+    'There is no approval to use real money yet. It has to be made on the server computer.',
+  'real.reason.stopped':
+    'This approval was ended and cannot be used again. To go on, a new approval has to be made on the server computer.',
+  'real.reason.ledger_mismatch':
+    "The records of real money do not match, or the provider billed more than was reserved. An administrator has to compare them with the provider's bill.",
+  'real.reason.paused':
+    'All new tasks are paused, simulated ones too. Wait until an administrator ends the pause.',
+  'real.reason.outside_period':
+    'It is outside the approved time, or the time left is too short for one question. See the first and last day on the Real AI page.',
+  'real.reason.calls_used':
+    'All approved questions have been used. To go on, a new approval has to be made on the server computer.',
+  'real.reason.amount_used':
+    'The whole approved amount is used or reserved. If a cost is not known yet, an administrator can book its bill. If there is none, a new approval has to be made on the server computer.',
+  'real.reason.price_incomplete':
+    'The price, the exchange rate or the tax is missing or too old. It has to be updated on the server computer.',
+  'real.reason.cost_not_bounded':
+    'The highest cost of this model cannot be proven, so nothing is sent. The model and its price have to be checked on the server computer.',
+  'real.reason.busy':
+    'Another real question is still running. Wait until it has finished, then try again.',
+  'real.reason.other_account':
+    'This account cannot ask real questions. Simulated tasks still work.',
+  'real.reason.other_model':
+    'The approved model has changed, so nothing was sent. Check the cost once more.',
+  'real.reason.above_accepted':
+    'The highest cost is now above what you accepted, so nothing was sent. Check the new cost before you send the question.',
+  'real.reason.above_remaining':
+    'The highest cost of one question is above what is left of the approved amount, so nothing was sent. If a cost is not known yet, an administrator can book its bill. If there is none, a new approval has to be made on the server computer.',
+  'real.choice': 'Kind of answer',
+  'real.choiceSimulated': 'Simulated',
+  'real.choiceReal': 'Real AI',
+  'real.choiceHint':
+    'Real AI uses real money. This choice goes back to simulated after one question and when the page is reloaded.',
+  'real.notice':
+    'Real AI mode: this question will be sent over the internet and paid for with real money.',
+  'real.sent':
+    'Only this question goes to {provider} in the USA, with the fixed rules of AI Hub that are the same for every question. No file, note, web page, custom instruction or earlier message is sent.',
+  'real.kept': '{provider} may keep it for up to 30 days to check for abuse.',
+  'real.unavailable':
+    'Not available with real AI: files, projects, notes, custom instructions, answer checks, comparisons, the AI council, workflows and tools.',
+  'real.leftOut':
+    'The other choices you made for the simulation are not sent. They are still there when you go back to simulated.',
+  'real.question': 'Your question for real AI',
+  'real.newConversation': 'Every real question starts a new conversation.',
+  'real.check': 'Check the cost',
+  'real.confirmTitle': 'Send this question to {provider}?',
+  'real.confirmHighest': 'Highest cost: {amount}',
+  'real.confirmUsual':
+    'The real cost is usually much lower. The highest cost stays reserved until the real one is known.',
+  'real.confirmStop': 'If you stop the answer, it may still cost money.',
+  'real.send': 'Send, at most {amount}',
+  'real.running': 'The real question is being answered…',
+  'real.stop': 'Stop the answer',
+  'real.stopNote':
+    'Stopping may not stop the cost, because the provider may already have the question.',
+  'real.badge': 'Real AI',
+  'real.headerBadge': 'Real AI · real money',
+  'real.conversation':
+    'The answer in this conversation comes from real AI and was paid for with real money. AI answers can be wrong, so check what matters.',
+  'real.oneQuestion': 'This conversation holds one real question. To ask again, start a new task.',
+  'real.cost': 'Cost {amount}',
+  'real.costNotHere':
+    'The cost of this question is not recorded here and may not be zero. The Real AI page shows what was used and reserved.',
+  'real.cutOff':
+    'This answer is not complete. The AI stopped because the answer reached the greatest length.',
+  'real.ended.completed': 'The real answer is finished.',
+  'real.ended.cutOff': 'The real answer ended before it was complete.',
+  'real.ended.stopped': 'The real answer was stopped.',
+  'real.ended.deleted': 'The conversation was deleted, so the real answer was stopped.',
+  'real.ended.timedOut': 'The provider did not finish the answer in time.',
+  'real.ended.off': 'The real answer was stopped, because the use of real money was ended.',
+  'real.ended.failed': 'The provider gave no complete answer.',
+  'real.ended.notStored':
+    'The question could not be stored in this browser, so the real answer was stopped.',
+  'real.costKnown': 'It really cost {amount}.',
+  'real.costUnknown':
+    'The cost is not known yet. {amount} stays reserved until an administrator books the bill.',
+  'real.costNone': 'The question was not sent to the provider, so it cost nothing.',
+  'real.costUnclear': 'The cost is not certain and may not be zero. See the Real AI page.',
+  'real.lostStart':
+    'It is not certain whether the last real question was sent. See the number of questions and the reserved money on the Real AI page before you ask again.',
+  'real.endTitle': 'End the approval',
+  'real.endBody': 'Once it is ended, no real question can start under this approval again.',
+  'real.endAsk': 'End this approval for good?',
+  'real.endWhat':
+    'A real question that is running is stopped, but it may still cost money. This applies at once and cannot be undone.',
+  'real.endConfirm': 'End for good',
+  'real.endDone': 'The approval was ended for good.',
+  'real.endUnsure':
+    'The server has not confirmed that this approval has ended. Try again until this page shows it.',
+  'real.heldTitle': 'Costs that are not known yet',
+  'real.heldIntro':
+    "The cost of these questions is not certain, so their highest cost stays reserved. The provider's records are in dollars: read the amount there, convert it to rupiah with the exchange rate, fee and tax that were entered on the server computer, then book it here. The server does not guess.",
+  'real.heldNone': 'There is no cost to book.',
+  'real.heldItem': '{amount} reserved since {time}',
+  'real.heldReported': 'The provider named {amount}, but that amount is not certain.',
+  'real.heldNotReported': 'The provider named no usable amount.',
+  'real.heldEarlier': 'This question belongs to an earlier approval.',
+  'real.billed': 'Real bill in rupiah',
+  'real.billedHint':
+    'Write the number without thousands separators. Use a point for fractions, for example 18.25.',
+  'real.billedInvalid':
+    'This amount cannot be read. Write a number without thousands separators, for example 1250 or 18.25.',
+  'real.settle': 'Book the bill',
+  'real.settleAsk': 'Book this bill?',
+  'real.settleWhat':
+    '{billed} is booked as used money, and {left} is no longer reserved. This cannot be changed again.',
+  'real.settleZero':
+    "You are booking that this question cost nothing. Do this only if the provider's records show it.",
+  'real.settleAbove':
+    '{billed} is more than the {amount} that was reserved. The full amount is booked all the same, and the current approval ends at once and for good. This cannot be changed again.',
+  'real.settleDone': 'The bill was booked.',
+  'real.settleGone':
+    'Nothing was booked now. This bill was already booked with another amount or is no longer reserved.',
+  'real.exportNotice':
+    'The answer in this file comes from real AI and was paid for with real money.',
+  'real.exportAnswer': 'Real AI answer from {model}',
+  'real.exportAccount': 'The file also has the real AI answers and their cost in rupiah.',
+  'real.deleteCost': 'Deleting the conversation does not bring back real money that was used.',
+  'real.deleteKept': 'The records of real money also stay on the server, without your name.',
+  'real.settingsState': 'Depends on the approval, see the Real AI page',
+  'real.settingsProviders':
+    'Only a question that you ask with the choice Real AI is sent to the approved provider. All other answers are simulated and nothing of them is sent.',
+  'real.aboutStorage':
+    'The conversations, drafts, workflows, schedules and preferences of this account are stored in this browser without encryption, also after you sign out. The local server on this computer stores the account, projects, notes, files, custom instructions, answers, credits and the records of real money. Of your tasks, only questions for real AI are sent to the internet. If you use your voice, the explanation shown before you speak applies.',
+  'real.aboutMoney': 'Demo credits have no monetary value and cannot pay for real AI.',
 } as const satisfies MessageCatalog;

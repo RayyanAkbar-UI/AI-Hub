@@ -1533,4 +1533,159 @@ export const id = {
     'Percakapan, alur kerja, dan jadwal di peramban ini tidak ikut dihapus oleh server. Anda dapat menghapusnya sendiri.',
   'server.localPast':
     'Akses sebuah akun sudah lama berakhir, dan server seharusnya sudah menghapus akun itu setelah {time}. Percakapan dan data lain akun itu masih ada di peramban ini.',
+  // Real AI answers (P7-07). Only the page of the server shows them.
+  'nav.real': 'AI sungguhan',
+  'real.title': 'Jawaban AI sungguhan',
+  'real.intro':
+    'Di sini Anda melihat apakah pertanyaan sungguhan dapat diajukan dan berapa uang sungguhan yang terpakai. Semua tugas lain di AI Hub tetap simulasi.',
+  'real.stateTitle': 'Keadaan sekarang',
+  'real.on': 'Aktif. Pertanyaan sungguhan dapat diajukan.',
+  'real.off': 'Tidak aktif. Pertanyaan sungguhan tidak dapat diajukan sekarang.',
+  'real.provider': 'Penyedia',
+  'real.firstDay': 'Hari pertama',
+  'real.lastDay': 'Hari terakhir',
+  'real.day': '{day} (waktu Jakarta)',
+  'real.limit': 'Jumlah yang disetujui',
+  'real.used': 'Sudah terpakai',
+  'real.reserved': 'Ditahan',
+  'real.held': 'Di antaranya dengan biaya yang belum diketahui',
+  'real.heldCount': '{amount} untuk {count, plural, other {{count, number} pertanyaan}}',
+  'real.left': 'Sisa yang masih dapat dipakai',
+  'real.calls': 'Pertanyaan yang sudah dikirim',
+  'real.callsOf': '{used, number} dari paling banyak {limit, number}',
+  'real.moneyNote':
+    'Semua jumlah di halaman ini adalah uang sungguhan dalam rupiah. Kredit demo tidak ikut dihitung.',
+  'real.fixed':
+    'Persetujuan hanya dapat dibuat di komputer server. Halaman ini tidak dapat membuat, menaikkan, atau memperpanjangnya.',
+  'real.askLink': 'Ajukan pertanyaan sungguhan',
+  'real.openPage': 'Buka halaman AI sungguhan',
+  'real.reason.not_configured':
+    'Server tidak dijalankan untuk AI sungguhan, atau kuncinya tidak dapat dipakai. Orang yang mengurus server perlu memeriksanya di komputer server.',
+  'real.reason.not_approved':
+    'Belum ada persetujuan untuk memakai uang sungguhan. Persetujuan perlu dibuat di komputer server.',
+  'real.reason.stopped':
+    'Persetujuan ini sudah diakhiri dan tidak dapat dipakai lagi. Untuk melanjutkan, persetujuan baru perlu dibuat di komputer server.',
+  'real.reason.ledger_mismatch':
+    'Catatan uang sungguhan tidak cocok, atau penyedia menagih lebih dari yang ditahan. Pengelola perlu membandingkan catatan ini dengan tagihan penyedia.',
+  'real.reason.paused':
+    'Semua tugas baru sedang dijeda, termasuk simulasi. Tunggu sampai pengelola mengakhiri jeda.',
+  'real.reason.outside_period':
+    'Sekarang di luar waktu yang disetujui, atau sisa waktunya terlalu singkat untuk satu pertanyaan. Lihat hari pertama dan terakhir di halaman AI sungguhan.',
+  'real.reason.calls_used':
+    'Semua pertanyaan yang disetujui sudah dipakai. Untuk melanjutkan, persetujuan baru perlu dibuat di komputer server.',
+  'real.reason.amount_used':
+    'Seluruh jumlah yang disetujui sudah terpakai atau ditahan. Jika ada biaya yang belum diketahui, pengelola dapat membukukan tagihannya. Jika tidak ada, persetujuan baru perlu dibuat di komputer server.',
+  'real.reason.price_incomplete':
+    'Harga, kurs, atau pajak belum lengkap atau sudah terlalu lama. Data itu perlu diperbarui di komputer server.',
+  'real.reason.cost_not_bounded':
+    'Biaya tertinggi untuk model ini tidak dapat dipastikan, jadi tidak ada yang dikirim. Model dan harganya perlu diperiksa di komputer server.',
+  'real.reason.busy':
+    'Pertanyaan sungguhan lain masih berjalan. Tunggu sampai selesai, lalu coba lagi.',
+  'real.reason.other_account':
+    'Akun ini tidak dapat mengajukan pertanyaan sungguhan. Simulasi tetap dapat dipakai.',
+  'real.reason.other_model':
+    'Model yang disetujui telah berubah, jadi tidak ada yang dikirim. Periksa biayanya sekali lagi.',
+  'real.reason.above_accepted':
+    'Biaya tertinggi sekarang lebih besar daripada yang Anda setujui, jadi tidak ada yang dikirim. Periksa biaya yang baru sebelum mengirim.',
+  'real.reason.above_remaining':
+    'Biaya tertinggi satu pertanyaan lebih besar daripada sisa jumlah yang disetujui, jadi tidak ada yang dikirim. Jika ada biaya yang belum diketahui, pengelola dapat membukukan tagihannya. Jika tidak ada, persetujuan baru perlu dibuat di komputer server.',
+  'real.choice': 'Jenis jawaban',
+  'real.choiceSimulated': 'Simulasi',
+  'real.choiceReal': 'AI sungguhan',
+  'real.choiceHint':
+    'AI sungguhan memakai uang sungguhan. Pilihan ini kembali ke simulasi setelah satu pertanyaan dan saat halaman dimuat ulang.',
+  'real.notice':
+    'Mode AI sungguhan: pertanyaan ini akan dikirim lewat internet dan biayanya dibayar dengan uang sungguhan.',
+  'real.sent':
+    'Yang dikirim ke {provider} di Amerika Serikat hanya pertanyaan ini, bersama petunjuk tetap AI Hub yang sama untuk setiap pertanyaan. Berkas, catatan, halaman web, instruksi khusus, dan pesan sebelumnya tidak dikirim.',
+  'real.kept': '{provider} dapat menyimpannya hingga 30 hari untuk memeriksa penyalahgunaan.',
+  'real.unavailable':
+    'Tidak tersedia dengan AI sungguhan: berkas, proyek, catatan, instruksi khusus, pemeriksaan jawaban, perbandingan, jawaban bersama, alur kerja, dan alat.',
+  'real.leftOut':
+    'Pilihan lain yang Anda buat untuk simulasi tidak ikut dikirim. Pilihan itu masih ada jika Anda kembali ke simulasi.',
+  'real.question': 'Pertanyaan Anda untuk AI sungguhan',
+  'real.newConversation': 'Setiap pertanyaan sungguhan memulai percakapan baru.',
+  'real.check': 'Periksa biaya',
+  'real.confirmTitle': 'Kirim pertanyaan ini ke {provider}?',
+  'real.confirmHighest': 'Biaya tertinggi: {amount}',
+  'real.confirmUsual':
+    'Biaya sebenarnya biasanya jauh lebih rendah. Jumlah tertinggi ditahan sampai biaya sebenarnya diketahui.',
+  'real.confirmStop': 'Jika Anda menghentikan jawaban, biayanya mungkin tetap ada.',
+  'real.send': 'Kirim, paling banyak {amount}',
+  'real.running': 'Pertanyaan sungguhan sedang dijawab…',
+  'real.stop': 'Hentikan jawaban',
+  'real.stopNote':
+    'Menghentikan jawaban mungkin tidak menghentikan biayanya, karena penyedia mungkin sudah menerima pertanyaan ini.',
+  'real.badge': 'AI sungguhan',
+  'real.headerBadge': 'AI sungguhan · uang sungguhan',
+  'real.conversation':
+    'Jawaban di percakapan ini berasal dari AI sungguhan dan dibayar dengan uang sungguhan. Jawaban AI dapat salah, jadi periksa hal yang penting.',
+  'real.oneQuestion':
+    'Percakapan ini berisi satu pertanyaan sungguhan. Untuk bertanya lagi, mulai tugas baru.',
+  'real.cost': 'Biaya {amount}',
+  'real.costNotHere':
+    'Biaya pertanyaan ini tidak tercatat di sini dan mungkin tidak nol. Jumlah yang terpakai dan ditahan ada di halaman AI sungguhan.',
+  'real.cutOff':
+    'Jawaban ini tidak lengkap. AI berhenti karena jawabannya mencapai panjang tertinggi.',
+  'real.ended.completed': 'Jawaban sungguhan selesai.',
+  'real.ended.cutOff': 'Jawaban sungguhan berhenti sebelum lengkap.',
+  'real.ended.stopped': 'Jawaban sungguhan dihentikan.',
+  'real.ended.deleted': 'Percakapannya dihapus, jadi jawaban sungguhan dihentikan.',
+  'real.ended.timedOut': 'Penyedia tidak selesai menjawab tepat waktu.',
+  'real.ended.off': 'Jawaban sungguhan dihentikan, karena pemakaian uang sungguhan diakhiri.',
+  'real.ended.failed': 'Tidak ada jawaban lengkap dari penyedia.',
+  'real.ended.notStored':
+    'Pertanyaan tidak dapat disimpan di peramban ini, jadi jawaban sungguhan dihentikan.',
+  'real.costKnown': 'Biaya sebenarnya {amount}.',
+  'real.costUnknown':
+    'Biayanya belum diketahui. {amount} tetap ditahan sampai pengelola membukukan tagihannya.',
+  'real.costNone': 'Pertanyaan tidak dikirim ke penyedia, jadi tidak ada biaya.',
+  'real.costUnclear': 'Biayanya belum pasti dan mungkin tidak nol. Lihat halaman AI sungguhan.',
+  'real.lostStart':
+    'Belum pasti apakah pertanyaan sungguhan terakhir terkirim. Lihat jumlah pertanyaan dan uang yang ditahan di halaman AI sungguhan sebelum bertanya lagi.',
+  'real.endTitle': 'Akhiri persetujuan',
+  'real.endBody':
+    'Setelah diakhiri, tidak ada pertanyaan sungguhan yang dapat dimulai dengan persetujuan ini lagi.',
+  'real.endAsk': 'Akhiri persetujuan ini untuk selamanya?',
+  'real.endWhat':
+    'Pertanyaan sungguhan yang sedang berjalan dihentikan, tetapi biayanya mungkin tetap ada. Ini berlaku langsung dan tidak dapat dibatalkan.',
+  'real.endConfirm': 'Akhiri untuk selamanya',
+  'real.endDone': 'Persetujuan telah diakhiri untuk selamanya.',
+  'real.endUnsure':
+    'Server belum memastikan bahwa persetujuan ini berakhir. Coba lagi sampai halaman ini menunjukkannya.',
+  'real.heldTitle': 'Biaya yang belum diketahui',
+  'real.heldIntro':
+    'Biaya pertanyaan-pertanyaan ini belum pasti, jadi jumlah tertingginya tetap ditahan. Catatan penyedia memakai dolar: baca jumlahnya di sana, ubah ke rupiah dengan kurs, biaya, dan pajak yang dimasukkan di komputer server, lalu bukukan di sini. Server tidak menebak.',
+  'real.heldNone': 'Tidak ada biaya yang perlu dibukukan.',
+  'real.heldItem': '{amount} ditahan sejak {time}',
+  'real.heldReported': 'Penyedia menyebut {amount}, tetapi jumlah itu belum pasti.',
+  'real.heldNotReported': 'Penyedia tidak menyebut jumlah yang dapat dipakai.',
+  'real.heldEarlier': 'Pertanyaan ini berasal dari persetujuan sebelumnya.',
+  'real.billed': 'Tagihan sebenarnya dalam rupiah',
+  'real.billedHint': 'Tulis angka tanpa pemisah ribuan. Pakai koma untuk pecahan, misalnya 18,25.',
+  'real.billedInvalid':
+    'Jumlah ini tidak dapat dibaca. Tulis angka tanpa pemisah ribuan, misalnya 1250 atau 18,25.',
+  'real.settle': 'Bukukan tagihan',
+  'real.settleAsk': 'Bukukan tagihan ini?',
+  'real.settleWhat':
+    '{billed} dibukukan sebagai uang yang terpakai, dan {left} tidak ditahan lagi. Ini tidak dapat diubah lagi.',
+  'real.settleZero':
+    'Anda membukukan bahwa pertanyaan ini tidak menimbulkan biaya. Lakukan ini hanya jika catatan penyedia menunjukkannya.',
+  'real.settleAbove':
+    '{billed} lebih besar daripada {amount} yang ditahan. Jumlah penuh tetap dibukukan, dan persetujuan yang berlaku sekarang langsung berakhir untuk selamanya. Ini tidak dapat diubah lagi.',
+  'real.settleDone': 'Tagihan telah dibukukan.',
+  'real.settleGone':
+    'Tidak ada yang dibukukan sekarang. Tagihan ini sudah dibukukan dengan jumlah lain atau tidak ditahan lagi.',
+  'real.exportNotice':
+    'Jawaban dalam berkas ini berasal dari AI sungguhan dan dibayar dengan uang sungguhan.',
+  'real.exportAnswer': 'Jawaban AI sungguhan dari {model}',
+  'real.exportAccount': 'Berkas ini juga memuat jawaban AI sungguhan dan biayanya dalam rupiah.',
+  'real.deleteCost': 'Menghapus percakapan tidak mengembalikan uang sungguhan yang sudah terpakai.',
+  'real.deleteKept': 'Catatan uang sungguhan juga tetap ada di server, tanpa nama Anda.',
+  'real.settingsState': 'Menurut persetujuan, lihat halaman AI sungguhan',
+  'real.settingsProviders':
+    'Hanya pertanyaan yang Anda ajukan dengan pilihan AI sungguhan yang dikirim ke penyedia yang disetujui. Semua jawaban lain adalah simulasi dan tidak dikirim.',
+  'real.aboutStorage':
+    'Percakapan, draf, alur kerja, jadwal, dan preferensi akun ini disimpan di peramban ini tanpa enkripsi, juga setelah Anda keluar. Server lokal di komputer ini menyimpan akun, proyek, catatan, berkas, instruksi khusus, jawaban, kredit, dan catatan uang sungguhan. Dari tugas Anda, hanya pertanyaan untuk AI sungguhan yang dikirim ke internet. Jika Anda memakai suara, berlaku penjelasan yang tampil sebelum Anda berbicara.',
+  'real.aboutMoney': 'Kredit demo tidak bernilai uang dan tidak dapat membayar AI sungguhan.',
 } as const;

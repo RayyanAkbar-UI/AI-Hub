@@ -1,5 +1,6 @@
-import { SCHEDULE_LIMITS, WORKFLOW_LIMITS } from '@ai-hub/contracts';
+import { SCHEDULE_LIMITS, WORKFLOW_LIMITS, type Locale } from '@ai-hub/contracts';
 import type { Translate } from '@ai-hub/i18n';
+import { realCostText, realEndingText, realReasonText } from './real-answers.ts';
 import { failureMessage } from './reason-text.ts';
 import type { Notice, RunEnding } from './use-workspace.ts';
 
@@ -30,9 +31,16 @@ export const isErrorNotice = (notice: Notice | null): boolean =>
   notice?.kind === 'workflow_balance' ||
   notice?.kind === 'workflow_balance_unknown' ||
   (notice?.kind === 'ended' &&
-    (typeof notice.ending === 'object' || notice.ending === 'not_stored'));
+    (typeof notice.ending === 'object' || notice.ending === 'not_stored')) ||
+  notice?.kind === 'real_refused' ||
+  notice?.kind === 'real_lost' ||
+  (notice?.kind === 'real_ended' &&
+    (notice.failure !== null ||
+      notice.cost.kind === 'held' ||
+      typeof notice.ending === 'object' ||
+      !['completed', 'cut_off', 'stopped', 'deleted'].includes(notice.ending)));
 
-const endingText = (t: Translate, ending: RunEnding): string => {
+const endingText = (t: Translate, locale: Locale, ending: RunEnding): string => {
   switch (ending) {
     case 'completed':
       return t('server.runCompleted');
@@ -49,7 +57,7 @@ const endingText = (t: Translate, ending: RunEnding): string => {
     case 'reset':
       return t('error.stateReset');
     default:
-      return noticeText(t, ending);
+      return noticeText(t, locale, ending);
   }
 };
 
@@ -62,18 +70,28 @@ const creditsText = (
   return held > 0 ? t('server.runHeld', { held }) : t('server.runCredits', { used, released });
 };
 
-export const noticeText = (t: Translate, notice: Notice): string => {
+export const noticeText = (t: Translate, locale: Locale, notice: Notice): string => {
   switch (notice.kind) {
     case 'completed':
       return t('run.completed', { credits: notice.credits });
     case 'ended':
       // Complete sentences, so their order is the same in every language.
       return [
-        endingText(t, notice.ending),
+        endingText(t, locale, notice.ending),
         ...(notice.openAction === 'missed' ? [t('server.actionMissed')] : []),
         ...(notice.openAction === 'unknown' ? [t('server.actionUnknown')] : []),
         creditsText(t, notice.credits),
       ].join(' ');
+    case 'real_ended':
+      return [
+        realEndingText(t, notice.ending),
+        ...(notice.failure ? [noticeText(t, locale, notice.failure)] : []),
+        realCostText(t, locale, notice.cost),
+      ].join(' ');
+    case 'real_refused':
+      return realReasonText(t, notice.reason);
+    case 'real_lost':
+      return t('real.lostStart');
     case 'not_started':
       return t('server.notStarted');
     case 'estimate_changed':
