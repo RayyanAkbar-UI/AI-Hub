@@ -1,7 +1,7 @@
 # ADR-027 — Real AI answers under an approval with an amount and a last day
 
 Date: 2026-12-30
-Status: proposed. It is accepted only by Rayyan
+Status: accepted by Rayyan on 2026-12-30, with the merge of P7-00 (PR 74)
 Owner: Coordinator (P7-00), reviewed by QA
 
 ## Problem
@@ -159,3 +159,18 @@ All with a pretended provider on the same computer and a real PostgreSQL. P7-05 
 - Somebody who controls the computer can read the key and change the database.
 - Stopping a call may not stop its cost at the provider.
 - The tax for a customer in Indonesia and the smallest purchase of credit are not confirmed by OpenAI's own pages. While the tax is missing, no price is complete and AI Hub refuses every real call.
+
+## As built in P7-05
+
+Built and tested only with a provider that is a part of the test and opens no connection.
+
+- **Tables.** Migration 0009. The money, the approvals, their ends and the entered prices are in tables of their own. The application may read them, but it has no right to change or delete an approval, a price or an entry. The list of runs is shared, because a run holds no money: it has a `mode`, which is set when it is written and never changed. Everything that ends or releases runs looks at it.
+- **Commands.** `pnpm --filter @ai-hub/api real status`, `real prices` and `real approve`. The last two show everything, ask once for a word and store nothing without it. Days are days in Jakarta, and the last day is included. The command cannot approve anything until it is connected with the highest cost of P7-06, because it refuses an amount without a proven cost of one call.
+- **The mark** repeats every check under the locks, with the price and the tax of that moment. If the highest cost has grown above the reservation, nothing is sent. The adapter is told the reserved amount, and not the higher one that the person agreed to.
+- **After a stop** the engine waits one second for the cost.
+- **A stopped call whose cost nobody knows ends as failed with `UNKNOWN_USAGE`**, and `cancelRequested` still says that it was stopped. With a known cost it ends as cancelled, and with none sent it is free.
+- If an adapter breaks its own rules (a second report, text after the report, no end), the cost counts as unknown, not as the last number that it said. What a provider named without proof is shown to the administrator as `reportedMicroIdr` and never booked by itself.
+- **Real calls are not counted in the voluntary statistics**, because their consent text speaks of simulated tasks. They do not count towards the 3 unfinished tasks of a person either.
+- **Export and deletion.** An export leaves real runs out, unless it is asked with `include=real-runs`. A deletion always covers them. The amounts stay without a name, like those of simulated credits.
+- **A difference in the real amounts** stops real calls only. Simulated tasks go on.
+- **Not a part of it.** `start.ts` does not name a provider, so the routes do not exist on a server that was started normally. Whichever of P7-05 and P7-06 is merged second connects both.

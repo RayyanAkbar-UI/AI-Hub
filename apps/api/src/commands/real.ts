@@ -1,0 +1,75 @@
+/** Approves real calls, enters what their price needs, or shows the state. See README.md. */
+import { createPool } from '@ai-hub/storage';
+import { readFileSync } from 'node:fs';
+import { createInterface } from 'node:readline/promises';
+import { parseArgs } from 'node:util';
+import { approve, enterPrices, showState, type RealSetup } from '../real-setup.ts';
+
+const USAGE = `real status
+real prices --provider openai --file <path>
+real approve --provider openai --model <id> --account <id> --amount <whole rupiah> --calls <number> --first-day <2027-01-01> --last-day <2027-01-07>`;
+
+const { positionals, values } = parseArgs({
+  allowPositionals: true,
+  options: {
+    provider: { type: 'string' },
+    model: { type: 'string' },
+    account: { type: 'string' },
+    amount: { type: 'string' },
+    calls: { type: 'string' },
+    'first-day': { type: 'string' },
+    'last-day': { type: 'string' },
+    file: { type: 'string' },
+  },
+});
+
+const need = (name: keyof typeof values): string => {
+  const value = values[name];
+  if (!value) throw new Error(`--${name} is missing\n${USAGE}`);
+  return value;
+};
+
+const url = process.env['AI_HUB_OWNER_DATABASE_URL'];
+if (!url) throw new Error('AI_HUB_OWNER_DATABASE_URL is missing');
+const owner = createPool({ url, maxConnections: 1 });
+const setup: RealSetup = {
+  owner,
+  print: (line) => console.log(line),
+  ask: async (question) => {
+    // A script or a pipe must not be able to approve anything.
+    if (!process.stdin.isTTY) throw new Error('This needs a person at a terminal');
+    const terminal = createInterface({ input: process.stdin, output: process.stdout });
+    try {
+      return await terminal.question(question);
+    } finally {
+      terminal.close();
+    }
+  },
+  // No provider is connected yet, so no cost is proven and no approval can be written (P7-06).
+  highestCostOf: () => ({ price: 'not_bounded' }),
+};
+
+try {
+  const [command] = positionals;
+  if (command === 'status') await showState(setup);
+  else if (command === 'prices') {
+    const provider = need('provider');
+    if (provider !== 'openai' && provider !== 'anthropic') throw new Error('Unknown provider');
+    await enterPrices(setup, provider, JSON.parse(readFileSync(need('file'), 'utf8')));
+  } else if (command === 'approve') {
+    await approve(setup, {
+      provider: need('provider'),
+      model: need('model'),
+      account: need('account'),
+      amount: need('amount'),
+      calls: need('calls'),
+      firstDay: need('first-day'),
+      lastDay: need('last-day'),
+    });
+  } else throw new Error(USAGE);
+} catch (error) {
+  console.error(error instanceof Error ? error.message : 'Failed');
+  process.exitCode = 1;
+} finally {
+  await owner.end();
+}

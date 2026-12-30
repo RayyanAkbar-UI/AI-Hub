@@ -232,3 +232,22 @@ export const findImbalance = async ({ owner }: TestDatabase): Promise<unknown[] 
         WHERE period_id = p.id)`);
   return rows.length === 0 ? undefined : rows;
 };
+
+/** Every row of the simulated ledger as text, to compare it byte for byte. */
+export const simulatedLedger = async (owner: Pool): Promise<string> => {
+  const tables = [
+    'budget_periods',
+    'allowances',
+    'reservations',
+    'ledger_entries',
+    'budget_alerts',
+  ];
+  const parts: string[] = [];
+  for (const table of tables) {
+    const { rows } = await owner.query<{ row: string }>(
+      `SELECT stored::text AS row FROM ${table} AS stored ORDER BY 1`,
+    );
+    parts.push(table, ...rows.map(({ row }) => row));
+  }
+  return parts.join('\n');
+};

@@ -11,12 +11,14 @@ import {
   type AccountExport,
   type Library,
   type Uuid,
+  type Job,
 } from '@ai-hub/contracts';
-import { createPool, type Pool } from '@ai-hub/storage';
+import { createPool, writeRealApproval, type Pool } from '@ai-hub/storage';
 import { canRunPostgres } from '@ai-hub/storage/test-cluster';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { createPretendedProvider, REAL_MODEL, REAL_PER_CALL } from './pretended-adapter.ts';
 import { createTestServer, start, taskRequest, type Person, type TestServer } from './support.ts';
 
 const HOURS = BETA_LIMITS.contentDays * 24;
@@ -78,6 +80,11 @@ const PERSONAL: Readonly<Record<string, readonly [InExport, 'goes' | 'stays with
   'public.memory_consents': ['memoryConsents', 'goes'],
   'public.notes': ['notes', 'goes'],
   'public.projects': ['projects', 'goes'],
+  // Real money (ADR-027). The export has the known cost of each call in the events of its run.
+  'public.real_approvals': [{ notExported: 'a decision of the founder' }, 'stays without a name'],
+  'public.real_entries': [{ notExported: 'amounts by call' }, 'stays without a name'],
+  'public.real_estimates': [{ notExported: 'a hash and a price for some minutes' }, 'goes'],
+  'public.real_reservations': [{ notExported: 'amounts by call' }, 'stays without a name'],
   'public.request_ids': [{ notExported: 'random IDs, for a day' }, 'goes'],
   'public.reservations': ['ledger', 'stays without a name'],
   'public.run_events': ['runs', 'goes'],
@@ -91,6 +98,9 @@ const NOT_PERSONAL = [
   'auth.verification',
   'public.budget_alerts',
   'public.budget_periods',
+  'public.real_approval_ends',
+  'public.real_price_inputs',
+  'public.real_totals',
   'public.reconciliations',
   'public.schema_migrations',
   'public.service_state',
@@ -100,7 +110,10 @@ describe.skipIf(!canRunPostgres)('privacy', { timeout: 60_000 }, () => {
   let server: TestServer;
   let owner: Pool;
   beforeAll(async () => {
-    server = await createTestServer({ maintenanceMs: 50 });
+    server = await createTestServer({
+      maintenanceMs: 50,
+      real: createPretendedProvider().connection,
+    });
     owner = createPool({ url: server.cluster.ownerUrl, maxConnections: 2 });
   }, 60_000);
   afterAll(async () => {
@@ -145,6 +158,35 @@ describe.skipIf(!canRunPostgres)('privacy', { timeout: 60_000 }, () => {
     }
     return { feedbackId };
   };
+  /** One real answer, from a provider that is only pretended. */
+  const askReal = async (person: Person, mark: string): Promise<void> => {
+    const { id: ownerId, epoch } = person.account;
+    await writeRealApproval(
+      owner,
+      {
+        id: randomUUID(),
+        ownerId,
+        provider: 'openai',
+        modelId: REAL_MODEL,
+        limitMicroIdr: REAL_PER_CALL,
+        maxCalls: 1,
+        startsAt: new Date(Date.now() - 1_000).toISOString(),
+        endsAt: new Date(Date.now() + 3_600_000).toISOString(),
+      },
+      REAL_PER_CALL,
+    );
+    const request = taskRequest(`answer ${mark}`, {
+      mode: 'live',
+      modelId: REAL_MODEL,
+      maxCharge: { kind: 'real', currency: 'IDR', amountMicroIdr: REAL_PER_CALL },
+    });
+    const { estimateId } = await person.json<{ estimateId: Uuid }>('POST', '/real/estimates', {
+      request,
+      epoch,
+    });
+    const { id } = await person.json<Job>('POST', '/real/runs', { request, estimateId, epoch });
+    await person.events(id);
+  };
   /** The rows of each table that hold one of the values, with the rights of the owner. */
   const rowsWith = async (values: readonly string[]): Promise<Record<string, string[]>> => {
     const { rows: tables } = await owner.query<{ name: string }>(
@@ -178,6 +220,7 @@ describe.skipIf(!canRunPostgres)('privacy', { timeout: 60_000 }, () => {
     const person = await server.addPerson(1_000);
     const mark = 'tanda-ekspor-kopi';
     await fill(person, mark);
+    await askReal(person, mark);
     const values = [person.account.id, person.email, await participantOf(person)];
     const before = await rowsWith(values);
     expect(Object.keys(before).toSorted()).toEqual([...personalNames, ...NOT_PERSONAL].toSorted());

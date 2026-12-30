@@ -67,6 +67,16 @@ An administrator uses these routes, with the session cookie of the page. There i
 
 If a pause has the reason `ledger_mismatch`, no route corrects the amounts. See [ADR-026](../../docs/decisions/ADR-026-limits-access-privacy-live-adapters.md). If the last administrator has deleted the account, `setup:database` shows a new invite.
 
+## Real money
+
+No real call is approved, and `start` cannot make one. [ADR-027](../../docs/decisions/ADR-027-bounded-real-calls.md) has the rules. These commands need `AI_HUB_OWNER_DATABASE_URL`, like `setup:database`. `prices` and `approve` ask once and store nothing without the shown word.
+
+```bash
+pnpm --filter @ai-hub/api real status                               # approval, use, held calls
+pnpm --filter @ai-hub/api real prices --provider NAME --file FILE   # tax, fee and exchange rate
+pnpm --filter @ai-hub/api real approve --provider NAME --model ID --account ID --amount RUPIAH --calls N --first-day YYYY-MM-DD --last-day YYYY-MM-DD
+```
+
 ## Tests
 
 `pnpm test` starts temporary databases with the PostgreSQL 16 programs on this computer and deletes them afterwards. Without PostgreSQL, the database tests are reported as skipped, and on GitHub they fail.
