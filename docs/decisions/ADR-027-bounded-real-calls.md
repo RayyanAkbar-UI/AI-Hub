@@ -153,9 +153,22 @@ All with a pretended provider on the same computer and a real PostgreSQL. P7-05 
 | The key in an environment variable | Child processes and error reports can contain it |
 | The package of the provider | It repeats calls, reads keys by itself and has its own network access (ADR-026) |
 
+## As built in P7-06
+
+Built and tested only against a pretended provider on the same computer. No request has left it.
+
+- **Highest cost.** `highestCostOf` of the adapter returns it for a model and an output limit, or says that the price is incomplete or not bounded. It uses the longest input of the price record at the highest rate. For `gpt-6-luna`, 1,500 tokens out, 11% tax and Rp21,500 for a dollar with its buffer, that is about Rp11,000. No smaller bound is built, because no page of OpenAI states one.
+- **Order.** The engine passes `mark` to the adapter, which calls it once after its own checks. Between the look at the signal and the transport, the program does not wait. A stop after the mark holds the money, also if nothing was sent.
+- **Only the question.** The adapters can also pass on notes, files, pages and earlier answers. The server gets them only through `onlyQuestions`, which checks the task with `LiveTaskRequest` and lets the engine add nothing but the language of the page and `mark`. Everything else is refused as a whole, before the start is stored.
+- **Known cost.** The usage is reported before the end, also of a refused, failed or empty answer. If the provider has ended the answer and only the connection is open, a stop, the end of the time or a broken line does not make the cost unknown. More data that makes no sense does.
+- **Sending.** `apps/api/src/live-transport.ts`. Each call has an own connection. A test can name a port on this computer and an issuer for its certificate, and has to show a certificate for the real name. No setting leads there.
+- **Key.** `apps/api/src/key-file.ts`. Besides the cases above, it refuses a file of another user, a hard link, a file that is exchanged or changed while it is read, and any content that is not exactly one key. All checks are about the opened file, and no error names the path or the content. The key that is in the file when the request leaves is used. On Windows without WSL the server refuses real calls, because it cannot check who may read the file.
+- **Start.** `AI_HUB_LIVE_ENABLED=true` and `AI_HUB_LIVE_KEY_FILE` have to come with the command. In `.env` the first one is refused, so that it cannot be forgotten there. `AI_HUB_MODE` stays `mock`, because all other tasks stay simulated. `NODE_DEBUG`, `NODE_DEBUG_NATIVE` and `NODE_TLS_REJECT_UNAUTHORIZED` are refused with it.
+- **Not a part of it.** The start command does not use the connection yet. P7-05 connects it with the ledger.
+
 ## Limits
 
-- The highest cost is as right as the documentation of the provider. If the provider bills more than it documents, AI Hub books it and stops, but the money is gone. Prepaid credit without automatic top-up is the last limit.
+- The highest cost is as right as the documentation of the provider. If the provider bills more than it documents, AI Hub books it and stops, but the money is gone. Prepaid credit without automatic top-up is the last limit, but not an exact one: OpenAI says that use can go on for a while after the credit has ended, and that the next purchase pays for it. Its automatic top-up is on unless somebody switches it off (read on 2026-12-30).
 - Somebody who controls the computer can read the key and change the database.
 - Stopping a call may not stop its cost at the provider.
 - The tax for a customer in Indonesia and the smallest purchase of credit are not confirmed by OpenAI's own pages. While the tax is missing, no price is complete and AI Hub refuses every real call.

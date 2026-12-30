@@ -19,7 +19,7 @@ describe('configuration of the server', () => {
   });
 
   it.each([
-    [{ AI_HUB_LIVE_ENABLED: 'true' }, 'LIVE_NOT_AUTHORIZED'],
+    [{ AI_HUB_LIVE_ENABLED: 'true' }, 'also needs AI_HUB_LIVE_KEY_FILE'],
     [{ AI_HUB_MODE: 'live' }, 'MODE_NOT_AVAILABLE'],
     [{ AI_HUB_MODE: 'local' }, 'MODE_NOT_AVAILABLE'],
     [{ AI_HUB_MODE: 'production' }, 'UNKNOWN_MODE'],

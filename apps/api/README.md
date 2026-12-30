@@ -1,6 +1,6 @@
 # Local server
 
-Accounts, invites and simulated credits on one computer. See [ADR-013](../../docs/decisions/ADR-013-local-server.md). It accepts only synthetic accounts, runs only simulated models and never uses real money. Do not host it.
+Accounts, invites and simulated credits on one computer. See [ADR-013](../../docs/decisions/ADR-013-local-server.md). It accepts only synthetic accounts, runs only simulated models and uses no real money. Do not host it.
 
 ## Page
 
@@ -36,6 +36,17 @@ pnpm --filter @ai-hub/api start
 `setup:database` can be repeated. It applies new migrations and, while there is no administrator, replaces the invite. Remove `AI_HUB_OWNER_DATABASE_URL` from `.env` afterwards, because the server does not need it.
 
 After an update that brings a new file in `db/migrations`, run `setup:database` again. The server does not start before that.
+
+## Real calls
+
+They are off, and **no real call is approved**. [ADR-027](../../docs/decisions/ADR-027-bounded-real-calls.md) has the rules. The server only gets ready for them if the command that starts it has both settings:
+
+| Variable               | Meaning                                                                                   |
+| ---------------------- | ----------------------------------------------------------------------------------------- |
+| `AI_HUB_LIVE_ENABLED`  | Exactly `true`. Refused in `.env`                                                         |
+| `AI_HUB_LIVE_KEY_FILE` | Whole path of a file outside the repository that holds only the key. Never the key itself |
+
+Only you may be able to read the file (`chmod 600`), and it may not be a link. Under Windows, keep it in the home folder of WSL and not below `/mnt/c`. Until P7-05 is connected, these settings change nothing except the checks at the start.
 
 ## Projects, notes and files
 
