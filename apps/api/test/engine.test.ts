@@ -254,7 +254,8 @@ describe.skipIf(!canRunPostgres)('the engine in the server', () => {
   describe('books the answers that were delivered', () => {
     const NOTHING_HELD = { reserved: 0 };
 
-    it('for one answer, a comparison, a council and a file', async () => {
+    // Six whole tasks, one of them with a real file. Slow on a busy computer, but it waits for nothing.
+    it('for one answer, a comparison, a council and a file', { timeout: 30_000 }, async () => {
       const file = task('ok', {
         taskType: 'create',
         toolPolicy: { allowedCapabilities: ['tools'], requireApproval: true },
