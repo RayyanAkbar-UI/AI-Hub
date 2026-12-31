@@ -1,4 +1,6 @@
+import type { MicroIdr } from '@ai-hub/contracts';
 import { createAnthropicProvider } from './anthropic.ts';
+import { billInMicroIdr } from './cost.ts';
 import type { LiveModelProvider, LiveProviderOptions } from './live-provider.ts';
 import { createOpenAiProvider } from './openai.ts';
 import type { ExchangeRate, PriceRecord, PurchaseFee, Source } from './price-record.ts';
@@ -52,3 +54,12 @@ export const createPriceCheck = (
   });
   return { highestCostOf };
 };
+
+/**
+ * What an amount in the usage records of the provider is in rupiah, with the same fee, tax, rate and
+ * buffer as every other cost. `null` unless it is a plain number of US dollars.
+ */
+export const convertBill = (
+  { purchaseFee, tax, exchangeRate, purchaseUsd }: PriceInputs,
+  usd: string,
+): MicroIdr | null => billInMicroIdr(usd, purchaseFee, tax.percent, exchangeRate, purchaseUsd);

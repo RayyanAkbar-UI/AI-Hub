@@ -15,21 +15,25 @@ import {
   type TaskRequest,
   type Uuid,
 } from '@ai-hub/contracts';
+import { resolveResponseLanguage } from '@ai-hub/i18n';
 import type { Pausing } from '@ai-hub/orchestrator';
-import type { UsageOutcome } from '@ai-hub/ledger';
+import type { RealRefusal, UsageOutcome } from '@ai-hub/ledger';
 import {
   appendEvent,
   decideAction,
   deleteRunContent,
   endPause,
+  finishRealRun,
   finishRun,
   findArtifactEvent,
+  findRealCall,
   findRun,
   forgetExpiredEstimates,
   listDueTemporaryRuns,
   listEvents,
   listUnfinishedRuns,
   markDispatched,
+  markRealRun,
   pauseRun,
   requestCancel,
   requireRoomForAll,
@@ -57,8 +61,23 @@ import type {
   RunExecutor,
 } from './executor.ts';
 import { describeError, type Log } from './log.ts';
+import {
+  createRealCheck,
+  providerFor,
+  readRealCall,
+  realEnding,
+  type RealConnection,
+  type RealOutcome,
+  type RealStopCause,
+} from './real.ts';
 
-type StopCause = 'user' | 'timeout' | 'pause_expired' | 'shutdown';
+type StopCause =
+  | 'user'
+  | 'timeout'
+  | 'pause_expired'
+  | 'shutdown'
+  /** Real calls are off for everybody from now on. */
+  | 'budget';
 
 /** An action that waits for a person. Undefined: the run was stopped before anybody decided. */
 type Approval = PromiseWithResolvers<DecidedEvent | undefined>;
@@ -114,12 +133,22 @@ interface ActiveRun {
   readonly approvals: Map<Uuid, Approval>;
   readonly stop: (cause: StopCause) => void;
   readonly ended: Promise<void>;
+  readonly isReal: boolean;
 }
+
+/** The end of a real run that nobody works on. The mark of its call decides about the money. */
+const NOTHING_KNOWN: RealOutcome = {
+  usage: { kind: 'unknown' },
+  reported: null,
+  end: { kind: 'failed', code: 'UNKNOWN_USAGE' },
+};
 
 export interface RunnerOptions {
   readonly app: Pool;
   readonly executor: RunExecutor;
   readonly log: Log;
+  /** Without it, no real call can begin. What an earlier server has left behind ends all the same. */
+  readonly real?: RealConnection | undefined;
   /** How long a stopped executor may take to say what it used. */
   readonly graceMs?: number;
   /** How long the text of a temporary run stays for a page that has not confirmed it. */
@@ -137,6 +166,11 @@ export interface Runner {
   readonly start: (ownerId: Uuid, run: StoredRun, request: TaskRequest) => void;
   /** Stops the work of runs whose stop is already stored, and does not wait for their end. */
   readonly halt: (runIds: readonly Uuid[]) => void;
+  /**
+   * Sets the signal of every real call, before it returns. For whoever has stored that no other one
+   * may start. So nothing is sent after the answer to a stop.
+   */
+  readonly stopReal: () => void;
   /** Idempotent. Resolves once the run has ended. */
   readonly cancel: (ownerId: Uuid, runId: Uuid) => Promise<StoredRun>;
   /**
@@ -170,6 +204,9 @@ export interface Runner {
   readonly endAbandoned: () => Promise<void>;
   readonly shutDown: () => Promise<void>;
 }
+
+const toRealCause = (cause: StopCause | undefined): RealStopCause | undefined =>
+  cause === 'pause_expired' ? 'timeout' : cause;
 
 /** Tasks with actions of their own, before which they can wait (ADR-023). */
 const PAUSABLE: ReadonlySet<TaskRequest['taskType']> = new Set(['research', 'agent']);
@@ -246,7 +283,7 @@ export const createRunner = (options: RunnerOptions): Runner => {
   const active = new Map<Uuid, ActiveRun>();
   const waiting = new Map<Uuid, Set<() => void>>();
   /** Ends that could not be stored. What they used is known, so it is not lost with them. */
-  const unstored = new Map<Uuid, { ownerId: Uuid; results: [RunResult, RunResult] }>();
+  const unstored = new Map<Uuid, () => Promise<void>>();
   /** Unfinished runs without work here, as the last call of `endAbandoned` saw them. */
   let idle: ReadonlySet<Uuid> = new Set();
 
@@ -254,17 +291,24 @@ export const createRunner = (options: RunnerOptions): Runner => {
     for (const resolve of waiting.get(runId) ?? []) resolve();
   };
 
-  const storeOnce = async (ownerId: Uuid, runId: Uuid, results: [RunResult, RunResult]) => {
+  const stopReal = (): void => {
+    for (const { isReal, stop } of active.values()) if (isReal) stop('budget');
+  };
+
+  const storeSimulated = async (ownerId: Uuid, runId: Uuid, results: [RunResult, RunResult]) => {
     const { run, isAboveReservation } = await finishRun(app, ownerId, runId, ...results);
-    // Explains why new runs are paused from now on.
-    if (isAboveReservation) log('run.charge_above_reservation', { runId });
+    if (isAboveReservation) {
+      // Explains why new runs are paused from now on. The pause is for everybody.
+      log('run.charge_above_reservation', { runId });
+      stopReal();
+    }
     log('run.finished', { runId, code: run.errorCode ?? run.status });
   };
   /** Repeating is safe, because only the first stored result counts. */
-  const store = async (ownerId: Uuid, runId: Uuid, results: [RunResult, RunResult]) => {
+  const store = async (runId: Uuid, storeOnce: () => Promise<void>) => {
     for (let attempt = 1; ; attempt += 1) {
       try {
-        await storeOnce(ownerId, runId, results);
+        await storeOnce();
         unstored.delete(runId);
         return;
       } catch (error) {
@@ -272,9 +316,9 @@ export const createRunner = (options: RunnerOptions): Runner => {
           await sleep(200 * attempt);
           continue;
         }
-        // The credits stay reserved until `endAbandoned` or the next start of the server.
+        // Everything stays reserved until `endAbandoned` or the next start of the server.
         log('run.not_stored', { runId, ...describeError(error) });
-        unstored.set(runId, { ownerId, results });
+        unstored.set(runId, storeOnce);
         return;
       }
     }
@@ -356,9 +400,127 @@ export const createRunner = (options: RunnerOptions): Runner => {
       const end = await finishRun(app, ownerId, runId, decide(), overrun, { onlyUnstarted });
       if (!end.isFirst) return false;
       log('run.finished', { runId, code: end.run.errorCode ?? end.run.status });
-    } else await store(ownerId, runId, [decide(), overrun]);
+    } else {
+      const results: [RunResult, RunResult] = [decide(), overrun];
+      await store(runId, () => storeSimulated(ownerId, runId, results));
+    }
     wake(runId);
     return true;
+  };
+
+  const storeReal = async (
+    ownerId: Uuid,
+    runId: Uuid,
+    outcome: RealOutcome,
+    how: Parameters<typeof realEnding>[2],
+    options: { readonly onlyUnstarted?: boolean } = {},
+  ): Promise<boolean> => {
+    const { usage, reported } = outcome;
+    const endingFor = realEnding(runId, outcome, how);
+    const result = { usage, reported, endingFor };
+    const end = await finishRealRun(app, ownerId, runId, result, options);
+    if (!end.isFirst) return false;
+    const { booking, run } = end;
+    // Explains why real calls are off from now on.
+    if (booking?.kind === 'settled' && booking.isAbove) log('real.above_reservation', { runId });
+    if (booking?.kind === 'held') {
+      const { end: ending } = outcome;
+      const code = ending.kind === 'failed' ? ending.code : 'UNKNOWN_USAGE';
+      log('run.usage_unknown', { runId, code });
+    }
+    log('run.finished', { runId, code: run.errorCode ?? run.status });
+    return true;
+  };
+  /** False if the work has begun, and only that was not wanted. */
+  const finishReal = async (
+    ownerId: Uuid,
+    runId: Uuid,
+    outcome: RealOutcome,
+    {
+      onlyUnstarted = false,
+      ...how
+    }: Parameters<typeof realEnding>[2] & { readonly onlyUnstarted?: boolean } = {},
+  ): Promise<boolean> => {
+    let isFirst = true;
+    if (onlyUnstarted) {
+      isFirst = await storeReal(ownerId, runId, outcome, how, { onlyUnstarted });
+    } else {
+      await store(runId, async () => {
+        await storeReal(ownerId, runId, outcome, how);
+      });
+    }
+    wake(runId);
+    return isFirst;
+  };
+
+  /** One question to a real provider. It has no tools, no files and no pause. */
+  const workReal = async (
+    ownerId: Uuid,
+    runId: Uuid,
+    request: TaskRequest,
+    controller: AbortController,
+    stop: ActiveRun['stop'],
+    readCause: () => StopCause | undefined,
+  ): Promise<void> => {
+    const { signal } = controller;
+    const begun = performance.now();
+    let seq = 0;
+    const refused: { reason?: RealRefusal | undefined; isStopped: boolean } = { isStopped: false };
+    const add = async (body: NewEvent): Promise<void> => {
+      const event = RunEventSchema.parse(numbered(runId, seq + 1, body));
+      // The run has ended, so nobody waits for this call any more.
+      if (await appendEvent(app, ownerId, event)) seq += 1;
+      else stop('user');
+      wake(runId);
+    };
+    const call = async (): Promise<RealOutcome> => {
+      if (!options.real || signal.aborted) return NOTHING_KNOWN;
+      const check = createRealCheck(options.real);
+      const { modelId, maxOutputTokens } = request;
+      const found = await findRealCall(app, ownerId, runId, options.real.provider);
+      const { amount: amountMicroIdr, inputs } = found;
+      const provider = providerFor(options.real, inputs);
+      await add({ kind: 'run.started', payload: { modelId, mode: 'live' } });
+      const mark = async (): Promise<boolean> => {
+        if (signal.aborted) return false;
+        const wanted = { maxOutputTokens, inputsId: inputs?.id };
+        const marked = await markRealRun(app, ownerId, runId, wanted, check);
+        if (!marked.isMarked) {
+          refused.reason = marked.reason;
+          refused.isStopped = marked.reason === undefined;
+        }
+        return marked.isMarked;
+      };
+      return readRealCall(
+        () =>
+          // What was reserved is all that this call may cost, also if the person agreed to more.
+          provider.stream(
+            { ...request, maxCharge: { kind: 'real', currency: 'IDR', amountMicroIdr } },
+            signal,
+            {
+              locale: resolveResponseLanguage(request.prompt, request.language),
+              stage: null,
+              mark,
+            },
+          ),
+        signal,
+        (messageId, text) => add({ kind: 'text.delta', payload: { messageId, text } }),
+      );
+    };
+    const outcome = await call().catch((error: unknown): RealOutcome => {
+      log('run.executor_failed', { runId, ...describeError(error) });
+      return { ...NOTHING_KNOWN, end: { kind: 'failed', code: 'SERVER_FAILED' } };
+    });
+    const cause = toRealCause(readCause());
+    // After something that does not fit, the adapter may still be working.
+    controller.abort();
+    const milliseconds = Math.round(performance.now() - begun);
+    log('real.call_ended', { runId, code: outcome.usage.kind, milliseconds });
+    await finishReal(ownerId, runId, outcome, {
+      cause,
+      refusal: refused.reason,
+      wasRefused: refused.isStopped,
+    });
   };
 
   const work = async (
@@ -762,17 +924,19 @@ export const createRunner = (options: RunnerOptions): Runner => {
    * its work has begun in the meantime.
    */
   const endLeftBehind = (
-    { ownerId, runId, wasDispatched }: UnfinishedRun,
+    { ownerId, runId, mode, wasDispatched }: UnfinishedRun,
     options: { readonly onlyUnstarted?: boolean } = {},
   ): Promise<boolean> =>
-    finish(
-      ownerId,
-      runId,
-      wasDispatched
-        ? { status: 'failed', code: 'UNKNOWN_USAGE', usage: { kind: 'unknown' } }
-        : { status: 'cancelled', usage: { kind: 'none' } },
-      { cause: 'shutdown', ...options },
-    );
+    mode === 'live'
+      ? finishReal(ownerId, runId, NOTHING_KNOWN, { cause: 'shutdown', ...options })
+      : finish(
+          ownerId,
+          runId,
+          wasDispatched
+            ? { status: 'failed', code: 'UNKNOWN_USAGE', usage: { kind: 'unknown' } }
+            : { status: 'cancelled', usage: { kind: 'none' } },
+          { cause: 'shutdown', ...options },
+        );
   let cleaning: Promise<void> = Promise.resolve();
   let cleanUpTimer: NodeJS.Timeout | undefined;
   const cleanUpLater = (): void => {
@@ -785,7 +949,9 @@ export const createRunner = (options: RunnerOptions): Runner => {
   };
 
   return {
-    start: (ownerId, { id: runId, timeoutSeconds }, request) => {
+    stopReal,
+
+    start: (ownerId, { id: runId, mode, timeoutSeconds }, request) => {
       if (active.has(runId)) return;
       const controller = new AbortController();
       let cause: StopCause | undefined;
@@ -810,14 +976,20 @@ export const createRunner = (options: RunnerOptions): Runner => {
       const approvals: ActiveRun['approvals'] = new Map();
       const hold = createHold(!PAUSABLE.has(request.taskType));
       const parts = { approvals, hold, stop };
-      const ended = work(ownerId, runId, request, controller, parts, clock, () => cause)
+      const isReal = mode === 'live';
+      const readCause = (): StopCause | undefined => cause;
+      const ended = (
+        isReal
+          ? workReal(ownerId, runId, request, controller, stop, readCause)
+          : work(ownerId, runId, request, controller, parts, clock, readCause)
+      )
         .catch((error: unknown) => log('run.not_stored', { runId, ...describeError(error) }))
         .finally(() => {
           clearTimeout(timer);
           active.delete(runId);
           wake(runId);
         });
-      active.set(runId, { signal: controller.signal, ...parts, ended });
+      active.set(runId, { signal: controller.signal, ...parts, ended, isReal });
     },
 
     halt: (runIds) => {
@@ -837,8 +1009,10 @@ export const createRunner = (options: RunnerOptions): Runner => {
         const usage = { kind: run.status === 'queued' ? 'none' : 'unknown' } as const;
         const known = unstored.get(runId);
         if (known) {
-          await store(ownerId, runId, known.results);
+          await store(runId, known);
           wake(runId);
+        } else if (run.mode === 'live') {
+          await finishReal(ownerId, runId, NOTHING_KNOWN, { cause: 'user' });
         } else await finish(ownerId, runId, { status: 'cancelled', usage }, { cause: 'user' });
       }
       return findRun(app, ownerId, runId);
@@ -954,9 +1128,9 @@ export const createRunner = (options: RunnerOptions): Runner => {
     },
 
     endAbandoned: async () => {
-      for (const [runId, { ownerId, results }] of unstored) {
+      for (const [runId, storeOnce] of unstored) {
         try {
-          await storeOnce(ownerId, runId, results);
+          await storeOnce();
         } catch (error) {
           // A refusal means that the run is gone with its account. Any other fault does not keep
           // the other runs, and the next call tries again.

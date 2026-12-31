@@ -1,9 +1,16 @@
-import { AiHubError, type AiHubErrorData, type ErrorCode, type Uuid } from '@ai-hub/contracts';
-import { StorageError, type StorageRefusal } from '@ai-hub/storage';
+import {
+  AiHubError,
+  LIVE_REFUSAL_CODES,
+  type AiHubErrorData,
+  type ErrorCode,
+  type Uuid,
+} from '@ai-hub/contracts';
+import type { RealRefusal } from '@ai-hub/ledger';
+import { RealRefusedError, StorageError, type StorageRefusal } from '@ai-hub/storage';
 
 /**
- * Every `details.reason` that a request or a run can have. The page builds its texts from these
- * words, and `docs/04` explains each of them.
+ * Every `details.reason` that a request or a simulated run can have. The page builds its texts from
+ * these words, and `docs/04` explains each of them. The words for real calls are in the contract.
  */
 export const FAILURE_REASONS = [
   'access_ended',
@@ -17,7 +24,7 @@ export const FAILURE_REASONS = [
   'store_full',
   'suggestion_changed',
 ] as const;
-export type FailureReason = (typeof FAILURE_REASONS)[number];
+export type FailureReason = (typeof FAILURE_REASONS)[number] | RealRefusal;
 
 /** HTTP status, English text for logs and whether the interface may offer another try. */
 const ANSWERS = {
@@ -53,6 +60,18 @@ export const errorData = (
   return { code, humanMessage, requestId, retryable, details: reason ? { reason } : {} };
 };
 
+/** Why a real call did not start. Only `busy` passes by itself. */
+export const realErrorData = (reason: RealRefusal, requestId: Uuid): AiHubErrorData => ({
+  ...errorData(LIVE_REFUSAL_CODES[reason], requestId, reason),
+  retryable: reason === 'busy',
+});
+
+/** The answer to a request that was refused. */
+export const refusalData = (error: Refusal, requestId: Uuid): AiHubErrorData =>
+  error instanceof RealCallRefusal
+    ? realErrorData(error.reason, requestId)
+    : errorData(error.code, requestId, error.reason);
+
 export class Refusal extends Error {
   readonly code: ErrorCode;
   readonly status: FailureStatus;
@@ -63,6 +82,15 @@ export class Refusal extends Error {
     this.name = 'Refusal';
     this.code = code;
     this.status = status;
+    this.reason = reason;
+  }
+}
+
+export class RealCallRefusal extends Refusal {
+  override readonly reason: RealRefusal;
+
+  constructor(reason: RealRefusal) {
+    super(LIVE_REFUSAL_CODES[reason], undefined, reason);
     this.reason = reason;
   }
 }
@@ -105,6 +133,7 @@ export const toRefusal = (error: unknown): Refusal => {
   if (error instanceof StorageError) {
     return new Refusal(...STORAGE[error.refusal]);
   }
+  if (error instanceof RealRefusedError) return new RealCallRefusal(error.reason);
   if (error instanceof AiHubError) {
     const { code, details } = error.data;
     const { reason } = details;

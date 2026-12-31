@@ -1,7 +1,7 @@
 # ADR-027 — Real AI answers under an approval with an amount and a last day
 
 Date: 2026-12-30
-Status: proposed. It is accepted only by Rayyan
+Status: accepted by Rayyan on 2026-12-30, with the merge of P7-00 (PR 74)
 Owner: Coordinator (P7-00), reviewed by QA
 
 ## Problem
@@ -164,7 +164,6 @@ Built and tested only against a pretended provider on the same computer. No requ
 - **Sending.** `apps/api/src/live-transport.ts`. Each call has an own connection. A test can name a port on this computer and an issuer for its certificate, and has to show a certificate for the real name. No setting leads there.
 - **Key.** `apps/api/src/key-file.ts`. Besides the cases above, it refuses a file of another user, a hard link, a file that is exchanged or changed while it is read, and any content that is not exactly one key. All checks are about the opened file, and no error names the path or the content. The key that is in the file when the request leaves is used. On Windows without WSL the server refuses real calls, because it cannot check who may read the file.
 - **Start.** `AI_HUB_LIVE_ENABLED=true` and `AI_HUB_LIVE_KEY_FILE` have to come with the command. In `.env` the first one is refused, so that it cannot be forgotten there. `AI_HUB_MODE` stays `mock`, because all other tasks stay simulated. `NODE_DEBUG`, `NODE_DEBUG_NATIVE` and `NODE_TLS_REJECT_UNAUTHORIZED` are refused with it.
-- **Not a part of it.** The start command does not use the connection yet. P7-05 connects it with the ledger.
 
 ## Limits
 
@@ -172,3 +171,19 @@ Built and tested only against a pretended provider on the same computer. No requ
 - Somebody who controls the computer can read the key and change the database.
 - Stopping a call may not stop its cost at the provider.
 - The tax for a customer in Indonesia and the smallest purchase of credit are not confirmed by OpenAI's own pages. While the tax is missing, no price is complete and AI Hub refuses every real call.
+
+## As built in P7-05
+
+Built and tested only with a provider that is a part of the test and opens no connection.
+
+- **Tables.** Migration 0009. The money, the approvals, their ends and the entered prices are in tables of their own. The application may read them, but it has no right to change or delete an approval, a price or an entry. The list of runs is shared, because a run holds no money: it has a `mode`, which is set when it is written and never changed. Everything that ends or releases runs looks at it.
+- **Commands.** `pnpm --filter @ai-hub/api real status`, `real prices` and `real approve`. `prices` and `approve` show everything, ask once for a word and store nothing without it. `real bill` shows a dollar amount from the records of the provider in rupiah and stores nothing. Days are days in Jakarta, and the last day is included.
+- **The mark** repeats every check under the locks, with the price and the tax of that moment. If the highest cost has grown above the reservation, nothing is sent. The adapter is told the reserved amount, and not the higher one that the person agreed to.
+- **After a stop** the engine waits one second for the cost.
+- **A stopped call whose cost nobody knows ends as failed with `UNKNOWN_USAGE`**, and after a stop by the person `cancelRequested` still says so. The end of the approval and a pause set the signal of the call without such a request. The stop of all tasks does both, so there `cancelRequested` depends on what comes first. The money does not. With a known cost it ends as cancelled, and with none sent it is free.
+- **A cost is known only after a complete result**: one confirmed report, then exactly one end that fits the answer, and then nothing more. If anything is missing, contradicting or interrupted (a second report, text after the report, no end, an end for another message, something after the end), the cost counts as unknown, whatever number was named before. The adapter of P7-06 decides before its report whether the provider has ended the answer, so a connection that breaks after that changes nothing. What a provider named without proof is shown to the administrator as `reportedMicroIdr` and never booked by itself.
+- **Real calls are not counted in the voluntary statistics**, because their consent text speaks of simulated tasks. They do not count towards the 3 unfinished tasks of a person either.
+- **Export and deletion.** An export leaves real runs out, unless it is asked with `include=real-runs`. A deletion always covers them. The amounts stay without a name, like those of simulated credits.
+- **A difference in the real amounts** stops real calls only. Simulated tasks go on.
+- **The connection of both parts.** Only `start.ts` can make one, with the two settings of P7-06. Without them the routes do not exist. With them, real calls are still off until an approval is written. `real approve` takes the highest cost from the price record and the entered parts, and has no way to send anything.
+- **The rehearsal** (`apps/api/test/rehearsal.test.ts`) goes the whole way with the commands, the ledger, the adapter, the transport and the key file of the product, to a pretended provider on the same computer. It searches the log, the database, the export, the pages of the administrator and the output of the commands for the key and the question. It does not show that a real provider answers in the same way.

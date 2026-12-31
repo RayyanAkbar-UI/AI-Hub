@@ -8,12 +8,18 @@ import type { RunExecutor } from './executor.ts';
 import type { Log } from './log.ts';
 import { createMaintenance } from './maintenance.ts';
 import { readPage } from './page.ts';
+import type { RealConnection } from './real.ts';
 import { createRunner } from './runner.ts';
 
 export interface ServerOptions {
   readonly config: ServerConfig;
   readonly log: Log;
   readonly executor: RunExecutor;
+  /**
+   * The way to a real provider (ADR-027). Without it, no real call can begin and there is no route for
+   * one. Only the start command passes it, and an approval is needed on top of it.
+   */
+  readonly real?: RealConnection | undefined;
   /** The folder of the built page. Without it, there is only the API. */
   readonly pageDirectory?: string | undefined;
   /** Called if the database is lost. The program has to end then. */
@@ -42,7 +48,7 @@ const listen = (server: ServerType): Promise<AddressInfo> =>
   });
 
 export const startServer = async (options: ServerOptions): Promise<RunningServer> => {
-  const { config, log, executor, pageDirectory, onLost } = options;
+  const { config, log, executor, real, pageDirectory, onLost } = options;
   const page = pageDirectory === undefined ? undefined : readPage(pageDirectory);
   const app = createPool({ url: config.appDatabaseUrl });
   const authPool = createPool({ url: config.authDatabaseUrl, searchPath: 'auth,public' });
@@ -64,6 +70,7 @@ export const startServer = async (options: ServerOptions): Promise<RunningServer
       app,
       executor,
       log,
+      real,
       ...(options.graceMs !== undefined && { graceMs: options.graceMs }),
       ...(options.temporarySeconds !== undefined && { temporarySeconds: options.temporarySeconds }),
       ...(options.pauseSeconds !== undefined && { pauseSeconds: options.pauseSeconds }),
@@ -91,6 +98,7 @@ export const startServer = async (options: ServerOptions): Promise<RunningServer
       log,
       hosts,
       page,
+      real,
       ...(options.estimateSeconds !== undefined && { estimateSeconds: options.estimateSeconds }),
     });
     const server = serve({ fetch: hono.fetch, hostname: HOST, port: config.port });

@@ -166,6 +166,19 @@ describe('the adapters', () => {
     ).toEqual([]);
   });
 
+  it('are connected only by the command that starts the server', () => {
+    const SENDS = 'apps/api/src/live-transport.ts';
+    // The server, its routes and its engine get the connection passed in, and cannot make one.
+    const server = reachedFrom('apps/api/src/server.ts');
+    expect(server).toContain('apps/api/src/real-routes.ts');
+    expect(server.filter((file) => file.startsWith(LIVE_FOLDER) || file === SENDS)).toEqual([]);
+    expect(reachedFrom('apps/api/src/commands/start.ts')).toContain(SENDS);
+    // The command that writes an approval calculates a price, but has no way to send.
+    const approval = reachedFrom('apps/api/src/commands/real.ts');
+    expect(approval).toContain(`${LIVE_FOLDER}price-inputs.ts`);
+    expect(approval).not.toContain(SENDS);
+  });
+
   it('are found by the same search', () => {
     expect(reachedFrom(`${LIVE_FOLDER}openai.ts`)).toContain(`${LIVE_FOLDER}live-provider.ts`);
   });

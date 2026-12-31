@@ -241,6 +241,11 @@ export type SetMemoryConsentRequest = z.infer<typeof SetMemoryConsentRequestSche
  * page of contract 2.10.0 refuses fields that it does not know, so the normal answer has none.
  */
 export const EXPORT_EXPLANATIONS = 'feedback-explanation';
+/**
+ * The value of `include` with which GET /me/data also has the runs of real models. A page from before
+ * 2.12.0 does not know what can be in them. Without it, they are left out, and the page has to say so.
+ */
+export const EXPORT_REAL_RUNS = 'real-runs';
 
 /** GET /me/data: all content the server stores about the person. ADR-007 names what is left out. */
 export const AccountExportSchema = z.strictObject({

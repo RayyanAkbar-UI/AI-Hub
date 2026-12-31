@@ -51,7 +51,7 @@ Both are in the local server and not in this package.
 
 Each of these is work for later, and a first real call needs its own approval.
 
-- **The rest of ADR-027**: the ledger in rupiah, the approval, the routes, the connection of all this with the start of the server (P7-05), the screens (P7-07) and the independent check (P7-08).
+- **The rest of ADR-027**: the screens (P7-07) and the independent check (P7-08). The ledger in rupiah, the approval, the routes and the connection with the start of the server are built (P7-05).
 - **A complete price.** The tax and the fee are not confirmed by a page of OpenAI.
 - **A search of all logs, the database and every export for the key and the question** in the connected server. P7-06 has searched only what its own parts return and print.
 - **A real test** of what the documentation does not say: how many tokens a provider adds, whether a refused request is billed, whether the model in the answer has exactly the name that was asked for, and whether `cache_write_tokens` is always in the usage, which the documentation reports "when available". If anything is different, the call is held.
@@ -59,13 +59,13 @@ Each of these is work for later, and a first real call needs its own approval.
 
 ## Where live mode stays off
 
-| Place           | What stops it                                                                                                                                                      |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Pages and tools | `AI_HUB_MODE=live` and `AI_HUB_LIVE_ENABLED=true` are refused, from the command and in `.env`                                                                      |
-| Registry        | It removes the mode `live`, whatever it is given. The adapters also list every model as switched off                                                               |
-| Server          | Off by default. Without the setting and a usable key file it does not start for real calls. **With both, it still has no route for them until P7-05 is connected** |
-| Page            | No file reaches the adapters, and both finished pages contain none of their texts                                                                                  |
-| Windows app     | It contains the page of the demo, so the same applies. Its own program reads no setting and names no provider                                                      |
-| Extension       | None of its files reaches the adapters                                                                                                                             |
+| Place           | What stops it                                                                                                                                                 |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pages and tools | `AI_HUB_MODE=live` and `AI_HUB_LIVE_ENABLED=true` are refused, from the command and in `.env`                                                                 |
+| Registry        | It removes the mode `live`, whatever it is given. The adapters also list every model as switched off                                                          |
+| Server          | Off by default. Without the setting and a usable key file it does not start for real calls. **With both, every call still needs an approval in the database** |
+| Page            | No file reaches the adapters, and both finished pages contain none of their texts                                                                             |
+| Windows app     | It contains the page of the demo, so the same applies. Its own program reads no setting and names no provider                                                 |
+| Extension       | None of its files reaches the adapters                                                                                                                        |
 
 [`live-stays-off.test.ts`](../test/live-stays-off.test.ts) tests each row, [`live-adapters.test.ts`](../test/live-adapters.test.ts) the adapters, [`live-prices.test.ts`](../test/live-prices.test.ts) the costs, and that this folder has no way to send anything. [`live-transport.test.ts`](../../../apps/api/test/live-transport.test.ts) and [`key-file.test.ts`](../../../apps/api/test/key-file.test.ts) test the two files of the server.

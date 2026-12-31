@@ -1,5 +1,6 @@
 import { BETA_LIMITS, type BudgetStatus, type Uuid } from '@ai-hub/contracts';
 import {
+  countRealDifferences,
   deleteAccountData,
   forgetRequestIds,
   forgetStatistics,
@@ -19,7 +20,7 @@ import type { Runner } from './runner.ts';
 
 export interface MaintenanceOptions {
   readonly app: Pool;
-  readonly runner: Pick<Runner, 'cancel' | 'endAbandoned'>;
+  readonly runner: Pick<Runner, 'cancel' | 'endAbandoned' | 'stopReal'>;
   readonly log: Log;
   readonly intervalMs?: number;
 }
@@ -57,6 +58,10 @@ export const createMaintenance = (options: MaintenanceOptions): Maintenance => {
   const compareLedger = async (): Promise<void> => {
     const count = await reconcile(app);
     if (count > 0) log('ledger.mismatch', { count });
+    // Its own check, which every real call repeats. A difference there does not pause simulated tasks.
+    const real = await countRealDifferences(app);
+    if (real > 0) log('real.mismatch', { count: real });
+    if (count > 0 || real > 0) runner.stopReal();
   };
 
   /**
@@ -141,6 +146,7 @@ export const createMaintenance = (options: MaintenanceOptions): Maintenance => {
       inTurn(async () => {
         // Stored first. So no task can begin after the list was read.
         await pauseRuns(app, adminId);
+        runner.stopReal();
         await stopListed(() => listUnfinishedRuns(app));
         return readBudget(app, adminId);
       }),

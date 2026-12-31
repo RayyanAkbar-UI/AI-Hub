@@ -1,5 +1,6 @@
 import {
   EXPORT_EXPLANATIONS,
+  EXPORT_REAL_RUNS,
   AiHubError,
   CreateEstimateRequestSchema,
   CreateInviteRequestSchema,
@@ -102,12 +103,14 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Auth, SignedIn } from './auth.ts';
 import { contextNeedOf } from './context.ts';
-import { errorData, Refusal, toRefusal } from './errors.ts';
+import { errorData, Refusal, refusalData, toRefusal } from './errors.ts';
 import type { RunExecutor } from './executor.ts';
 import { checkUpload, downloadHeaders, requireStorable } from './files.ts';
 import { describeError, type Log } from './log.ts';
 import type { Maintenance } from './maintenance.ts';
 import { PAGE_POLICY, type Page } from './page.ts';
+import { addRealRoutes } from './real-routes.ts';
+import type { RealConnection } from './real.ts';
 import { toArtifact, type Runner } from './runner.ts';
 
 export interface AppOptions {
@@ -123,13 +126,15 @@ export interface AppOptions {
   /** The interface that this server delivers, if there is one. */
   readonly page?: Page | undefined;
   readonly estimateSeconds?: number;
+  /** Without it, there is no route for real calls. */
+  readonly real?: RealConnection | undefined;
 }
 
-interface Variables {
+export interface Variables {
   requestId: Uuid;
   error: string;
 }
-type Request = Context<{ Variables: Variables }>;
+export type Request = Context<{ Variables: Variables }>;
 
 const MAX_BODY_BYTES = 256 * 1024;
 /** Only for uploads: the largest file in Base64, and room for its name and the other fields. */
@@ -212,7 +217,7 @@ const toJob = (ownerId: Uuid, run: StoredRun): Job => ({
   id: run.id,
   ownerId,
   type: run.taskType,
-  mode: 'mock',
+  mode: run.mode,
   status: run.status,
   createdAt: run.createdAt.toISOString(),
   updatedAt: run.updatedAt.toISOString(),
@@ -351,12 +356,13 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
   };
 
   const fail = (c: Request, error: unknown): Response => {
-    const { code, status, reason } = toRefusal(error);
+    const refusal = toRefusal(error);
+    const { code, status } = refusal;
     if (code === 'SERVER_FAILED') {
       log('request', { requestId: c.get('requestId'), ...describeError(error), code });
     }
     c.set('error', code);
-    return c.json(errorData(code, c.get('requestId'), reason), status);
+    return c.json(refusalData(refusal, c.get('requestId')), status);
   };
   api.onError((error, c) => fail(c, error));
   api.notFound((c) => fail(c, new Refusal('INVALID_INPUT', 404)));
@@ -446,9 +452,13 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
 
   routes.get('/me/data', async (c) => {
     const account = await requireAccount(c);
-    const include = c.req.queries('include');
-    const withExplanations = include?.length === 1 && include[0] === EXPORT_EXPLANATIONS;
-    if (include && !withExplanations) throw new Refusal('INVALID_INPUT');
+    const include = c.req.queries('include') ?? [];
+    const withExplanations = include.includes(EXPORT_EXPLANATIONS);
+    const withReal = include.includes(EXPORT_REAL_RUNS);
+    // Anything else, and also the same one twice.
+    if (include.length !== Number(withExplanations) + Number(withReal)) {
+      throw new Refusal('INVALID_INPUT');
+    }
     const { entries } = await readCredits(pool, account.id);
     const { library, contentOf } = await readLibraryContents(pool, account.id);
     const { projects, notes, instructions, memoryConsents, files, artifacts } = toLibrary(
@@ -461,7 +471,7 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
       account: await describeAccount(account),
       email: account.email,
       consents: (await listConsents(pool, account.id)).map(toConsent),
-      runs: (await listRuns(pool, account.id)).map(({ run, events }) => ({
+      runs: (await listRuns(pool, account.id, { withReal })).map(({ run, events }) => ({
         job: toJob(account.id, run),
         events: [...events],
       })),
@@ -789,6 +799,8 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
 
   const answerBudget = async (c: Request, adminId: Uuid): Promise<Response> => {
     const budget: BudgetStatus = await readBudget(pool, adminId);
+    // Reading can find a difference and pause, which stops real calls too.
+    if (budget.pauseReason !== null) runner.stopReal();
     return c.json(budget);
   };
 
@@ -797,7 +809,10 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
   routes.post('/admin/beta/pause', async (c) => {
     const { id } = await requireAdmin(c);
     const { isPaused } = await readBody(c, PauseRequestSchema);
-    await (isPaused ? pauseRuns(pool, id) : maintenance.resumeAll(id));
+    if (isPaused) {
+      await pauseRuns(pool, id);
+      runner.stopReal();
+    } else await maintenance.resumeAll(id);
     return answerBudget(c, id);
   });
 
@@ -866,6 +881,25 @@ export const createApp = (options: AppOptions): Hono<{ Variables: Variables }> =
     const created: CreatedInvite = { id, invite, expiresAt };
     return c.json(created, 201);
   });
+
+  // They exist only on a server that was started for real calls (ADR-027).
+  if (options.real) {
+    addRealRoutes(routes, {
+      app: pool,
+      connection: options.real,
+      runner,
+      log,
+      estimateSeconds,
+      requireAccount,
+      requireAdmin,
+      readBody,
+      readId,
+      limitEstimate: (id) => limitAttempts(LIMITS.estimate, id),
+      limitRun: (id) => limitAttempts(LIMITS.run, id),
+      payloadHash,
+      toJob,
+    });
+  }
 
   const { page } = options;
   if (page) {

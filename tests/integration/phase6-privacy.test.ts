@@ -207,11 +207,33 @@ describe.skipIf(!canRunPostgres)('Phase 6, time and rights', { timeout: 180_000 
     expect(about(/budget_periods|service_state|reservations|reconcil|budget_alerts/)).toEqual([
       'aihub_app UPDATE budget_periods.reserved',
       'aihub_app UPDATE budget_periods.settled',
+      // Real money (ADR-027). Nobody gets a right to an approval, a price or an entry.
+      'aihub_app UPDATE real_reservations.reported_amount',
+      'aihub_app UPDATE real_reservations.sent_at',
+      'aihub_app UPDATE real_reservations.settled_amount',
+      'aihub_app UPDATE real_reservations.status',
+      'aihub_app UPDATE real_reservations.updated_at',
       'aihub_app UPDATE reservations.settled_amount',
       'aihub_app UPDATE reservations.status',
       'aihub_app UPDATE reservations.updated_at',
       'aihub_app UPDATE service_state.changed_at',
       'aihub_app UPDATE service_state.pause_reason',
+    ]);
+    expect(about(/ (real_(?!reservations)|runs)/)).toEqual([
+      'aihub_app UPDATE real_totals.calls',
+      'aihub_app UPDATE real_totals.reserved',
+      'aihub_app UPDATE real_totals.settled',
+      'aihub_app UPDATE runs.cancel_requested',
+      'aihub_app UPDATE runs.content_deleted_at',
+      'aihub_app UPDATE runs.context_revoked',
+      'aihub_app UPDATE runs.dispatched_at',
+      'aihub_app UPDATE runs.error_code',
+      'aihub_app UPDATE runs.finished_at',
+      'aihub_app UPDATE runs.pause_expired',
+      'aihub_app UPDATE runs.payload_hash',
+      'aihub_app UPDATE runs.result_refs',
+      'aihub_app UPDATE runs.status',
+      'aihub_app UPDATE runs.updated_at',
     ]);
     expect(about(/accounts|invites|allowances/)).toEqual([
       'aihub_app UPDATE accounts.deleted_at',

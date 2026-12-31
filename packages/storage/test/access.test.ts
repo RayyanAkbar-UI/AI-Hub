@@ -22,6 +22,7 @@ import {
   readMigrations,
   redeemInvite,
   requestCancel,
+  reserveRealRun,
   reserveRun,
   resolveUsage,
   saveEstimate,
@@ -29,6 +30,7 @@ import {
   type NewRun,
 } from '../src/index.ts';
 import { canRunPostgres, startCluster } from './cluster.ts';
+import { approveFor, checkWith, prepareRealRun } from './real-support.ts';
 import {
   addPerson,
   fillLibrary,
@@ -63,6 +65,10 @@ const OWNED: Readonly<Record<string, string>> = {
   memory_consents: 'owner_id',
   notes: 'owner_id',
   projects: 'owner_id',
+  real_approvals: 'owner_id',
+  real_entries: 'owner_id',
+  real_estimates: 'owner_id',
+  real_reservations: 'owner_id',
   request_ids: 'owner_id',
   reservations: 'owner_id',
   run_events: 'owner_id',
@@ -73,6 +79,9 @@ const NOT_OWNED = [
   'budget_alerts',
   'budget_periods',
   'invites',
+  'real_approval_ends',
+  'real_price_inputs',
+  'real_totals',
   'reconciliations',
   'schema_migrations',
   'service_state',
@@ -100,6 +109,8 @@ describe.skipIf(!canRunPostgres)('access to the database', () => {
     };
     await appendEvent(database.app, victim.id, event);
     await fillLibrary(database, victim, run.id);
+    await approveFor(database, victim);
+    await reserveRealRun(database.app, await prepareRealRun(database, victim), checkWith());
   }, 60_000);
   afterAll(() => database.stop());
 

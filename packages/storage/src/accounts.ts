@@ -251,7 +251,7 @@ export const listOwnConsents = (
 /**
  * Deletes the name, address, password, sessions, estimates, reserved request IDs, runs with their events, projects,
  * notes, files, instructions, feedback, statistics and everything about the consents to memory and
- * statistics. The ledger, reservations, consents to the test and audit records stay under an ID that
+ * statistics. Both ledgers, reservations, consents to the test and audit records stay under an ID that
  * leads to nobody.
  * Repeating it changes nothing.
  */
@@ -289,7 +289,7 @@ export const deleteAccountData = (
     for (const table of tables) {
       await client.query(`DELETE FROM ${table} WHERE owner_id = $1`, [accountId]);
     }
-    for (const table of ['runs', 'estimates', 'request_ids']) {
+    for (const table of ['runs', 'estimates', 'real_estimates', 'request_ids']) {
       await client.query(`DELETE FROM ${table} WHERE owner_id = $1`, [accountId]);
     }
     await client.query(

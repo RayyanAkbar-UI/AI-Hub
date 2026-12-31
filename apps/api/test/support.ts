@@ -21,8 +21,10 @@ import { connect, createServer, type AddressInfo, type Socket } from 'node:net';
 import { join } from 'node:path';
 import type { EventBody, ExecutionResult, RunExecutor } from '../src/executor.ts';
 import { createLog } from '../src/log.ts';
+import type { RealConnection } from '../src/real.ts';
 import { startServer, type RunningServer } from '../src/server.ts';
 import { setUp } from '../src/setup.ts';
+import type { RealStep } from './pretended-adapter.ts';
 
 export const usage = (credits: number): Usage => ({
   providerRequestId: null,
@@ -419,6 +421,8 @@ export interface TestServer {
   readonly crashDuring: (
     work: () => Promise<void>,
     executor?: 'stuck-engine' | 'engine',
+    /** Starts it with a pretended provider that stands still at this step for ever. */
+    realStep?: RealStep,
   ) => Promise<void>;
   readonly stop: () => Promise<void>;
 }
@@ -521,6 +525,12 @@ export const createTestServer = async (
     readonly pageDirectory?: string;
     readonly pauseSeconds?: number;
     readonly maintenanceMs?: number;
+    /** A pretended provider of real answers. */
+    readonly real?: RealConnection;
+    /** Added to the settings of the separate server. */
+    readonly separateEnv?: Readonly<Record<string, string>>;
+    /** The start command of the product in place of the separate server for tests. */
+    readonly usesStartCommand?: boolean;
   } = {},
 ): Promise<TestServer> => {
   const cluster = await startCluster();
@@ -547,6 +557,7 @@ export const createTestServer = async (
       },
       log: createLog((line) => log.push(line)),
       executor: options.engine ?? executor,
+      real: options.real,
       pageDirectory: options.pageDirectory,
       // Begins at the stop and covers the database steps before the executor begins, too. On a busy
       // machine, 200 ms was too short, and the credits of a stopped run stayed held.
@@ -640,14 +651,19 @@ export const createTestServer = async (
             })()),
         };
       },
-      crashDuring: async (work, separateExecutor) => {
+      crashDuring: async (work, separateExecutor, realStep) => {
         await server.stop();
-        const child = spawn(process.execPath, [join(import.meta.dirname, 'separate-server.ts')], {
+        const program = options.usesStartCommand
+          ? '../src/commands/start.ts'
+          : 'separate-server.ts';
+        const child = spawn(process.execPath, [join(import.meta.dirname, program)], {
           env: {
             PATH: process.env.PATH,
             ...env,
             AI_HUB_API_PORT: String(port),
             ...(separateExecutor && { TEST_EXECUTOR: separateExecutor }),
+            ...(realStep && { TEST_REAL_STEP: realStep }),
+            ...options.separateEnv,
           },
           stdio: ['ignore', 'pipe', 'inherit'],
         });

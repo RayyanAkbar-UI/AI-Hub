@@ -33,45 +33,16 @@ import {
   type Client,
   type Pool,
 } from './database.ts';
+import {
+  claimRequestId,
+  insertEvent,
+  readRun,
+  requireEpoch,
+  RUN,
+  type StoredRun,
+} from './run-rows.ts';
 
-export interface StoredRun {
-  readonly id: Uuid;
-  readonly epoch: Uuid;
-  readonly estimateId: Uuid;
-  readonly reservationId: Uuid;
-  readonly taskType: TaskType;
-  readonly timeoutSeconds: number;
-  /** `queued` means that no work has begun. */
-  readonly status: JobStatus;
-  readonly errorCode: ErrorCode | null;
-  readonly resultRefs: Job['resultRefs'];
-  readonly cancelRequested: boolean;
-  /** A note or file that this run was given is deleted, so nothing it says is stored any more. */
-  readonly isContextRevoked: boolean;
-  /** The run of a temporary chat, whose text does not stay. */
-  readonly isTemporary: boolean;
-  readonly contentDeletedAt: Date | null;
-  readonly createdAt: Date;
-  readonly updatedAt: Date;
-  readonly finishedAt: Date | null;
-}
-
-const RUN = `SELECT runs.id, runs.epoch, estimate_id AS "estimateId",
-  reservations.id AS "reservationId", task_type AS "taskType",
-  timeout_seconds AS "timeoutSeconds", runs.status,
-  error_code AS "errorCode", result_refs AS "resultRefs", cancel_requested AS "cancelRequested",
-  context_revoked AS "isContextRevoked", is_temporary AS "isTemporary",
-  content_deleted_at AS "contentDeletedAt",
-  runs.created_at AS "createdAt", runs.updated_at AS "updatedAt", finished_at AS "finishedAt"
-  FROM runs JOIN reservations ON reservations.run_id = runs.id`;
-
-const readRun = async (client: Client, ownerId: Uuid, runId: Uuid): Promise<StoredRun> => {
-  const { rows } = await client.query<StoredRun>(
-    `${RUN} WHERE runs.owner_id = $1 AND runs.id = $2`,
-    [ownerId, runId],
-  );
-  return single(rows);
-};
+export type { StoredRun } from './run-rows.ts';
 
 export const findRun = (app: Pool, ownerId: Uuid, runId: Uuid): Promise<StoredRun> =>
   asAccount(app, ownerId, (client) => readRun(client, ownerId, runId));
@@ -94,11 +65,13 @@ export const KEPT_EVENTS: readonly RunEvent['kind'][] = [
 
 /**
  * All runs of a person with their events, which hold the answers. Those of temporary runs hold no
- * text, also before it is deleted. Their numbers keep the gaps.
+ * text, also before it is deleted. Their numbers keep the gaps. Real runs only if they are asked for,
+ * because an older page does not know what is in them.
  */
 export const listRuns = (
   app: Pool,
   ownerId: Uuid,
+  { withReal = false }: { readonly withReal?: boolean } = {},
 ): Promise<{ readonly run: StoredRun; readonly events: readonly RunEvent[] }[]> =>
   asAccount(app, ownerId, async (client) => {
     // One statement, so that a run and its events are from the same moment.
@@ -108,20 +81,12 @@ export const listRuns = (
          WHERE owner_id = $1 AND run_id = found.id
            AND (NOT found."isTemporary" OR event->>'kind' = ANY ($2::text[]))
        ) AS events
-       FROM (${RUN} WHERE runs.owner_id = $1) AS found ORDER BY "createdAt", id`,
-      [ownerId, KEPT_EVENTS],
+       FROM (${RUN} WHERE runs.owner_id = $1 AND ($3 OR mode = 'mock')) AS found
+       ORDER BY "createdAt", id`,
+      [ownerId, KEPT_EVENTS, withReal],
     );
     return rows.map(({ events, ...run }) => ({ run, events }));
   });
-
-/** The epoch the client knows must be the one of the account. A shared lock keeps it so. */
-const requireEpoch = async (client: Client, ownerId: Uuid, epoch: Uuid): Promise<void> => {
-  const { rows } = await client.query<{ epoch: Uuid }>(
-    "SELECT epoch FROM accounts WHERE id = $1 AND status = 'active' FOR SHARE",
-    [ownerId],
-  );
-  if (rows[0]?.epoch !== epoch) throw new StorageError('epoch_replaced');
-};
 
 export interface NewEstimate {
   readonly id: Uuid;
@@ -201,33 +166,6 @@ export interface NewRun {
   /** Why the task may not begin any more. Thrown unless this request has created a run before. */
   readonly refusal?: Error | undefined;
 }
-
-/**
- * Gives the ID to one kind of chat, once. Whoever comes second with the other kind waits here until
- * the first one is stored, and is then refused.
- */
-const claimRequestId = async (
-  client: Client,
-  ownerId: Uuid,
-  clientRequestId: Uuid,
-  isTemporary: boolean,
-): Promise<void> => {
-  await client.query(
-    `INSERT INTO request_ids (owner_id, client_request_id, is_temporary)
-     VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
-    [ownerId, clientRequestId, isTemporary],
-  );
-  // The run remembers the kind for ever, also after the row above is forgotten.
-  const { rows } = await client.query<{ is_temporary: boolean }>(
-    `SELECT is_temporary FROM request_ids WHERE owner_id = $1 AND client_request_id = $2
-     UNION ALL
-     SELECT is_temporary FROM runs WHERE owner_id = $1 AND client_request_id = $2`,
-    [ownerId, clientRequestId],
-  );
-  if (rows.some((row) => row.is_temporary !== isTemporary)) {
-    throw new StorageError('request_changed');
-  }
-};
 
 /** Before a page stores a question. The same kind again changes nothing. */
 export const reserveRequestId = (
@@ -328,7 +266,8 @@ export const reserveRun = (
     const amount = estimate.worst_case;
     // The lock on the allowance lets only one start of this person count at a time.
     const { rows: unfinished } = await client.query<{ count: number }>(
-      'SELECT count(*) AS count FROM runs WHERE owner_id = $1 AND finished_at IS NULL',
+      // Real calls have a stricter limit of their own: one at a time for everybody.
+      "SELECT count(*) AS count FROM runs WHERE owner_id = $1 AND finished_at IS NULL AND mode = 'mock'",
       [ownerId],
     );
     const openRuns = single(unfinished).count;
@@ -394,7 +333,7 @@ export const markDispatched = (app: Pool, ownerId: Uuid, runId: Uuid): Promise<b
     const { rowCount } = await client.query(
       `UPDATE runs SET status = 'running', dispatched_at = now(), updated_at = now()
        WHERE owner_id = $1 AND id = $2 AND status = 'queued' AND NOT cancel_requested
-         AND EXISTS (SELECT FROM accounts WHERE id = $1 AND ${HAS_ACCESS})`,
+         AND mode = 'mock' AND EXISTS (SELECT FROM accounts WHERE id = $1 AND ${HAS_ACCESS})`,
       [ownerId, runId],
     );
     return rowCount === 1;
@@ -668,14 +607,6 @@ export const resolveUsage = (
     if (booking === 'conflict') throw new StorageError('result_conflict');
     return booking;
   });
-
-const insertEvent = (client: Client, ownerId: Uuid, event: RunEvent): Promise<unknown> =>
-  client.query('INSERT INTO run_events (run_id, seq, owner_id, event) VALUES ($1, $2, $3, $4)', [
-    event.runId,
-    event.seq,
-    ownerId,
-    JSON.stringify(event),
-  ]);
 
 /**
  * False if the run has ended, so that no event can follow the last one, or if something that the
@@ -960,6 +891,7 @@ export const forgetExpiredEstimates = async (app: Pool): Promise<void> => {
 export interface UnfinishedRun {
   readonly runId: Uuid;
   readonly ownerId: Uuid;
+  readonly mode: StoredRun['mode'];
   /** Work may have begun, so it is not known what it used. */
   readonly wasDispatched: boolean;
 }
@@ -972,8 +904,8 @@ export const listUnfinishedRuns = async (app: Pool): Promise<UnfinishedRun[]> =>
   const found: UnfinishedRun[] = [];
   for (const { run_id: runId, owner_id: ownerId } of rows) {
     const details = await asAccount(app, ownerId, async (client) => {
-      const { rows: states } = await client.query<{ wasDispatched: boolean }>(
-        `SELECT dispatched_at IS NOT NULL AS "wasDispatched" FROM runs WHERE owner_id = $1 AND id = $2`,
+      const { rows: states } = await client.query<Omit<UnfinishedRun, 'runId' | 'ownerId'>>(
+        `SELECT mode, dispatched_at IS NOT NULL AS "wasDispatched" FROM runs WHERE owner_id = $1 AND id = $2`,
         [ownerId, runId],
       );
       return single(states);
