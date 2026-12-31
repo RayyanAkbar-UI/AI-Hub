@@ -445,6 +445,8 @@ export interface Stage {
 export const createStage = async (
   /** Used in place of the connection of the product. */
   connection?: RealConnection,
+  /** The built page, for a check in a browser. */
+  pageDirectory?: string,
 ): Promise<Stage> => {
   const folder = mkdtempSync(join(tmpdir(), 'ai-hub-qa7-key-'));
   const keyFile = join(folder, 'key');
@@ -465,7 +467,12 @@ export const createStage = async (
     connection ??
     createLiveConnection({ keyFile }, { pretended: provider.target, now: () => TODAY });
   if (!real) throw new Error('There is no connection');
-  const server = await createTestServer({ real, maintenanceMs: 100, separateEnv });
+  const server = await createTestServer({
+    real,
+    maintenanceMs: 100,
+    separateEnv,
+    ...(pageDirectory !== undefined && { pageDirectory }),
+  });
   // The server that is killed reaches the database only through the gate.
   const url = new URL(server.env['AI_HUB_APP_DATABASE_URL'] ?? '');
   gate.to = Number(url.port);
