@@ -3,6 +3,8 @@ import { readPriceInputs, readRealOverview, reserveRealRun } from '@ai-hub/stora
 import { canRunPostgres } from '@ai-hub/storage/test-cluster';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -20,6 +22,7 @@ import {
   type TestDatabase,
   type TestPerson,
 } from '../../../packages/storage/test/support.ts';
+import { parseRupiah } from '../../web-demo/src/real-money.ts';
 import { convertBill } from '@ai-hub/providers/live';
 import {
   approve,
@@ -96,7 +99,9 @@ describe.skipIf(!canRunPostgres)('the commands for real money', { timeout: 60_00
   const newest = async () => (await readRealOverview(database.owner)).approval;
 
   it('store nothing while the price is not complete', async () => {
-    await expect(approve(setup, input())).rejects.toThrow('missing or too old');
+    await expect(approve(setup, input({ model: 'gpt-6-luna' }))).rejects.toThrow(
+      'missing or too old',
+    );
     expect(await newest()).toBeUndefined();
     expect(questions).toEqual([]);
     await showState(setup);
@@ -132,10 +137,18 @@ describe.skipIf(!canRunPostgres)('the commands for real money', { timeout: 60_00
     // 1 × 1.11 × 16,500.5 × 1.05
     await showBill(setup, 'openai', '1');
     expect(lines).toContain('1 US dollars are Rp19,231.332750');
+    expect(lines).toContain('To type on the page in Indonesian: 19231,332750');
+    expect(lines).toContain('To type on the page in English: 19231.332750');
     expect(lines).toContain('To book it: { "billedMicroIdr": 19231332750 }');
+    // The page reads exactly what is printed.
+    expect(parseRupiah('id', '19231,332750')).toBe(19_231_332_750);
+    expect(parseRupiah('en', '19231.332750')).toBe(19_231_332_750);
     expect(lines.join('\n')).toContain('Exchange rate: 16500.5 rupiah');
     await showBill(setup, 'openai', '0.000000000001');
+    expect(lines).toContain('To type on the page in Indonesian: 0,000001');
     expect(lines).toContain('To book it: { "billedMicroIdr": 1 }');
+    await showBill(setup, 'openai', '0');
+    expect(lines).toContain('To type on the page in Indonesian: 0');
     for (const wrong of ['', '-1', '1e3', '1,5', '$1', '999999999999']) {
       await expect(showBill(setup, 'openai', wrong)).rejects.toThrow('not a plain number');
     }
@@ -163,6 +176,15 @@ describe.skipIf(!canRunPostgres)('the commands for real money', { timeout: 60_00
     // From the start of the first day to the end of the last one, in Jakarta.
     expect(stored?.startsAt).toBe(`${day(-1)}T17:00:00.000Z`);
     expect(stored?.endsAt).toBe(`${day(6)}T17:00:00.000Z`);
+    // The last day is the one that was typed, and the end is the moment after it.
+    const last = new Intl.DateTimeFormat('en-GB', { dateStyle: 'full', timeZone: 'UTC' });
+    const lastDay = `Last day: ${last.format(new Date(day(6)))}, as on the page`;
+    expect(lines).toContain(lastDay);
+    expect(lines.find((line) => line.startsWith('Ends: '))).toContain('00:00:00');
+    lines.length = 0;
+    await showState(setup);
+    expect(lines).toContain(lastDay);
+    expect(lines.join('\n')).not.toContain('Ask nothing more');
   });
 
   it('store nothing without the exact word', async () => {
@@ -192,6 +214,7 @@ describe.skipIf(!canRunPostgres)('the commands for real money', { timeout: 60_00
     await showState(setup);
     expect(lines).toContain(held);
     expect(lines).toContain('Calls: 0 of 20');
+    expect(lines.join('\n')).toContain('Ask nothing more. First look at the key and the credit');
     expect(lines).toContain('All amounts fit their entries');
   });
 
@@ -206,7 +229,7 @@ describe.skipIf(!canRunPostgres)('the commands for real money', { timeout: 60_00
     [{ firstDay: day(-3), lastDay: day(-1) }, 'last day is over'],
     [{ lastDay: '2027-02-30' }, 'not a day'],
     [{ firstDay: 'tomorrow' }, 'not a day'],
-    [{ provider: 'other' }, 'provider'],
+    [{ provider: 'other' }, 'There is no provider "other". Possible names: openai, anthropic'],
     [{ account: 'x' }, 'no active account'],
     [{ account: randomUUID() }, 'no active account'],
   ])('refuse %o', async (changes, message) => {
@@ -231,9 +254,15 @@ describe.skipIf(!canRunPostgres)('the commands for real money', { timeout: 60_00
   });
 
   describe('as a program', () => {
-    const run = (...args: string[]) =>
+    const run = (...args: string[]) => runIn(undefined, ...args);
+    /** pnpm names the folder where the person is in this variable. */
+    const runIn = (folder: string | undefined, ...args: string[]) =>
       spawnSync(process.execPath, [join(import.meta.dirname, '../src/commands/real.ts'), ...args], {
-        env: { PATH: process.env['PATH'], AI_HUB_OWNER_DATABASE_URL: database.cluster.ownerUrl },
+        env: {
+          PATH: process.env['PATH'],
+          AI_HUB_OWNER_DATABASE_URL: database.cluster.ownerUrl,
+          ...(folder && { INIT_CWD: folder }),
+        },
         encoding: 'utf8',
         input: 'APPROVE\n',
       });
@@ -244,6 +273,46 @@ describe.skipIf(!canRunPostgres)('the commands for real money', { timeout: 60_00
       expect(stdout).toContain('Newest approval');
     });
 
+    it('show the active accounts, and nothing else of them', () => {
+      const { status, stdout, stderr } = run('accounts');
+      expect([status, stderr]).toEqual([0, '']);
+      const found = stdout.split('\n').filter((line) => line.startsWith(person.id));
+      expect(found).toHaveLength(1);
+      expect(found[0]).toMatch(/^\S+ {2}\S+@\S+\.test {2}(tester|admin)$/);
+    });
+
+    it('find a file from the folder where the person is', () => {
+      const folder = mkdtempSync(join(tmpdir(), 'ai-hub-prices-'));
+      try {
+        writeFileSync(join(folder, 'prices.json'), '{}');
+        const args = ['prices', '--provider', 'openai', '--file', 'prices.json'];
+        // The file was read, and only its content is wrong.
+        expect(runIn(folder, ...args).stderr).toContain('The file is not complete');
+        expect(run(...args).stderr).toContain('ENOENT');
+        const whole = ['prices', '--provider', 'openai', '--file', join(folder, 'prices.json')];
+        expect(run(...whole).stderr).toContain('The file is not complete');
+      } finally {
+        rmSync(folder, { recursive: true, force: true });
+      }
+    });
+
+    it('take the example of the README, up to the question', () => {
+      const folder = mkdtempSync(join(tmpdir(), 'ai-hub-prices-'));
+      try {
+        const readme = readFileSync(join(import.meta.dirname, '../README.md'), 'utf8');
+        const [, example = ''] = /```json\n([\s\S]*?)```/.exec(readme) ?? [];
+        writeFileSync(join(folder, 'prices.json'), example);
+        const { stdout, stderr } = runIn(
+          folder,
+          ...['prices', '--provider', 'openai', '--file', 'prices.json'],
+        );
+        expect(stdout).toContain('Exchange rate:');
+        expect(stderr).toContain('needs a person at a terminal');
+      } finally {
+        rmSync(folder, { recursive: true, force: true });
+      }
+    });
+
     it('approve nothing for a model without a price record', async () => {
       const before = await newest();
       const { status, stderr } = run(
@@ -251,7 +320,8 @@ describe.skipIf(!canRunPostgres)('the commands for real money', { timeout: 60_00
         ...['--amount', '50000', '--calls', '1', '--first-day', day(0), '--last-day', day(1)],
       );
       expect(status).toBe(1);
-      expect(stderr).toContain('missing or too old');
+      expect(stderr).toContain(`There is no price for a model "${MODEL}" of openai`);
+      expect(stderr).toContain('gpt-6-luna');
       expect(await newest()).toEqual(before);
     });
 

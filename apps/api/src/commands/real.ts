@@ -2,11 +2,21 @@
 import { convertBill, createPriceCheck } from '@ai-hub/providers/live';
 import { createPool } from '@ai-hub/storage';
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
-import { approve, enterPrices, showBill, showState, type RealSetup } from '../real-setup.ts';
+import {
+  approve,
+  enterPrices,
+  readProvider,
+  showAccounts,
+  showBill,
+  showState,
+  type RealSetup,
+} from '../real-setup.ts';
 
 const USAGE = `real status
+real accounts
 real prices --provider openai --file <path>
 real bill --provider openai --usd <amount in US dollars, such as 0.0123>
 real approve --provider openai --model <id> --account <id> --amount <whole rupiah> --calls <number> --first-day <2027-01-01> --last-day <2027-01-07>`;
@@ -31,6 +41,10 @@ const need = (name: keyof typeof values): string => {
   if (!value) throw new Error(`--${name} is missing\n${USAGE}`);
   return value;
 };
+
+/** From the folder where the person is. pnpm starts this program in the folder of the package. */
+const readFile = (path: string): string =>
+  readFileSync(resolve(process.env['INIT_CWD'] ?? '.', path), 'utf8');
 
 const url = process.env['AI_HUB_OWNER_DATABASE_URL'];
 if (!url) throw new Error('AI_HUB_OWNER_DATABASE_URL is missing');
@@ -57,11 +71,11 @@ const setup: RealSetup = {
 try {
   const [command] = positionals;
   if (command === 'status') await showState(setup);
+  else if (command === 'accounts') await showAccounts(setup);
   else if (command === 'prices' || command === 'bill') {
-    const provider = need('provider');
-    if (provider !== 'openai' && provider !== 'anthropic') throw new Error('Unknown provider');
+    const provider = readProvider(need('provider'));
     if (command === 'bill') await showBill(setup, provider, need('usd'));
-    else await enterPrices(setup, provider, JSON.parse(readFileSync(need('file'), 'utf8')));
+    else await enterPrices(setup, provider, JSON.parse(readFile(need('file'))));
   } else if (command === 'approve') {
     await approve(setup, {
       provider: need('provider'),

@@ -227,6 +227,27 @@ describe('a call to a pretended provider', () => {
     expect(JSON.stringify(events)).not.toContain(key);
   });
 
+  it('tells only the number of the answer, and a fault of the listener changes nothing', async () => {
+    const seen: unknown[][] = [];
+    const send = (onStatus: (...told: unknown[]) => void) =>
+      createLiveTransport({
+        provider: 'openai',
+        readKey: () => readKeyFile(keyFile),
+        pretended: provider.target,
+        onStatus,
+      })({ path: '/v1/responses', headers: {}, body: {} }, new AbortController().signal);
+    for (const status of [200, 401, 429, 500]) {
+      provider.answering = (response) =>
+        void response.writeHead(status, `Bad ${key}`, { 'x-echo': key }).end(QUESTION);
+      const listener = (...told: unknown[]) => {
+        seen.push(told);
+        throw new Error('A fault of the listener');
+      };
+      expect((await send(listener)).status).toBe(status);
+    }
+    expect(seen).toEqual([[200], [401], [429], [500]]);
+  });
+
   it('ends a connection that stays silent, before and during the answer', async () => {
     for (const start of [false, true]) {
       let isClosed = false;

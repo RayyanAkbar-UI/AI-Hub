@@ -251,6 +251,42 @@ describe.skipIf(!canRunPostgres)('a rehearsal of real calls', { timeout: 60_000 
       expect(arrived).toBe(1);
     });
 
+    it.each([401, 429, 500])('logs the number %i, and no word of the answer', async (status) => {
+      const { length } = server.log;
+      provider.answering = (response) => {
+        const text = JSON.stringify({
+          error: { code: 'invented_code', message: `Bad: ${QUESTION}, ${key}` },
+        });
+        response.writeHead(status, `Bad ${key}`, { 'x-echo': key }).end(text);
+      };
+      const { events } = await finish(await ask());
+      expect(events.at(-1)?.payload).toMatchObject({ error: { code: 'UNKNOWN_USAGE' } });
+      const added = server.log.slice(length);
+      const ended = added.filter((line) => line.includes('real.call_ended'));
+      expect(ended.map((line) => JSON.parse(line) as unknown)).toEqual([
+        {
+          time: expect.any(String) as string,
+          event: 'real.call_ended',
+          runId: expect.any(String) as string,
+          code: 'unknown',
+          milliseconds: expect.any(Number) as number,
+          providerStatus: status,
+        },
+      ]);
+      for (const secret of ['8842', key, 'invented_code', 'Bad']) {
+        expect(added.join('\n').includes(secret)).toBe(false);
+      }
+    });
+
+    it('logs no number if nothing answered', async () => {
+      const { length } = server.log;
+      provider.answering = (response) => void response.destroy();
+      await finish(await ask());
+      const ended = server.log.slice(length).filter((line) => line.includes('real.call_ended'));
+      expect(ended).toHaveLength(1);
+      expect(ended[0]).not.toContain('providerStatus');
+    });
+
     it('shows an impossible report to the administrator, who books the bill', async () => {
       provider.answering = answerWith({
         usage: openAiUsage({ output_tokens: 1_501, total_tokens: 1_601 }),

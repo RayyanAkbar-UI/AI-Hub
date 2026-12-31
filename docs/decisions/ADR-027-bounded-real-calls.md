@@ -93,7 +93,7 @@ There is one server process, which holds its place in the database (ADR-013). Ev
 
 - The only code that can send lives in the server, not in the package of the adapters, which still cannot send anything. It knows one HTTPS address, fixed in the code for each provider. No setting, request or answer can change it. Tests pass in another way to connect.
 - It sends once. It follows no redirect, repeats nothing, uses no cookie and no proxy from the environment, and keeps the normal check of certificates.
-- Logs contain the ID of the run, the kind of the result and the duration. They never contain the question, the answer, a header, an error text of the provider or the key.
+- Logs contain the ID of the run, the kind of the result, the duration and the status number of the provider's answer, if there was one (P7-09). They never contain the question, the answer, a header, an error text or an error code of the provider, or the key.
 
 ### The key
 
@@ -188,9 +188,9 @@ Built and tested only with a provider that is a part of the test and opens no co
 - **The connection of both parts.** Only `start.ts` can make one, with the two settings of P7-06. Without them the routes do not exist. With them, real calls are still off until an approval is written. `real approve` takes the highest cost from the price record and the entered parts, and has no way to send anything.
 - **The rehearsal** (`apps/api/test/rehearsal.test.ts`) goes the whole way with the commands, the ledger, the adapter, the transport and the key file of the product, to a pretended provider on the same computer. It searches the log, the database, the export, the pages of the administrator and the output of the commands for the key and the question. It does not show that a real provider answers in the same way.
 
-## Amendment of P7-07 (proposed, contract 2.13.0)
+## Amendment of P7-07 (accepted, contract 2.13.0)
 
-Proposed with PR 77 after the review of ChatGPT and agreed with the planning thread. The founder has not decided on it separately: it is accepted only if the founder merges that pull request.
+Proposed with PR 77 after the review of ChatGPT. The founder accepted it on 2026-12-31, together with the merge of that pull request.
 
 - A stopped or failed answer whose cost is known keeps its `charge` where it is stored, also if it has no text. If nothing was sent, that is an amount of zero. So the notice, the history and the export name the same cost.
 - An amount that is only held is never stored with an answer, because an administrator can book another one later. The history and the export say that the cost is not recorded there and point to the page Real AI.

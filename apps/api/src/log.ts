@@ -12,6 +12,8 @@ export interface LogFields {
   readonly route?: string;
   readonly status?: number;
   readonly milliseconds?: number;
+  /** The number with which a provider answered a real call, such as 401. Never a word of it. */
+  readonly providerStatus?: number;
   readonly code?: string;
   /** The class of an unexpected error and the code of the database or of Node. */
   readonly errorName?: string;
