@@ -146,7 +146,7 @@ export const REAL_STOP_MS = 1_000;
  * Reads one call to its end. A cost is only known if the whole protocol was kept: one confirmed
  * report, then exactly one end that fits what came before, and then nothing more. Everything else
  * makes it unknown, and a report without that is only shown to an administrator (ADR-027). It never
- * throws, and it waits no longer than `stopMs` after a stop or after the end.
+ * throws. It waits no longer than `stopMs` after the end, and never longer than `stopMs` after a stop.
  */
 export const readRealCall = async (
   open: () => AsyncIterable<RunEvent>,
@@ -177,6 +177,8 @@ export const readRealCall = async (
     try {
       const last = await Promise.race([
         closing,
+        // Of a stop, whether before or after the end. It never begins again.
+        late.promise,
         sleep(stopMs, 'late' as const, { ref: false, signal: timer.signal }),
       ]);
       // An adapter that goes on after its end contradicts itself.
