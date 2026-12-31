@@ -170,7 +170,7 @@ Built and tested only against a pretended provider on the same computer. No requ
 - The highest cost is as right as the documentation of the provider. If the provider bills more than it documents, AI Hub books it and stops, but the money is gone. Prepaid credit without automatic top-up is the last limit, but not an exact one: OpenAI says that use can go on for a while after the credit has ended, and that the next purchase pays for it. Its automatic top-up is on unless somebody switches it off (read on 2026-12-30).
 - Somebody who controls the computer can read the key and change the database.
 - Stopping a call may not stop its cost at the provider.
-- The tax for a customer in Indonesia and the smallest purchase of credit are not confirmed by OpenAI's own pages. While the tax is missing, no price is complete and AI Hub refuses every real call.
+- OpenAI's smallest purchase of credit is 5 US dollars ([its page](https://help.openai.com/en/articles/8264778), a copy read on 2026-12-31). The tax for a customer in Indonesia is not confirmed by its own pages. While the tax is missing, no price is complete and AI Hub refuses every real call.
 
 ## As built in P7-05
 
