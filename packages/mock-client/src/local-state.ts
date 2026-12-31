@@ -14,12 +14,13 @@ import {
   type LocalState,
   type Message,
   type RunEvent,
+  type RunMode,
   type StateListener,
   type TaskRequest,
   type Uuid,
 } from '@ai-hub/contracts';
 import { findSample, loadSampleBytes, sampleArtifacts } from '@ai-hub/fixtures';
-import type { TaskRecord } from '@ai-hub/orchestrator';
+import type { RecordedAnswer, TaskRecord } from '@ai-hub/orchestrator';
 import { NewerDatabaseError, type StateStore } from './state-store.ts';
 import type { TabSignal } from './tab-signal.ts';
 import { withoutRunsOf } from './workflow-store.ts';
@@ -212,7 +213,7 @@ export const withQuestion = <S extends LocalState>(
             id: conversationId,
             projectId: request.projectId ?? null,
             title: request.prompt.slice(0, 80),
-            mode: 'mock',
+            mode: request.mode,
             createdAt: at,
             updatedAt: at,
           },
@@ -230,12 +231,17 @@ export const withQuestion = <S extends LocalState>(
         createdAt: at,
         parentId: known && request.parentId !== undefined ? request.parentId : (newest?.id ?? null),
         modelId: null,
-        mode: 'mock',
+        mode: request.mode,
       },
     ],
     draft: state.draft.editId === draftEditId ? { ...state.draft, text: '' } : state.draft,
   };
 };
+
+/** What there is to store of a run. Only the answer of a real model can be cut off. */
+export interface AnswerRecord extends Pick<TaskRecord, 'citations'> {
+  answers(): readonly (RecordedAnswer & Pick<Message, 'cutOff'>)[];
+}
 
 /** Where the answers of a run belong. */
 export interface AnswerPlace {
@@ -258,8 +264,9 @@ export const hasAnswer = (state: LocalState, { runId }: AnswerPlace): boolean =>
 export const withAnswers = <S extends LocalState>(
   state: S,
   place: AnswerPlace,
-  record: Pick<TaskRecord, 'answers' | 'citations'>,
+  record: AnswerRecord,
   createdAt: string,
+  mode: RunMode = 'mock',
 ): S => {
   const { questionId, runId, conversationId } = place;
   const answers = record.answers();
@@ -268,20 +275,23 @@ export const withAnswers = <S extends LocalState>(
     ({ id, role, parentId }) =>
       id === questionId || (role === 'assistant' && parentId === questionId),
   );
-  const messages = answers.map(({ id, modelId, stage, contentParts, ending, charge }): Message => ({
-    id,
-    conversationId,
-    role: 'assistant',
-    contentParts: [...contentParts],
-    createdAt,
-    parentId: questionId,
-    modelId,
-    mode: 'mock',
-    runId,
-    ...(stage && { stage }),
-    ...(ending && { ending }),
-    ...(charge && { charge }),
-  }));
+  const messages = answers.map(
+    ({ id, modelId, stage, contentParts, ending, charge, cutOff }): Message => ({
+      id,
+      conversationId,
+      role: 'assistant',
+      contentParts: [...contentParts],
+      createdAt,
+      parentId: questionId,
+      modelId,
+      mode,
+      runId,
+      ...(stage && { stage }),
+      ...(ending && { ending }),
+      ...(charge && { charge }),
+      ...(cutOff && { cutOff }),
+    }),
+  );
   // The same sample source can belong to several answers.
   const added = record
     .citations()

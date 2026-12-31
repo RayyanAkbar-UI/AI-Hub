@@ -6,8 +6,15 @@ import type {
   ModelDescriptor,
   Uuid,
 } from '@ai-hub/contracts';
-import { formatTimestamp } from '@ai-hub/i18n';
-import { CircleAlert, CircleCheck, Download, LoaderCircle, RotateCcw } from 'lucide-react';
+import { formatMicroIdr, formatTimestamp } from '@ai-hub/i18n';
+import {
+  Banknote,
+  CircleAlert,
+  CircleCheck,
+  Download,
+  LoaderCircle,
+  RotateCcw,
+} from 'lucide-react';
 import { useId, type ReactNode, type Ref } from 'react';
 import { ArtifactReference } from './ArtifactTile.tsx';
 import type { Branch } from './branches.ts';
@@ -21,6 +28,7 @@ import { BrowserLog, CheckedSources, ScreenshotsStay } from './TaskLog.tsx';
 import { UsedContext } from './UsedContext.tsx';
 import {
   creditsIn,
+  realCostIn,
   groupMessages,
   isReport,
   isReportTask,
@@ -60,9 +68,11 @@ const Sources = ({ citations }: { readonly citations: readonly Citation[] }) => 
 const AnswerMeta = ({
   modelName,
   stage,
+  isReal,
   children,
 }: {
   readonly modelName: string;
+  readonly isReal: boolean;
   readonly stage: AnswerStage | null;
   readonly children?: ReactNode;
 }) => {
@@ -71,7 +81,14 @@ const AnswerMeta = ({
     <div className="message-meta">
       <strong>{modelName}</strong>
       {stage && <span className="badge badge-neutral">{t(`council.${stage}`)}</span>}
-      <span className="badge">{t('history.simulatedBadge')}</span>
+      {isReal ? (
+        <span className="badge badge-real">
+          <Banknote size={14} aria-hidden="true" />
+          {t('real.badge')}
+        </span>
+      ) : (
+        <span className="badge">{t('history.simulatedBadge')}</span>
+      )}
       {children}
     </div>
   );
@@ -117,6 +134,10 @@ export const MessageCard = ({
   const { samples, stored, isGone } = useFiles();
   const { citations } = state;
   const credits = creditsIn(message);
+  const isReal = message.mode === 'live';
+  const cost = realCostIn(message);
+  // Otherwise an answer without a text would look like a fault of the page.
+  const hasNoAnswer = isReal && message.role === 'assistant' && textOf(message) === '';
   const cited = message.contentParts.flatMap((part) =>
     part.type === 'citation_ref'
       ? citations.filter((citation) => citation.id === part.citationId)
@@ -141,14 +162,26 @@ export const MessageCard = ({
           {time}
         </div>
       ) : (
-        <AnswerMeta modelName={modelName(message.modelId)} stage={message.stage ?? null}>
+        <AnswerMeta
+          modelName={modelName(message.modelId)}
+          stage={message.stage ?? null}
+          isReal={isReal}
+        >
           {message.ending && (
             <span className="badge badge-warning">
               <CircleAlert size={14} aria-hidden="true" />
-              {t(message.ending === 'stopped' ? 'history.stopped' : 'history.failed')}
+              {t(
+                message.ending === 'stopped'
+                  ? 'history.stopped'
+                  : // The service does not say whether a stop or a fault left its cost unknown.
+                    isReal
+                    ? 'real.unfinished'
+                    : 'history.failed',
+              )}
             </span>
           )}
           {credits !== null && <span>{t('answer.cost', { credits })}</span>}
+          {cost !== null && <span>{t('real.cost', { amount: formatMicroIdr(locale, cost) })}</span>}
           {time}
         </AnswerMeta>
       )}
@@ -162,6 +195,7 @@ export const MessageCard = ({
           })}
         </p>
       )}
+      {hasNoAnswer && <p>{t('export.noAnswer')}</p>}
       {message.contentParts.map((part, index) => {
         switch (part.type) {
           case 'artifact_ref':
@@ -191,8 +225,18 @@ export const MessageCard = ({
         }
       })}
       {message.role === 'assistant' && (
-        <AnswerNote stage={message.stage ?? null} hasFailed={message.ending === 'failed'} />
+        <AnswerNote
+          stage={message.stage ?? null}
+          hasFailed={!isReal && message.ending === 'failed'}
+        />
       )}
+      {message.cutOff && (
+        <p className="warning">
+          <CircleAlert size={20} aria-hidden="true" />
+          {t('real.cutOff')}
+        </p>
+      )}
+      {isReal && message.role === 'assistant' && cost === null && <CostNotHere />}
       <Sources citations={cited} />
       <CheckedSources sources={checked} />
       <BrowserLog log={log} />
@@ -206,11 +250,19 @@ export const MessageCard = ({
   );
 };
 
+/** A real question whose cost is not stored with it. That never looks like a cost of nothing. */
+const CostNotHere = () => {
+  const { t } = usePreferences();
+  return <p className="helper">{t('real.costNotHere')}</p>;
+};
+
 const LiveCard = ({
   answer,
   modelName,
   isFromOutside,
+  isReal,
 }: {
+  readonly isReal: boolean;
   /** The text of a report. */
   readonly isFromOutside: boolean;
   readonly answer: LiveAnswer;
@@ -219,18 +271,18 @@ const LiveCard = ({
   const { t } = usePreferences();
   return (
     <article className={classOf(answer.stage)}>
-      <AnswerMeta modelName={modelName} stage={answer.stage}>
+      <AnswerMeta modelName={modelName} stage={answer.stage} isReal={isReal}>
         {answer.status === 'failed' ? (
           <span className="badge badge-warning">
             <CircleAlert size={14} aria-hidden="true" />
-            {t('history.failed')}
+            {t(isReal ? 'real.unfinished' : 'history.failed')}
           </span>
         ) : answer.status === 'running' ? (
-          t('run.running')
+          t(isReal ? 'real.running' : 'run.running')
         ) : null}
       </AnswerMeta>
       <p className="message-text">{isFromOutside ? plainText(answer.text) : answer.text}</p>
-      <AnswerNote stage={answer.stage} hasFailed={answer.status === 'failed'} />
+      <AnswerNote stage={answer.stage} hasFailed={!isReal && answer.status === 'failed'} />
     </article>
   );
 };
@@ -409,6 +461,7 @@ export const Conversation = ({
               answer={answer}
               modelName={modelName(answer.modelId)}
               isFromOutside={isReportTask(run.taskType)}
+              isReal={run.mode === 'live'}
             />
           ))}
         </div>
@@ -431,6 +484,8 @@ export const Conversation = ({
     <section className="conversation" aria-labelledby="conversation-title">
       <h2 id="conversation-title">{t('history.title')}</h2>
       <ol className="messages">{live ? turnItems.toSpliced(liveIndex, 0, live) : turnItems}</ol>
+      {/* The provider wrote nothing, but the question may have cost something. */}
+      {!run && lastQuestion?.mode === 'live' && lastQuestion === messages.at(-1) && <CostNotHere />}
       <div className="conversation-footer">
         {!isTemporary && <p className="helper">{t('history.count', { count: storedCount })}</p>}
         {lastQuestion && canAnswerAgain && (

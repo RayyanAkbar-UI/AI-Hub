@@ -28,6 +28,8 @@ export interface LiveTransportOptions {
   /** Asked for each call. Throws if there is no usable key. */
   readonly readKey: () => string;
   readonly pretended?: PretendedProvider | undefined;
+  /** Told the number of the answer. Its words and headers stay here. */
+  readonly onStatus?: ((status: number) => void) | undefined;
 }
 
 class TransportFailure extends Error {
@@ -53,6 +55,7 @@ export const createLiveTransport = ({
   provider,
   readKey,
   pretended,
+  onStatus,
 }: LiveTransportOptions): LiveTransport => {
   const { host, path } = ADDRESSES[provider];
   return (request, signal) =>
@@ -89,7 +92,13 @@ export const createLiveTransport = ({
       outgoing.once('response', (response) => {
         // Without a listener, a broken connection could end the program before somebody reads.
         response.on('error', () => undefined);
-        resolve({ status: response.statusCode ?? 0, body: piecesOf(response) });
+        const status = response.statusCode ?? 0;
+        try {
+          onStatus?.(status);
+        } catch {
+          // Whoever wants to know the number must not change what becomes of the call.
+        }
+        resolve({ status, body: piecesOf(response) });
       });
       outgoing.end(body);
     });

@@ -30,7 +30,7 @@ Rayyan accepted ADR-001 to ADR-008 at gate G0 on 2026-12-23, including their doc
 | [ADR-024](ADR-024-controlled-browser.md) | How the controlled browser works, what it refuses, pause | accepted |
 | [ADR-025](ADR-025-voice-schedules-media.md) | How voice, schedules and media work in detail | accepted |
 | [ADR-026](ADR-026-limits-access-privacy-live-adapters.md) | Spending limits, access, privacy and connections that stay off, contracts 2.10.0 and 2.11.0 | accepted |
-| [ADR-027](ADR-027-bounded-real-calls.md) | Real AI answers under an approval with an amount and a last day, contract 2.12.0 | accepted |
+| [ADR-027](ADR-027-bounded-real-calls.md) | Real AI answers under an approval with an amount and a last day, contracts 2.12.0 and 2.13.0 | accepted |
 
 [DEPENDENCY-INVENTORY.md](DEPENDENCY-INVENTORY.md) lists every npm package and its license. [RUST-DEPENDENCIES.md](../../apps/desktop/RUST-DEPENDENCIES.md) does the same for the Windows app.
 

@@ -80,7 +80,11 @@ export interface RealConnection {
   /** Reads the file again each time, so that deleting it stops new calls at once. */
   readonly hasUsableKey: () => boolean | Promise<boolean>;
   /** Without effects. Called for every calculation and every call. */
-  readonly createProvider: (inputs: RealPriceInputs | null) => RealProvider;
+  readonly createProvider: (
+    inputs: RealPriceInputs | null,
+    /** Told the HTTP status number of the answer, and nothing else about it. */
+    onStatus?: (status: number) => void,
+  ) => RealProvider;
 }
 
 const readInputs = (stored: StoredPriceInputs | undefined): RealPriceInputs | null => {
@@ -91,7 +95,8 @@ const readInputs = (stored: StoredPriceInputs | undefined): RealPriceInputs | nu
 export const providerFor = (
   connection: RealConnection,
   stored: StoredPriceInputs | undefined,
-): RealProvider => connection.createProvider(readInputs(stored));
+  onStatus?: (status: number) => void,
+): RealProvider => connection.createProvider(readInputs(stored), onStatus);
 
 export const createRealCheck = (connection: RealConnection): RealCheck => {
   const { provider, callMs, hasUsableKey } = connection;

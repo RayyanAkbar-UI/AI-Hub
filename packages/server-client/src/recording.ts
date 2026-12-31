@@ -1,5 +1,7 @@
 import {
+  microIdr,
   simulatedCredits,
+  type Charge,
   type ContentPart,
   type Locale,
   type RunEvent,
@@ -8,16 +10,17 @@ import {
 } from '@ai-hub/contracts';
 import { toolSummary } from '@ai-hub/fixtures';
 import { createTranslator } from '@ai-hub/i18n';
-import {
-  createTaskRecord,
-  planTask,
-  type RecordedAnswer,
-  type TaskRecord,
-} from '@ai-hub/orchestrator';
+import type { AnswerRecord } from '@ai-hub/mock-client/local-state';
+import { createTaskRecord, planTask } from '@ai-hub/orchestrator';
 
 const ANY_PRICE = {
   priceVersion: 'none',
   charge: { kind: 'simulated', simulatedCredits: simulatedCredits(0) },
+} as const;
+/** For the plan only. What a real answer has cost comes from the server, or nobody knows it. */
+const ANY_REAL_PRICE = {
+  priceVersion: 'none',
+  charge: { kind: 'real', currency: 'IDR', amountMicroIdr: microIdr(0) },
 } as const;
 
 /**
@@ -58,18 +61,40 @@ const openAction = (events: readonly RunEvent[], locale: Locale): ContentPart | 
 };
 
 /**
+ * What the answer of a real model has cost for good, or undefined if nobody knows it for certain. An
+ * amount that is held is not stored, because an administrator may book another one later.
+ */
+const realCharge = (events: readonly RunEvent[]): Charge | undefined => {
+  const last = events.at(-1);
+  const code = last?.kind === 'run.failed' ? last.payload.error.code : null;
+  if (code === 'UNKNOWN_USAGE') return undefined;
+  const reported = events.find((event) => event.kind === 'usage.reported')?.payload.usage
+    .totalCharge;
+  if (reported) return reported.kind === 'real' ? reported : undefined;
+  // The service ends a call that was sent and has no bill as `UNKNOWN_USAGE`. Any other early end
+  // means that nothing was sent, unless this page has written the end itself.
+  const isUntold =
+    code === 'SERVER_FAILED' ||
+    (last?.kind === 'run.cancelled' &&
+      (last.payload.reason === 'deleted' || last.payload.reason === 'reset'));
+  const isEarly = last?.kind === 'run.failed' || last?.kind === 'run.cancelled';
+  return isEarly && !isUntold ? ANY_REAL_PRICE.charge : undefined;
+};
+
+/**
  * What a finished run wrote, in the form in which the demo stores it. The server chooses the IDs
- * of the answers, so they are read from its events. What they cost is only taken from the server, and
- * only if the run is complete: otherwise its events do not say what was booked.
+ * of the answers, so they are read from its events. What they cost is only taken from the server. For
+ * simulated answers it has to be complete: otherwise its events do not say what was booked. For the
+ * answer of a real model, `realCharge` decides.
  */
 export const recordRun = (
   request: TaskRequest,
   events: readonly RunEvent[],
   locale: Locale,
   newId: () => Uuid,
-): Pick<TaskRecord, 'answers' | 'citations'> => {
+): AnswerRecord => {
   // Only for the answers. The price does not matter here, and this page may not know every model.
-  const plan = planTask(request, () => ANY_PRICE);
+  const plan = planTask(request, () => (request.mode === 'live' ? ANY_REAL_PRICE : ANY_PRICE));
   const known = new Set<Uuid>();
   const answerIds = plan.answers.map(({ modelId, stage }) => {
     const id = events.flatMap(({ kind, payload }) => {
@@ -102,11 +127,28 @@ export const recordRun = (
   }
   const isComplete = events.some(({ kind }) => kind === 'run.completed');
   const total = events.find((event) => event.kind === 'usage.reported')?.payload.usage.totalCharge;
-  const answers = (): readonly RecordedAnswer[] =>
-    record.answers().map(({ charge: own, ...answer }) => {
+  const cutOff = events.find((event) => event.kind === 'run.completed')?.payload.cutOff;
+  const ofRealModel = (): ReturnType<AnswerRecord['answers']> => {
+    const { modelId } = request;
+    const [answer] = record.answers();
+    const charge = realCharge(events);
+    // It was stopped before it wrote anything. Its question may have cost something.
+    const { charge: _planned, ...known } = answer ?? {
+      id: answerIds[0] ?? newId(),
+      modelId,
+      stage: null,
+      contentParts: [],
+      ending: 'stopped' as const,
+    };
+    return [{ ...known, ...(charge && { charge, ...(cutOff && { cutOff }) }) }];
+  };
+  const answers = (): ReturnType<AnswerRecord['answers']> => {
+    if (request.mode === 'live') return ofRealModel();
+    return record.answers().map(({ charge: own, ...answer }) => {
       const charge = plan.answers.length === 1 ? total : own;
-      return { ...answer, ...(isComplete && own && charge && { charge }) };
+      return isComplete && own && charge ? { ...answer, charge } : answer;
     });
+  };
   const citations = () => record.citations();
   const missed = openAction(events, locale);
   if (!missed) return { answers, citations };

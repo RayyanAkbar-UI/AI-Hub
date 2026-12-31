@@ -338,7 +338,11 @@ describe.skipIf(!canRunPostgres)('the client of the local server', () => {
       profile.fail(/^POST \/runs$/, 'lost', 4);
       await expect(begin(client, task('Halo'))).rejects.toThrow();
       const next = await reload(profile, tab);
-      expect(await next.client().restore()).toEqual({ run: null, hasLostStart: true });
+      expect(await next.client().restore()).toEqual({
+        run: null,
+        hasLostStart: true,
+        hasLostReal: false,
+      });
       expect(await spent(profile)).toEqual({ runs: 0, settled: 0, reserved: 0 });
       expect(await openRuns(profile, client)).toBe(0);
     });
@@ -347,7 +351,11 @@ describe.skipIf(!canRunPostgres)('the client of the local server', () => {
       const { profile, client } = await enter();
       const { id } = await begin(client, agent('Isi formulir'));
       const second = await profile.openTab();
-      expect(await second.client().restore()).toEqual({ run: null, hasLostStart: false });
+      expect(await second.client().restore()).toEqual({
+        run: null,
+        hasLostStart: false,
+        hasLostReal: false,
+      });
       await client.cancel(id);
       await collect(client, id);
     });

@@ -7,6 +7,7 @@ import {
   isTerminalEvent,
   isTerminalJobStatus,
   JobSchema,
+  LiveTaskRequestSchema,
   LibrarySchema,
   ModelListSchema,
   ModelSuggestionSchema,
@@ -20,6 +21,7 @@ import {
   type Job,
   type Library,
   type LocalState,
+  type MicroIdr,
   type RunEvent,
   type StartRunInput,
   type StateListener,
@@ -60,6 +62,7 @@ import {
   type Wait,
 } from './http.ts';
 import { createLibrary } from './library.ts';
+import { createRealAnswers, isRealRefusal, type RealAnswers } from './real.ts';
 import { createObservable, type Observable } from './observable.ts';
 import { recordRun } from './recording.ts';
 import {
@@ -91,6 +94,8 @@ export interface RunCredits {
 export interface RestoredRun {
   readonly job: Job;
   readonly modelId: string;
+  /** The most that the person accepted in real money. Null for a simulated task. */
+  readonly highest: MicroIdr | null;
   readonly questionId: Uuid;
 }
 
@@ -99,6 +104,8 @@ export interface Restored {
   readonly run: RestoredRun | null;
   /** The page was closed or lost the server during a start, and the server never got it. */
   readonly hasLostStart: boolean;
+  /** The same for a real question, of which nobody here can say whether it was sent. */
+  readonly hasLostReal: boolean;
 }
 
 /** The deletion of a project that did not simply succeed. */
@@ -121,6 +128,8 @@ export interface ServerClient extends AiHubClient {
   readonly files: FileStore;
   /** Absent for everybody who is no administrator. */
   readonly administration: Administration | undefined;
+  /** Real money, apart from everything about credits. */
+  readonly real: RealAnswers;
   readonly deletions: Observable<readonly ProjectDeletionNote[]>;
   /** Asks the server for projects, notes and files, until it answers. */
   readonly refreshLibrary: () => Promise<void>;
@@ -549,7 +558,7 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
 
   const send = {
     start: (request: TaskRequest, estimateId: Uuid): Promise<Job> =>
-      http.send('POST', '/runs', {
+      http.send('POST', request.mode === 'live' ? '/real/runs' : '/runs', {
         body: { request, estimateId, epoch: account.epoch },
         schema: JobSchema,
       }),
@@ -579,7 +588,7 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     (await readStatement())?.balance.available ?? null;
   const creditsChanged = async (): Promise<void> => {
     options.tellTabs();
-    await refreshCredits();
+    await Promise.all([refreshCredits(), real.refresh()]);
   };
 
   /**
@@ -744,7 +753,7 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
       change(run.home, (state) =>
         withoutOpenRun(
           withUsedContext(
-            withAnswers(state, placeOf(run), record, timestamp()),
+            withAnswers(state, placeOf(run), record, timestamp(), request.mode),
             run.open.runId,
             run.events,
           ),
@@ -896,6 +905,7 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
         send.start(request, newId()).catch((error: unknown) => {
           // FORBIDDEN: the consent to notes and files has changed since this start.
           if (hasCode(error, 'INVALID_INPUT') || hasCode(error, 'FORBIDDEN')) return null;
+          if (request.mode === 'live' && isRealRefusal(error)) return null;
           // This says nothing about the run.
           throw hasCode(error, 'RATE_LIMITED') ? new NoAnswerError('Too many requests') : error;
         }),
@@ -950,8 +960,25 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
   const parseRequest = (input: TaskRequest): TaskRequest => {
     const parsed = TaskRequestSchema.safeParse(input);
     if (!parsed.success) throw fail('INVALID_INPUT', 'The task request is not valid');
+    // Real money has functions of its own, so that nothing reaches it by mistake.
     if (parsed.data.mode !== 'mock') throw fail('MODE_DISABLED', 'Only mock mode exists here');
     return parsed.data;
+  };
+  const parseRealRequest = (input: TaskRequest): TaskRequest => {
+    const parsed = LiveTaskRequestSchema.safeParse(input);
+    if (!parsed.success) throw fail('INVALID_INPUT', 'The real question is not valid');
+    // Nothing earlier is sent, so a real question never seems to answer an earlier message.
+    if (parsed.data.conversationId !== undefined || parsed.data.questionId !== undefined) {
+      throw fail('INVALID_INPUT', 'A real question begins a new conversation');
+    }
+    return parsed.data;
+  };
+  const requireContextOf = async (request: TaskRequest, epoch: Uuid): Promise<void> => {
+    await library.ready;
+    await enqueue(async () => {
+      const state = await local.requireEpoch(epoch);
+      requireStored(request, request.isTemporary ? temporary.state() : state);
+    });
   };
 
   const toJob = (job: Job, { home: { epoch }, open: { conversationId } }: Run): Job => ({
@@ -1087,26 +1114,66 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     return run;
   };
 
+  const startOnce = async (input: StartRunInput, request: TaskRequest): Promise<Job> => {
+    const payload = idempotencyPayload(request);
+    const key = `${input.epoch} ${request.clientRequestId}`;
+    if (endedStarts.has(key)) {
+      throw fail('JOB_CANCELLED', 'The temporary chat of this request has ended');
+    }
+    const known = starts.get(key);
+    if (known) {
+      if (known.payload === payload) return known.job;
+      throw changedRequest(fail);
+    }
+    const home = homeOf(request, input.epoch);
+    const job = told(begin(input, request, home));
+    starts.set(key, { payload, job, chatId: home.chatId });
+    // A failed start can be tried again.
+    job.catch(() => starts.delete(key));
+    return job;
+  };
+
+  const real = createRealAnswers({
+    http,
+    account,
+    once: (work) => told(ask(() => options.withAccount(work))),
+    repeat: (work) => told(repeat(() => options.withAccount(work), START_ATTEMPTS)),
+    prepare: async ({ request: input, epoch }) => {
+      const request = parseRealRequest(input);
+      await requireContextOf(request, epoch);
+      return request;
+    },
+    start: async (input) => startOnce(input, parseRealRequest(input.request)),
+  });
+
   let restoring: Promise<Restored> | undefined;
   const restore = async (): Promise<Restored> => {
     await local.methods.loadState();
     let run: RestoredRun | null = null;
     let hasLostStart = false;
+    let hasLostReal = false;
     const { epoch, runs: found } = latest ?? { epoch: '', runs: [] };
     for (const open of found) {
       // The workflow sends it again itself.
       if (latest && isOpenStep(latest, open.request.clientRequestId)) continue;
       const recovered = await recover(open, { epoch, chatId: undefined });
-      if (recovered === null) hasLostStart = true;
+      if (recovered === null) {
+        // If the approval names somebody else by now, the server does not look for the run.
+        if (open.request.mode === 'live') hasLostReal = true;
+        else hasLostStart = true;
+      }
       if (!recovered || run) continue;
       const job = await repeat(() => getJob(recovered.open.runId));
       const { questionId, request } = recovered.open;
-      run = { job: toJob(job, recovered), questionId, modelId: request.modelId };
+      const { modelId, maxCharge } = request;
+      const highest = maxCharge.kind === 'real' ? maxCharge.amountMicroIdr : null;
+      run = { job: toJob(job, recovered), questionId, modelId, highest };
     }
-    return { run, hasLostStart };
+    return { run, hasLostStart, hasLostReal };
   };
 
   void refreshCredits();
+  void real.refresh();
   // The stored state comes first, so that one request also tells what was deleted meanwhile.
   void local.methods
     .loadState()
@@ -1213,6 +1280,7 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
     account,
     files,
     administration,
+    real,
     deletions,
     refreshLibrary: library.refresh,
     gone: { get: library.gone },
@@ -1235,11 +1303,7 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
 
     estimate: async ({ request: input, epoch }) => {
       const request = parseRequest(input);
-      await library.ready;
-      await enqueue(async () => {
-        const state = await local.requireEpoch(epoch);
-        requireStored(request, request.isTemporary ? temporary.state() : state);
-      });
+      await requireContextOf(request, epoch);
       const estimate = await told(
         repeat(
           () =>
@@ -1256,25 +1320,7 @@ export const createServerClient = (options: ServerClientOptions): ServerClient =
       return { ...estimate, epoch };
     },
 
-    startRun: async (input) => {
-      const request = parseRequest(input.request);
-      const payload = idempotencyPayload(request);
-      const key = `${input.epoch} ${request.clientRequestId}`;
-      if (endedStarts.has(key)) {
-        throw fail('JOB_CANCELLED', 'The temporary chat of this request has ended');
-      }
-      const known = starts.get(key);
-      if (known) {
-        if (known.payload === payload) return known.job;
-        throw changedRequest(fail);
-      }
-      const home = homeOf(request, input.epoch);
-      const job = told(begin(input, request, home));
-      starts.set(key, { payload, job, chatId: home.chatId });
-      // A failed start can be tried again.
-      job.catch(() => starts.delete(key));
-      return job;
-    },
+    startRun: async (input) => startOnce(input, parseRequest(input.request)),
 
     subscribe: async function* (runId, { afterSeq = 0, signal } = {}) {
       const run = requireRun(runId);

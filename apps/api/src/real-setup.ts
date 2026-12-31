@@ -7,6 +7,7 @@ import {
   type MicroIdr,
   type Uuid,
 } from '@ai-hub/contracts';
+import { PRICE_RECORDS } from '@ai-hub/providers/live';
 import {
   ApprovalRefusedError,
   readPriceInputs,
@@ -60,6 +61,13 @@ const JAKARTA = new Intl.DateTimeFormat('en-GB', {
 });
 const formatTime = (time: string): string => JAKARTA.format(new Date(time));
 
+const JAKARTA_DAY = new Intl.DateTimeFormat('en-GB', {
+  dateStyle: 'full',
+  timeZone: 'Asia/Jakarta',
+});
+/** An approval ends with the first moment that is no longer in it, so its last day is before that. */
+const formatLastDay = (endsAt: string): string => JAKARTA_DAY.format(Date.parse(endsAt) - 1);
+
 const DAY_MS = 86_400_000;
 
 /** A day in Jakarta, which has no summer time. */
@@ -87,6 +95,28 @@ const REFUSALS: Record<ApprovalRefusedError['reason'], string> = {
   too_late: 'The last day is over',
 };
 
+/** As the page wants it: without a sign for thousands, and with the fraction of each language. */
+const typedOnPage = (amount: MicroIdr): { readonly id: string; readonly en: string } => {
+  const whole = String(Math.trunc(amount / MICRO_IDR_PER_IDR));
+  const rest = amount % MICRO_IDR_PER_IDR;
+  const fraction = String(rest).padStart(6, '0');
+  return rest === 0
+    ? { id: whole, en: whole }
+    : { id: `${whole},${fraction}`, en: `${whole}.${fraction}` };
+};
+
+const PROVIDERS = LiveApprovalSchema.shape.provider.options;
+/** The provider, if it has this name. The message shows the possible ones. */
+export const readProvider = (name: string): Provider => {
+  const provider = PROVIDERS.find((known) => known === name);
+  if (!provider) {
+    throw new Error(`There is no provider "${name}". Possible names: ${PROVIDERS.join(', ')}`);
+  }
+  return provider;
+};
+const modelsOf = (provider: Provider): readonly string[] =>
+  PRICE_RECORDS.filter((record) => record.provider === provider).map(({ modelId }) => modelId);
+
 const printHeld = ({ print }: RealSetup, { held }: RealOverview): void => {
   if (held.length === 0) print('Held from calls with an unknown cost: nothing');
   for (const { approvalId, count, amountMicroIdr } of held) {
@@ -111,7 +141,7 @@ export const approve = async (setup: RealSetup, input: ApprovalInput): Promise<b
   const { owner, print, ask } = setup;
   const parsed = LiveApprovalSchema.safeParse({
     id: randomUUID(),
-    provider: input.provider,
+    provider: readProvider(input.provider),
     modelId: input.model,
     limitMicroIdr: microIdrFromIdr(readWhole('The amount in rupiah', input.amount)),
     maxCalls: readWhole('The number of calls', input.calls),
@@ -138,6 +168,12 @@ export const approve = async (setup: RealSetup, input: ApprovalInput): Promise<b
     modelId,
     LIVE_BOUNDS.outputTokens,
   );
+  if (highest.price === 'incomplete' && !modelsOf(provider).includes(modelId)) {
+    throw new Error(
+      `There is no price for a model "${modelId}" of ${provider}. ` +
+        `Possible names: ${modelsOf(provider).join(', ')}. Nothing was stored`,
+    );
+  }
   if (highest.price !== 'bounded') {
     throw new Error(
       highest.price === 'incomplete'
@@ -154,6 +190,7 @@ export const approve = async (setup: RealSetup, input: ApprovalInput): Promise<b
   print(`Amount: ${formatIdr(approval.limitMicroIdr)}`);
   print(`Calls: at most ${approval.maxCalls}, one at a time`);
   print(`Begins: ${formatTime(approval.startsAt)}`);
+  print(`Last day: ${formatLastDay(approval.endsAt)}, as on the page`);
   print(`Ends: ${formatTime(approval.endsAt)}`);
   print(
     `One call reserves ${formatIdr(perCall)} until its cost is known (${highest.priceVersion})`,
@@ -240,6 +277,9 @@ export const showBill = async (setup: RealSetup, provider: Provider, usd: string
     throw new Error(`"${usd}" is not a plain number of US dollars such as 0.0123`);
   printPrices(print, provider, inputs);
   print(`${usd} US dollars are ${formatIdr(amount)}`);
+  const typed = typedOnPage(amount);
+  print(`To type on the page in Indonesian: ${typed.id}`);
+  print(`To type on the page in English: ${typed.en}`);
   print(`To book it: { "billedMicroIdr": ${amount} }`);
   print('Nothing was stored or booked');
 };
@@ -253,6 +293,7 @@ export const showState = async (setup: RealSetup): Promise<void> => {
     print(`Newest approval: ${approval.id}, ${approval.provider}, ${approval.modelId}`);
     print(`Account: ${approval.ownerId}`);
     print(`Time: ${formatTime(approval.startsAt)} to ${formatTime(approval.endsAt)}`);
+    print(`Last day: ${formatLastDay(approval.endsAt)}, as on the page`);
     print(`Ended: ${approval.endReason ?? 'no'}`);
     print(`Calls: ${state.calls} of ${approval.maxCalls}`);
     print(`Amount: ${formatIdr(approval.limitMicroIdr)}`);
@@ -260,7 +301,12 @@ export const showState = async (setup: RealSetup): Promise<void> => {
     print(`Reserved, with everything held: ${formatIdr(state.reservedMicroIdr)}`);
   }
   printHeld(setup, state);
-  for (const provider of LiveApprovalSchema.shape.provider.options) {
+  if (state.held.length > 0) {
+    print(
+      'The cost of a call is unknown. Ask nothing more. First look at the key and the credit at the provider, then book the held call',
+    );
+  }
+  for (const provider of PROVIDERS) {
     const inputs = await readPrices(setup, provider);
     if (inputs) printPrices(print, provider, inputs);
     else print(`Tax, fee and exchange rate for ${provider}: never entered`);
@@ -271,4 +317,14 @@ export const showState = async (setup: RealSetup): Promise<void> => {
       ? 'All amounts fit their entries'
       : `${state.differences} amount(s) do not fit their entries, so real calls are off`,
   );
+};
+
+/** Who an approval can name. Only for the terminal of the person who has the rights of the owner. */
+export const showAccounts = async ({ owner, print }: RealSetup): Promise<void> => {
+  const { rows } = await owner.query<{ id: Uuid; email: string; role: string }>(
+    `SELECT accounts.id, email, role FROM accounts JOIN auth."user" AS person ON person.id = accounts.id
+     WHERE accounts.status = 'active' ORDER BY accounts.created_at, accounts.id`,
+  );
+  if (rows.length === 0) print('There is no active account');
+  for (const { id, email, role } of rows) print(`${id}  ${email}  ${role}`);
 };

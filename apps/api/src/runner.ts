@@ -276,6 +276,10 @@ const readUsage = (reported: ExecutionUsage): UsageOutcome => {
     : { kind: 'unknown' };
 };
 
+/** Only a real number of HTTP gets into the log. */
+const isHttpStatus = (status: number | undefined): status is number =>
+  Number.isInteger(status) && Number(status) >= 100 && Number(status) <= 599;
+
 export const createRunner = (options: RunnerOptions): Runner => {
   const { app, executor, log, graceMs = 5_000 } = options;
   const { temporarySeconds = TEMPORARY_SECONDS, cleanUpMs = CLEAN_UP_MS } = options;
@@ -473,13 +477,14 @@ export const createRunner = (options: RunnerOptions): Runner => {
       else stop('user');
       wake(runId);
     };
+    let providerStatus: number | undefined;
     const call = async (): Promise<RealOutcome> => {
       if (!options.real || signal.aborted) return NOTHING_KNOWN;
       const check = createRealCheck(options.real);
       const { modelId, maxOutputTokens } = request;
       const found = await findRealCall(app, ownerId, runId, options.real.provider);
       const { amount: amountMicroIdr, inputs } = found;
-      const provider = providerFor(options.real, inputs);
+      const provider = providerFor(options.real, inputs, (status) => (providerStatus = status));
       await add({ kind: 'run.started', payload: { modelId, mode: 'live' } });
       const mark = async (): Promise<boolean> => {
         if (signal.aborted) return false;
@@ -515,7 +520,12 @@ export const createRunner = (options: RunnerOptions): Runner => {
     // After something that does not fit, the adapter may still be working.
     controller.abort();
     const milliseconds = Math.round(performance.now() - begun);
-    log('real.call_ended', { runId, code: outcome.usage.kind, milliseconds });
+    log('real.call_ended', {
+      runId,
+      code: outcome.usage.kind,
+      milliseconds,
+      ...(isHttpStatus(providerStatus) && { providerStatus }),
+    });
     await finishReal(ownerId, runId, outcome, {
       cause,
       refusal: refused.reason,

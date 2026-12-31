@@ -18,13 +18,13 @@ Open the address that the server shows and redeem an invite. The address of the 
 
 You need PostgreSQL 16 on the same computer and an empty database in it. Put these settings into the `.env` file in the root of the repository, which Git ignores. Use long random passwords made of letters and digits.
 
-| Variable                    | Meaning                                                                            |
-| --------------------------- | ---------------------------------------------------------------------------------- |
-| `AI_HUB_OWNER_DATABASE_URL` | Address with the rights to create roles and tables. Only `setup:database` uses it. |
-| `AI_HUB_APP_DATABASE_URL`   | Address with the role `aihub_app`                                                  |
-| `AI_HUB_AUTH_DATABASE_URL`  | Address with the role `aihub_auth`                                                 |
-| `AI_HUB_SESSION_SECRET`     | Signs the session cookie. At least 32 random characters.                           |
-| `AI_HUB_API_PORT`           | Optional, normally 8787                                                            |
+| Variable                    | Meaning                                                                                                   |
+| --------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `AI_HUB_OWNER_DATABASE_URL` | Address with the rights to create roles and tables. Only `setup:database` and the `real` commands use it. |
+| `AI_HUB_APP_DATABASE_URL`   | Address with the role `aihub_app`                                                                         |
+| `AI_HUB_AUTH_DATABASE_URL`  | Address with the role `aihub_auth`                                                                        |
+| `AI_HUB_SESSION_SECRET`     | Signs the session cookie. At least 32 random characters.                                                  |
+| `AI_HUB_API_PORT`           | Optional, normally 8787                                                                                   |
 
 An address looks like `postgres://role:password@127.0.0.1:5432/database`.
 
@@ -48,14 +48,67 @@ They are off, and **no real call is approved**. [ADR-027](../../docs/decisions/A
 
 Only you may be able to read the file (`chmod 600`), and it may not be a link. Under Windows, keep it in the home folder of WSL and not below `/mnt/c`.
 
-With both settings the server has the routes below `/real`, and real calls are still off until an approval exists. Only these commands write one. They need `AI_HUB_OWNER_DATABASE_URL`, like `setup:database`. `prices` and `approve` ask once, at a terminal, and store nothing without the shown word.
+With both settings the server has the routes below `/real`, and real calls are still off until an approval exists. Only these commands write one. They need `AI_HUB_OWNER_DATABASE_URL`, like `setup:database`, so put it into `.env` again and **remove it afterwards**. `prices` and `approve` ask once, at a terminal, and store nothing without the shown word.
 
 ```bash
 pnpm --filter @ai-hub/api real status   # approval, use, held calls
-pnpm --filter @ai-hub/api real prices --provider NAME --file FILE   # tax, fee and exchange rate
-pnpm --filter @ai-hub/api real bill --provider NAME --usd 0.0123   # a dollar bill in rupiah, stores nothing
-pnpm --filter @ai-hub/api real approve --provider NAME --model ID --account ID --amount RUPIAH --calls N --first-day YYYY-MM-DD --last-day YYYY-MM-DD
+pnpm --filter @ai-hub/api real accounts   # ID, address and role of the active accounts
+pnpm --filter @ai-hub/api real prices --provider openai --file FILE   # tax, fee and exchange rate
+pnpm --filter @ai-hub/api real bill --provider openai --usd 0.0123   # a dollar bill in rupiah, stores nothing
+pnpm --filter @ai-hub/api real approve --provider openai --model gpt-6-luna --account ID --amount RUPIAH --calls N --first-day YYYY-MM-DD --last-day YYYY-MM-DD
 ```
+
+The server can send only to `openai`. A wrong name of a provider or a model is refused with the possible ones. Real calls are possible until the end of the last day in Jakarta.
+
+### The file for `real prices`
+
+A path is looked up from the folder where you are. Every value is a text, a number has a point for its fraction, and each part names the page where you read it and the day. Keep the file outside the repository. **The values and pages below are invented.** Do not use them.
+
+```json
+{
+  "tax": {
+    "percent": "7",
+    "source": {
+      "url": "https://example.com/invented-tax",
+      "readOn": "2026-12-31",
+      "wording": "The sentence of the page that names the tax"
+    }
+  },
+  "purchaseFee": {
+    "percent": "1.5",
+    "minimumUsd": "0.25",
+    "source": {
+      "url": "https://example.com/invented-fee",
+      "readOn": "2026-12-31",
+      "wording": "The sentence of the page that names the fee"
+    }
+  },
+  "exchangeRate": {
+    "idrPerUsd": "12345.67",
+    "bufferPercent": "5",
+    "source": {
+      "url": "https://example.com/invented-rate",
+      "readOn": "2026-12-31",
+      "wording": "The sentence of the page that names the rate"
+    }
+  },
+  "purchaseUsd": "5"
+}
+```
+
+`minimumUsd` is the smallest fee of one purchase, `bufferPercent` is added to the exchange rate, and `purchaseUsd` is what one purchase of credit is, before tax and fee.
+
+### After each question
+
+Leave some minutes between two questions. Two held calls of the same minute look the same on the page and in the records of the provider.
+
+If the cost of a call is unknown, ask nothing more. Look at the key and the credit at the provider first, then book the held call. The log line `real.call_ended` has the number with which the provider answered as `providerStatus`, if there was an answer. It has no other word of the answer.
+
+| Number | Usual meaning in HTTP                           |
+| ------ | ----------------------------------------------- |
+| 401    | The key was not accepted                        |
+| 429    | Too many requests, or no credit is left         |
+| 500    | A fault at the provider, and so with 502 to 504 |
 
 ### Booking a held call
 
@@ -63,7 +116,7 @@ The records of the provider are in US dollars, and AI Hub books rupiah.
 
 1. Find the call in the usage records of the provider, by its time. Take its cost in US dollars **without tax**. If the record already contains tax, the command would count it twice. If they only have a total for the day, and other calls are in it, do not guess: leave the call held.
 2. `real bill` calculates dollars × (1 + fee) × (1 + tax) × exchange rate × (1 + buffer), exactly and rounded up to a micro-rupiah, with the values that are entered now. If a smallest fee is a larger part of one purchase, that part counts as the fee. This is how every other real cost is calculated. `real status` shows the values with their days.
-3. An administrator sends the shown body to `POST /api/v1/real/held/:id/settle`. It can be booked only once. An amount above the reservation is accepted, and ends the approval.
+3. An administrator types the amount on the page Real AI, exactly as `real bill` prints it for the language of the page, and confirms it. The route `POST /api/v1/real/held/:id/settle` takes the other printed form. It can be booked only once. An amount above the reservation is accepted, and ends the approval.
 
 If the tax, the fee or the rate was entered again after the call, the amount differs a little from what the call would have cost on its day.
 

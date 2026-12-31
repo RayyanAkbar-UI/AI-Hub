@@ -199,7 +199,7 @@ const crossFieldRules = {
   UsedContextList: ['usedChars together are at most 12000', 'every sourceId is listed once'],
   Message: [
     'usedContext follows the rules of UsedContextList',
-    'charge is only for an assistant message without ending, and is simulated exactly when mode is mock',
+    'charge is only for an assistant message, together with ending only in live mode, and is simulated exactly when mode is mock',
     'cutOff is only for an assistant message in live mode with a charge and without ending',
     'source_check follows the rules of SourceCheck, and browser_step those of BrowserStepResult',
   ],

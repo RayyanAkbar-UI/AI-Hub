@@ -207,6 +207,23 @@ export const messageParams = {
   'admin.accessUntil': { time: 'string' },
   'admin.accessEnded': { time: 'string' },
   'admin.endWhat': { days: 'number' },
+  'real.day': { day: 'string' },
+  'real.heldCount': { amount: 'string', count: 'number' },
+  'real.callsOf': { used: 'number', limit: 'number' },
+  'real.sent': { provider: 'string' },
+  'real.kept': { provider: 'string' },
+  'real.confirmTitle': { provider: 'string' },
+  'real.confirmHighest': { amount: 'string' },
+  'real.send': { amount: 'string' },
+  'real.cost': { amount: 'string' },
+  'real.costKnown': { amount: 'string' },
+  'real.costUnknown': { amount: 'string' },
+  'real.heldItem': { amount: 'string', time: 'string' },
+  'real.heldReported': { amount: 'string' },
+  'real.settleWhat': { billed: 'string', left: 'string' },
+  'real.settleAbove': { billed: 'string', amount: 'string' },
+  'real.exportAnswer': { model: 'string' },
+  'real.usedOpen': { amount: 'string' },
 } as const satisfies Partial<Record<MessageKey, Readonly<Record<string, ParamType>>>>;
 
 type Declared = typeof messageParams;

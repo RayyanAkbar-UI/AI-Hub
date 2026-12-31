@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /** Raise this for every contract change. ADR-007 says which part to raise. */
-export const CONTRACT_VERSION = '2.12.0';
+export const CONTRACT_VERSION = '2.13.0';
 
 /**
  * Why a complete task has an answer that is not complete. Only answers of a real model have it, and

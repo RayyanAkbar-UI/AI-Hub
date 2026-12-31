@@ -36,6 +36,7 @@ After an approved change, raise `CONTRACT_VERSION`, run `pnpm contracts:write` a
 | 2.10.0 | Access that ends, the state of the budget, held credits, reserved request IDs, opt-in statistics and feedback on the local server, for Phase 6. [ADR-026](ADR-026-limits-access-privacy-live-adapters.md) lists them. No stored data of a browser changed. |
 | 2.11.0 | `GET /feedback` with `OwnFeedbackList`, so that a person sees their feedback without the whole export. With `include=feedback-explanation`, the export also has the version and the language of the explanation of each piece of feedback. Without it, the export is as in 2.10.0. [ADR-026](ADR-026-limits-access-privacy-live-adapters.md) |
 | 2.12.0 | Answers of a real provider under an approval, for Phase 7: requests of live mode on routes of their own, the state of an approval in micro-rupiah, held calls, and the optional `cutOff` of `run.completed` and of a stored message. Requests for simulated tasks stay limited to mock mode. No stored data changed yet, and nothing sends the new values before the parts are built. [ADR-027](ADR-027-bounded-real-calls.md) lists them. |
+| 2.13.0 | For P7-07, accepted by the founder on 2026-12-31 with PR 77. A stored answer of a real model that was stopped or failed keeps its `charge` if the cost is known. `cutOff`, simulated answers and answers of an unknown cost stay as they are. An older page refuses such a stored answer. [ADR-027](ADR-027-bounded-real-calls.md), section "Amendment of P7-07", has the reasons. |
 
 ### Error codes of 2.2.0
 

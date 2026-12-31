@@ -7,6 +7,7 @@ import { saveFile } from './files.ts';
 import { Leftovers, type Leftover } from './Leftovers.tsx';
 import { Modal } from './Modal.tsx';
 import { usePreferences } from './preferences.tsx';
+import { useReal } from './real-answers.ts';
 import { failureMessage, failureOf } from './reason-text.ts';
 import { useNow } from './use-now.ts';
 
@@ -120,6 +121,7 @@ export const AccountPage = ({
     </div>
   );
 
+  const real = useReal();
   const { consent } = account;
   return (
     <>
@@ -174,6 +176,7 @@ export const AccountPage = ({
       <section className="panel" aria-labelledby={`${id}-export`}>
         <h2 id={`${id}-export`}>{t('server.exportTitle')}</h2>
         <p>{t('server.exportBody')}</p>
+        {real && <p>{t('real.exportAccount')}</p>}
         {resultOf('export')}
         <div role="status" className="form-failure">
           {result?.action === 'export' && result.error === null && t('server.exportDone')}
@@ -195,6 +198,7 @@ export const AccountPage = ({
         <h2 id={`${id}-delete`}>{t('server.deleteTitle')}</h2>
         <p>{t('server.deleteIntro')}</p>
         <p>{t('server.deleteKept')}</p>
+        {real && <p>{t('real.deleteKept')}</p>}
         {resultOf('delete')}
         <div className="button-row">
           <button
@@ -239,6 +243,7 @@ export const AccountPage = ({
         >
           <p>{t('server.deleteWhat')}</p>
           <p>{t('server.deleteKept')}</p>
+          {real && <p>{t('real.deleteKept')}</p>}
         </Modal>
       )}
     </>

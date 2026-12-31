@@ -307,4 +307,22 @@ describe('an answer that was cut off', () => {
     );
     expect(stores({ role: 'user', charge: undefined })).toBe(false);
   });
+
+  it.each(['stopped', 'failed'])(
+    'keeps a known cost if it was %s, only for a real model',
+    (ending) => {
+      const early = { ending, cutOff: undefined };
+      const simulated = { mode: 'mock', charge: { kind: 'simulated', simulatedCredits: 1 } };
+      expect(stores(early)).toBe(true);
+      expect(stores({ ...early, contentParts: [] })).toBe(true);
+      // Nobody has to know the cost, and an answer that was cut off has not ended early.
+      expect(stores({ ...early, charge: undefined })).toBe(true);
+      expect(stores({ ending })).toBe(false);
+      expect(stores({ ...early, role: 'user' })).toBe(false);
+      // A simulated answer still has a cost only if it is complete.
+      expect(stores({ ...early, ...simulated })).toBe(false);
+      expect(stores({ cutOff: undefined, ...simulated })).toBe(true);
+      expect(stores({ ...early, charge: simulated.charge })).toBe(false);
+    },
+  );
 });
