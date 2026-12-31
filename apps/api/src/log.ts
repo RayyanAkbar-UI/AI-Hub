@@ -41,6 +41,12 @@ export type LogEvent =
   /** Has the code of what went wrong. The person sees UNKNOWN_USAGE. */
   | 'run.usage_unknown'
   | 'run.charge_above_reservation'
+  /** A provider billed more than was reserved. The approval has ended, and nothing else starts. */
+  | 'real.above_reservation'
+  /** Has the kind of the result as `code`: whether the cost is known. */
+  | 'real.call_ended'
+  /** `count` counters of real money differ from the entries. Real calls are off. */
+  | 'real.mismatch'
   /** Has the percent of the limit as `count`. Once for each period and level. */
   | 'budget.alert'
   /** `count` counters differ from the ledger. New runs are paused, and nothing is repaired. */

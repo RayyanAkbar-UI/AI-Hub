@@ -5,6 +5,7 @@ import {
   divide,
   larger,
   multiply,
+  parseDecimal,
   plusPercent,
   roundUp,
   whole,
@@ -12,6 +13,7 @@ import {
 } from './fraction.ts';
 import {
   findPriceGaps,
+  type ExchangeRate,
   type Finding,
   type LiveProvider,
   type ModelPrices,
@@ -19,6 +21,7 @@ import {
   type PriceGap,
   type PriceRecord,
   type PriceTier,
+  type PurchaseFee,
 } from './price-record.ts';
 import { findShapeProblem, isPlainObject } from './shape.ts';
 
@@ -48,10 +51,13 @@ export type PriceResult =
   | { readonly state: 'complete'; readonly price: CompletePrice }
   | { readonly state: 'incomplete'; readonly gaps: readonly PriceGap[] };
 
-const complete = (record: PriceRecord, context: PriceContext): CompletePrice => {
-  const { exchangeRate, purchaseUsd } = context;
-  if (!exchangeRate) throw new TypeError('There is no exchange rate');
-  const fee = valueOf(record.purchaseFee);
+/** Micro-rupiah for one US dollar of a price list or a usage record. */
+const microIdrPerUsdOf = (
+  fee: PurchaseFee,
+  taxPercent: string,
+  exchangeRate: ExchangeRate,
+  purchaseUsd: string | null,
+): Fraction => {
   const minimum = decimal(fee.minimumUsd);
   const byPercent = plusPercent(decimal(fee.percent));
   // A smallest fee is a larger part of a small purchase.
@@ -59,13 +65,27 @@ const complete = (record: PriceRecord, context: PriceContext): CompletePrice => 
     minimum.top > 0n && purchaseUsd !== null
       ? larger(byPercent, add(whole(1), divide(minimum, decimal(purchaseUsd))))
       : byPercent;
-  const microIdrPerUsd = [
+  return [
     withFee,
-    plusPercent(decimal(valueOf(record.tax))),
+    plusPercent(decimal(taxPercent)),
     decimal(exchangeRate.idrPerUsd),
     plusPercent(decimal(exchangeRate.bufferPercent)),
     whole(MICRO_IDR_PER_IDR),
   ].reduce(multiply);
+};
+
+/** What an amount in the usage records of the provider is in rupiah. `null` for no plain number. */
+export const billInMicroIdr = (
+  usd: string,
+  ...parts: Parameters<typeof microIdrPerUsdOf>
+): MicroIdr | null => {
+  const amount = parseDecimal(usd);
+  return amount && toMicroIdr([amount], microIdrPerUsdOf(...parts));
+};
+
+const complete = (record: PriceRecord, context: PriceContext): CompletePrice => {
+  const { exchangeRate, purchaseUsd } = context;
+  if (!exchangeRate) throw new TypeError('There is no exchange rate');
   const { maxInputTokens, maxOutputTokens } = valueOf(record.limits);
   const price: CompletePrice = Object.freeze({
     version: record.version,
@@ -76,7 +96,12 @@ const complete = (record: PriceRecord, context: PriceContext): CompletePrice => 
   });
   calculations.set(price, {
     prices: structuredClone(valueOf(record.prices)),
-    microIdrPerUsd,
+    microIdrPerUsd: microIdrPerUsdOf(
+      valueOf(record.purchaseFee),
+      valueOf(record.tax),
+      exchangeRate,
+      purchaseUsd,
+    ),
   });
   return price;
 };
@@ -114,7 +139,7 @@ const calculationOf = (price: CompletePrice): Calculation => {
 };
 
 /** Everything is added up exactly and rounded up once, at the end. */
-const toMicroIdr = (usd: readonly Fraction[], { microIdrPerUsd }: Calculation): MicroIdr | null => {
+const toMicroIdr = (usd: readonly Fraction[], microIdrPerUsd: Fraction): MicroIdr | null => {
   const amount = roundUp(multiply(usd.reduce(add, whole(0)), microIdrPerUsd));
   return amount > BigInt(Number.MAX_SAFE_INTEGER) ? null : microIdr(Number(amount));
 };
@@ -191,7 +216,7 @@ export const highestCost = (price: CompletePrice, limits: CallLimits): HighestCo
       tokenCost(output, highest(reachable.map((rates) => rates.output))),
       ...others,
     ],
-    calculation,
+    calculation.microIdrPerUsd,
   );
   return amountMicroIdr === null ? refused('too_large') : { state: 'bounded', amountMicroIdr };
 };
@@ -266,7 +291,7 @@ export const realCost = (price: CompletePrice, usage: TokenUsage | null): RealCo
       ...written,
       ...others,
     ],
-    calculation,
+    calculation.microIdrPerUsd,
   );
   return amountMicroIdr === null ? unknown('contradicting') : { state: 'known', amountMicroIdr };
 };

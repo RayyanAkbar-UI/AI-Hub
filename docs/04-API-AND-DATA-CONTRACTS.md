@@ -53,7 +53,7 @@ All adapters implement declared supported subset; unsupported returns typed erro
 | GET /feedback | what the person has sent and not deleted, the newest first; also after the end of the access (ADR-026) |
 | POST /feedback; DELETE /feedback/:id | voluntary rating/text, owner only; nothing is added to it. The first answer is 201 with the feedback, the same request again gets 200, and the same ID with another rating or text is refused with 409. Deleting answers 204 (ADR-026) |
 | PUT /consents/usage-statistics | opt-in; withdrawing deletes what was counted; answers like GET /me (ADR-026) |
-| GET/DELETE /me/data | data export / deletion workflow with verified user. `GET /me/data?include=feedback-explanation` adds `consentVersion` and `displayedLocale` to each piece of feedback. Any other value, or the parameter twice, is refused with 400. |
+| GET/DELETE /me/data | data export / deletion workflow with verified user. `GET /me/data?include=feedback-explanation` adds `consentVersion` and `displayedLocale` to each piece of feedback. Real runs are left out, because older pages do not know their fields. `include=real-runs` adds them, and a page has to ask for it. Both values may be given. Any other value, or the same one twice, is refused with 400. |
 | POST /admin/beta/pause | admin only, audited; answers like GET /admin/beta/budget. A pause ends only if the ledger adds up (ADR-026) |
 | POST /admin/beta/invites | admin only, cap, hashed unique invite, expiry |
 | POST /admin/beta/invites/:id/revoke | admin only; ends the access, its sessions and its unfinished tasks, or makes an unused invite useless; answers like GET /admin/beta/invites (ADR-026) |
@@ -65,7 +65,7 @@ All adapters implement declared supported subset; unsupported returns typed erro
 | GET /real | the account that the approval names, and an administrator; state and amounts of the approval in micro-rupiah (ADR-027) |
 | POST /real/estimates; POST /real/runs | only the account that the approval names; one question to the approved model. The routes for simulated tasks go on refusing live mode (ADR-027) |
 | POST /real/stop | admin only, audited; ends the approval for good and stops its call; answers like GET /real. No route starts or raises an approval (ADR-027) |
-| GET /real/held; POST /real/held/:id/settle | admin only, without a person or content; books what the provider really billed (ADR-027) |
+| GET /real/held; POST /real/held/:id/settle | admin only, without a person or content; books what the provider really billed (ADR-027). The reasons of all routes below `/real` are the words of `LiveOffReason` and `LiveRequestRefusal` in the contract |
 | POST /admin/beta/adjust | explicit founder authorization, idempotent limited grants/audit |
 | POST /payments/sandbox/webhook | P8 or approved sandbox; authenticated signature and event dedup |
 

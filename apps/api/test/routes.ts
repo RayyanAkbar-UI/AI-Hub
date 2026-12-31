@@ -3,12 +3,13 @@
  * `limits.test.ts` tries each of them in the three states of an access. `after` says what happens
  * once the access has ended: only signing in, reading, exporting, stopping and deleting work.
  */
-export const ROUTES: readonly [
+type Route = readonly [
   method: 'GET' | 'POST' | 'PUT' | 'DELETE',
   path: string,
   kind: 'open' | 'own' | 'run' | 'item' | 'admin',
   after: 'works' | 'refused',
-][] = [
+];
+export const ROUTES: readonly Route[] = [
   ['POST', '/auth/invite/redeem', 'open', 'works'],
   ['POST', '/auth/sign-in', 'open', 'works'],
   ['POST', '/auth/sign-out', 'open', 'works'],
@@ -59,4 +60,14 @@ export const ROUTES: readonly [
   ['POST', '/admin/beta/invites/:id/revoke', 'admin', 'refused'],
   ['POST', '/admin/beta/pause', 'admin', 'refused'],
   ['POST', '/admin/beta/invites', 'admin', 'refused'],
+];
+
+/** Only on a server that was started for real calls. `real.test.ts` tries them. */
+export const REAL_ROUTES: readonly Route[] = [
+  ['GET', '/real', 'own', 'works'],
+  ['POST', '/real/estimates', 'own', 'refused'],
+  ['POST', '/real/runs', 'own', 'refused'],
+  ['POST', '/real/stop', 'admin', 'refused'],
+  ['GET', '/real/held', 'admin', 'refused'],
+  ['POST', '/real/held/:id/settle', 'admin', 'refused'],
 ];
