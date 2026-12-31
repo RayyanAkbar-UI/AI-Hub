@@ -6,7 +6,7 @@ import type {
   ModelDescriptor,
   Uuid,
 } from '@ai-hub/contracts';
-import { formatTimestamp, type Translate } from '@ai-hub/i18n';
+import { formatMicroIdr, formatTimestamp, type Translate } from '@ai-hub/i18n';
 import { turnsOf } from './branches.ts';
 import {
   browserActionText,
@@ -15,7 +15,8 @@ import {
   sourceReasonText,
 } from './browser-text.ts';
 import { plainText } from './plain-text.ts';
-import { creditsIn, isReport } from './run-view.ts';
+import { isRealConversation } from './real-answers.ts';
+import { creditsIn, isReport, realCostIn } from './run-view.ts';
 
 export interface ConversationExport {
   readonly conversation: Conversation;
@@ -186,6 +187,14 @@ export const exportConversation = ({
     ];
   };
 
+  /** An unknown cost is named as unknown, and never left out or shown as nothing. */
+  const realCostOf = (message: Message): string => {
+    const cost = realCostIn(message);
+    return cost === null
+      ? t('real.costNotHere')
+      : t('real.cost', { amount: formatMicroIdr(locale, cost) });
+  };
+
   const describeAnswer = (message: Message): string[] => {
     const cited = message.contentParts.flatMap((part) =>
       part.type === 'citation_ref' ? [part.citationId] : [],
@@ -194,16 +203,19 @@ export const exportConversation = ({
     const order = sources.map(({ id }) => id);
     const text = shownText(message, order);
     const credits = creditsIn(message);
+    const isReal = message.mode === 'live';
     const model = models.find(({ id }) => id === message.modelId)?.displayName ?? message.modelId;
     return [
-      `### ${t('export.answer', { model: inline(model ?? '') })}${
+      `### ${t(isReal ? 'real.exportAnswer' : 'export.answer', { model: inline(model ?? '') })}${
         message.stage ? ` · ${t(`council.${message.stage}`)}` : ''
       }`,
       formatTimestamp(locale, message.createdAt),
       ...(message.stage === 'review' ? [t(message.ending ? 'review.failed' : 'review.note')] : []),
-      ...(text === '' ? [] : [verbatim(text)]),
+      ...(text === '' ? (isReal ? [t('export.noAnswer')] : []) : [verbatim(text)]),
       ...(message.ending ? [`**${t('export.unfinished')}**`] : []),
+      ...(message.cutOff ? [`**${t('real.cutOff')}**`] : []),
       ...(credits === null ? [] : [t('answer.cost', { credits })]),
+      ...(isReal ? [realCostOf(message)] : []),
       ...describeParts(message),
       ...(sources.length > 0
         ? [
@@ -246,7 +258,9 @@ export const exportConversation = ({
         : [t('export.follows', { number: previous.number, version: previous.version })]),
       verbatim(shownText(question, [])),
       ...describeParts(question),
-      ...(answers.length > 0 ? answers.flatMap(describeAnswer) : [t('export.noAnswer')]),
+      ...(answers.length > 0
+        ? answers.flatMap(describeAnswer)
+        : [t('export.noAnswer'), ...(question.mode === 'live' ? [t('real.costNotHere')] : [])]),
     ];
   };
 
@@ -255,7 +269,7 @@ export const exportConversation = ({
   const others = messages.filter(({ id }) => (questionOf.get(id) ?? null) === null);
   return `${[
     `# ${inline(conversation.title) || t('history.untitled')}`,
-    `**${t('export.simulated')}**`,
+    `**${t(isRealConversation(conversation) ? 'real.exportNotice' : 'export.simulated')}**`,
     t('export.exportedAt', { time: formatTimestamp(locale, now) }),
     ...others.flatMap(describeAnswer),
     ...questions.flatMap(describeQuestion),

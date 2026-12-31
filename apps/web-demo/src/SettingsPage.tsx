@@ -1,6 +1,7 @@
 import { MAX_INSTRUCTIONS, type LocalState } from '@ai-hub/contracts';
 import { MemoryConsent } from './MemoryConsent.tsx';
 import { usePreferences } from './preferences.tsx';
+import { useReal } from './real-answers.ts';
 import { RealProviders } from './RealProviders.tsx';
 import { navigate } from './route.ts';
 import { LanguageChoice, ThemeChoice } from './Segmented.tsx';
@@ -16,6 +17,7 @@ export const SettingsPage = ({
   readonly hasInstructions: boolean;
 }) => {
   const { t, setIntro } = usePreferences();
+  const real = useReal();
   return (
     <>
       <h1 tabIndex={-1}>{t('nav.settings')}</h1>
@@ -51,11 +53,23 @@ export const SettingsPage = ({
           <dt>{t('mode.local')}</dt>
           <dd>{t('settings.modeOff')}</dd>
           <dt>{t('mode.live')}</dt>
-          <dd>{t('settings.modeOff')}</dd>
+          <dd>{t(real ? 'real.settingsState' : 'settings.modeOff')}</dd>
         </dl>
       </section>
 
-      <RealProviders />
+      {real ? (
+        <section className="panel" aria-labelledby="providers-title">
+          <h2 id="providers-title">{t('providers.title')}</h2>
+          <p>{t('real.settingsProviders')}</p>
+          <div className="button-row">
+            <a className="button button-secondary" href="#real">
+              {t('real.openPage')}
+            </a>
+          </div>
+        </section>
+      ) : (
+        <RealProviders />
+      )}
 
       {hasInstructions && (
         <section className="panel" aria-labelledby="instructions-title">

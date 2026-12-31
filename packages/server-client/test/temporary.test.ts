@@ -115,7 +115,7 @@ describe.skipIf(!canRunPostgres)('a temporary chat on the server page', { timeou
     expect(data).not.toContain(PLANTED);
     const other = (await profile.openTab()).client();
     expect(watch(other).seen).toEqual([null]);
-    expect(await other.restore()).toEqual({ run: null, hasLostStart: false });
+    expect(await other.restore()).toEqual({ run: null, hasLostStart: false, hasLostReal: false });
   });
 
   it('is gone after a reload, and the task is found by nobody', async () => {
@@ -126,7 +126,7 @@ describe.skipIf(!canRunPostgres)('a temporary chat on the server page', { timeou
     expect(seen.at(-1)).toBeNull();
     const later = (await profile.openTab()).client();
     expect(watch(later).seen).toEqual([null]);
-    expect(await later.restore()).toEqual({ run: null, hasLostStart: false });
+    expect(await later.restore()).toEqual({ run: null, hasLostStart: false, hasLostReal: false });
     expect((await later.loadState()).messages).toEqual([]);
     expect(profile.written.join('\n')).not.toContain(PLANTED);
     // The time limit of the server deletes the text (`apps/api/test/temporary.test.ts`).
@@ -252,7 +252,7 @@ describe.skipIf(!canRunPostgres)('a temporary chat on the server page', { timeou
       expect((await later.loadState()).epoch).toBe(before.epoch);
       // Nothing is left to go on with either.
       const next = (await profile.openTab()).client();
-      expect(await next.restore()).toEqual({ run: null, hasLostStart: false });
+      expect(await next.restore()).toEqual({ run: null, hasLostStart: false, hasLostReal: false });
       expect(await runIds(profile)).toEqual([id]);
       await expect.poll(() => credits(profile)).toMatchObject({ settled: 5, reserved: 0 });
       expect(JSON.stringify(await profile.network.json('GET', '/me/data'))).not.toContain(PLANTED);

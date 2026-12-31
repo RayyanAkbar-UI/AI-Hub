@@ -23,6 +23,9 @@ import { mediaOptionsOf, mediaText, NO_MEDIA_CHOICE } from './media-choice.ts';
 import { memoryConsentOf } from './memory.ts';
 import { OutdatedConsent } from './MemoryConsent.tsx';
 import { usePreferences } from './preferences.tsx';
+import { RealEnd } from './RealEnd.tsx';
+import { RealRunning } from './RealRunning.tsx';
+import { isRealConversation, useReal } from './real-answers.ts';
 import { navigate, type TaskView } from './route.ts';
 import { textOf, visibleRun } from './run-view.ts';
 import { SegmentedChoice } from './Segmented.tsx';
@@ -88,6 +91,8 @@ export const TaskPage = ({
   workspace,
   estimateKey,
   isTemporary = false,
+  isAskingReal = false,
+  onAskReal,
 }: {
   readonly client: AiHubClient;
   readonly view: TaskView;
@@ -103,11 +108,17 @@ export const TaskPage = ({
   readonly estimateKey?: string | undefined;
   /** The state and the workspace are those of the temporary chat of this page. */
   readonly isTemporary?: boolean;
+  /** The person has chosen a real answer for this new task. */
+  readonly isAskingReal?: boolean;
+  /** Absent where a real answer cannot be chosen. */
+  readonly onAskReal?: ((isReal: boolean) => void) | undefined;
 }) => {
   const { t, locale, intro, setIntro } = usePreferences();
   const hasEnded = useHasEnded();
+  const real = useReal();
   const { samples, created } = useFiles();
-  const { draft, models, reloadModels, run, setDraft, start, stop, temporary } = workspace;
+  const { draft, models, reloadModels, run, setDraft, start, startReal, stop, temporary } =
+    workspace;
   const [chatMode, setChatMode] = useState<ChatMode>(() =>
     draft && isChatMode(draft.taskType) ? draft.taskType : 'ask',
   );
@@ -192,6 +203,13 @@ export const TaskPage = ({
   const project = state.projects.find(
     ({ id }) => id === (conversation ? conversation.projectId : projectId),
   );
+  // It holds one real question. Nothing simulated is ever added to it.
+  const isRealOne = isRealConversation(conversation);
+  const isReal = isRealOne || isAskingReal;
+  const isRealHere =
+    !isTemporary &&
+    run?.mode === 'live' &&
+    (run.conversationId === null || run.conversationId === conversation?.id);
   const { canStoreFiles } = workspace;
   const hasConsent = memoryConsentOf(state, canStoreFiles) !== undefined;
   const isInProject = (item: { readonly projectId: Uuid }): boolean =>
@@ -280,7 +298,7 @@ export const TaskPage = ({
   } = useEstimate(
     client,
     state.epoch,
-    model && !isBlocked && !run
+    model && !isBlocked && !run && !isReal
       ? buildRequest({
           mode: client.mode,
           // Not the real text: this only finds out what such a task costs.
@@ -466,13 +484,14 @@ export const TaskPage = ({
           <span className="badge badge-warning">{t('mode.concept')}</span>
         )}
       </div>
-      <p className="intro">{t(isTemporary ? 'temporary.what' : introKey)}</p>
+      {/* It speaks of sample answers. */}
+      {!isReal && <p className="intro">{t(isTemporary ? 'temporary.what' : introKey)}</p>}
       {isTemporary && temporary && (
         <TemporaryNotes temporary={temporary} isServer={canStoreFiles} />
       )}
-      <p className="mode-notice">
+      <p className={isReal ? 'warning' : 'mode-notice'}>
         <Info size={20} aria-hidden="true" />
-        {t('mode.mockNotice')}
+        {t(isRealOne ? 'real.conversation' : isAskingReal ? 'real.notice' : 'mode.mockNotice')}
       </p>
 
       {/* The introduction comes first, also for the keyboard. */}
@@ -485,7 +504,7 @@ export const TaskPage = ({
         </p>
       )}
 
-      {view === 'chat' && !isTemporary && intro === 'pending' && !hasEnded && (
+      {view === 'chat' && !isTemporary && intro === 'pending' && !hasEnded && !isReal && (
         <Introduction
           onDone={() => {
             setIntro('done');
@@ -507,15 +526,17 @@ export const TaskPage = ({
         storedCount={messages.length}
         models={models}
         run={shownRun}
-        canAnswerAgain={!run && !isBlocked && !isWaiting && view === 'chat' && chatMode === 'ask'}
+        canAnswerAgain={
+          !isReal && !run && !isBlocked && !isWaiting && view === 'chat' && chatMode === 'ask'
+        }
         onAgain={(question) =>
           begin(
             { questionId: question.id, prompt: textOf(question) },
             { attachmentId: null, fileIds: filesOf(question) },
           )
         }
-        edits={hasEnded ? {} : edits}
-        canEdit={!hasEnded}
+        edits={hasEnded || isReal ? {} : edits}
+        canEdit={!hasEnded && !isReal}
         canSendEdit={!run && !isBlocked && !isWaiting && !unavailable}
         estimate={
           isBlocked ? null : (
@@ -539,7 +560,29 @@ export const TaskPage = ({
 
       {hasEnded && <EndedNote text="access.noTask" />}
 
-      {view === 'chat' && !hasEnded && (
+      {/* In one place from the confirmation to the end, so that it keeps the focus. */}
+      {isRealHere && <RealRunning isNew={run.conversationId === null} onStop={stop} />}
+
+      {isRealOne && !isRealHere && <RealEnd />}
+
+      {onAskReal && (
+        <div className="answer-mode">
+          <SegmentedChoice
+            legend={t('real.choice')}
+            showLegend
+            disabled={run !== null}
+            options={[
+              { value: 'simulated', label: t('real.choiceSimulated') },
+              { value: 'real', label: t('real.choiceReal') },
+            ]}
+            value={isAskingReal ? 'real' : 'simulated'}
+            onChange={(value) => onAskReal(value === 'real')}
+          />
+          <p className="helper">{t('real.choiceHint')}</p>
+        </div>
+      )}
+
+      {view === 'chat' && !hasEnded && !isReal && (
         <div className="answer-mode">
           <SegmentedChoice
             legend={t('composer.taskMode')}
@@ -564,9 +607,36 @@ export const TaskPage = ({
 
       {view === 'agent' && makesFiles && !hasEnded && <ScreenshotsStay />}
 
-      {hasUnusedData && <OutdatedConsent state={state} workspace={workspace} />}
+      {hasUnusedData && !isReal && <OutdatedConsent state={state} workspace={workspace} />}
 
-      {draft && !hasEnded && (
+      {draft && isAskingReal && real && (
+        <real.Composer
+          status={real.status}
+          onQuote={workspace.quoteReal}
+          question={draft.text}
+          onQuestion={(question) => setDraft({ text: question })}
+          hasOtherChoices={
+            chatMode !== 'ask' ||
+            options.reviewModelId !== null ||
+            options.attachmentId !== null ||
+            options.instructionId !== null
+          }
+          running={run !== null}
+          onSend={(question) =>
+            void startReal({
+              question,
+              uiLocale: locale,
+              onAccepted: (accepted, questionId) => {
+                onAskReal?.(false);
+                if (questionId) onBranch(accepted, questionId);
+                navigate({ view, conversation: accepted, project: null }, { replace: true });
+              },
+            })
+          }
+        />
+      )}
+
+      {draft && !hasEnded && !isReal && (
         <Composer
           place={conversation?.id ?? projectId ?? NEW}
           draft={draft}
@@ -613,7 +683,7 @@ export const TaskPage = ({
         />
       )}
 
-      {viewSamples.length > 0 && !hasEnded && (
+      {viewSamples.length > 0 && !hasEnded && !isReal && (
         <section className="samples" aria-labelledby="samples-title">
           <h2 id="samples-title">{t('sample.title')}</h2>
           <p className="helper">{t('sample.description')}</p>

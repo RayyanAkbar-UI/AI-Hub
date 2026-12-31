@@ -1,5 +1,5 @@
 {
-  "contractVersion": "2.12.0",
+  "contractVersion": "2.13.0",
   "crossFieldRules": {
     "ModelDescriptor": [
       "unavailableReason is null exactly when enabled is true",
@@ -60,7 +60,7 @@
     ],
     "Message": [
       "usedContext follows the rules of UsedContextList",
-      "charge is only for an assistant message without ending, and is simulated exactly when mode is mock",
+      "charge is only for an assistant message, together with ending only in live mode, and is simulated exactly when mode is mock",
       "cutOff is only for an assistant message in live mode with a charge and without ending",
       "source_check follows the rules of SourceCheck, and browser_step those of BrowserStepResult"
     ],

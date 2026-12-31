@@ -1394,3 +1394,19 @@ dialog h2 {
     position: static;
   }
 }
+
+/* Real answers. The words and the symbol say it too, and never only the color. */
+.badge-real {
+  border: 1px solid currentcolor;
+  background: var(--ah-warning-bg);
+  color: var(--ah-warning);
+}
+
+.conversation-list a .badge {
+  flex: none;
+}
+
+.real-rules {
+  display: grid;
+  gap: var(--ah-space-2);
+}

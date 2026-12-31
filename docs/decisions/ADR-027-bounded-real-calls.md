@@ -187,3 +187,11 @@ Built and tested only with a provider that is a part of the test and opens no co
 - **A difference in the real amounts** stops real calls only. Simulated tasks go on.
 - **The connection of both parts.** Only `start.ts` can make one, with the two settings of P7-06. Without them the routes do not exist. With them, real calls are still off until an approval is written. `real approve` takes the highest cost from the price record and the entered parts, and has no way to send anything.
 - **The rehearsal** (`apps/api/test/rehearsal.test.ts`) goes the whole way with the commands, the ledger, the adapter, the transport and the key file of the product, to a pretended provider on the same computer. It searches the log, the database, the export, the pages of the administrator and the output of the commands for the key and the question. It does not show that a real provider answers in the same way.
+
+## Amendment of P7-07 (proposed, contract 2.13.0)
+
+Proposed with PR 77 after the review of ChatGPT and agreed with the planning thread. The founder has not decided on it separately: it is accepted only if the founder merges that pull request.
+
+- A stopped or failed answer whose cost is known keeps its `charge` where it is stored, also if it has no text. If nothing was sent, that is an amount of zero. So the notice, the history and the export name the same cost.
+- An amount that is only held is never stored with an answer, because an administrator can book another one later. The history and the export say that the cost is not recorded there and point to the page Real AI.
+- For this, `Message` allows `charge` together with `ending` in live mode only. Nothing changes for simulated answers, for `cutOff` and for the ledger.

@@ -13,7 +13,14 @@ import {
 import '@ai-hub/ui/tokens.css';
 // After the tokens, because it maps their font names to the bundled files.
 import '@ai-hub/ui/fonts.css';
-import { Coins, MessageSquareText, ShieldCheck, TriangleAlert, UserRound } from 'lucide-react';
+import {
+  Banknote,
+  Coins,
+  MessageSquareText,
+  ShieldCheck,
+  TriangleAlert,
+  UserRound,
+} from 'lucide-react';
 import {
   StrictMode,
   useEffect,
@@ -32,6 +39,8 @@ import { AccountPage } from './AccountPage.tsx';
 import { AdminPage } from './AdminPage.tsx';
 import { CreditsPage } from './CreditsPage.tsx';
 import { FeedbackPage } from './FeedbackPage.tsx';
+import { RealComposer } from './RealComposer.tsx';
+import { RealPage } from './RealPage.tsx';
 import { StatisticsConsent } from './StatisticsConsent.tsx';
 import { Gate, GateFrame } from './Gate.tsx';
 import './server.css';
@@ -155,9 +164,21 @@ const Workspace = ({
       gone: client.gone,
       creditsOf: client.creditsOf,
       restore: client.restore,
+      real: client.real,
       runBehind: (error) => (error instanceof QuestionNotStoredError ? error.runId : null),
     }),
     [client],
+  );
+  const status = useReadable(client.real.status);
+  // The approval names one account, so the server refuses everybody else, who then sees nothing.
+  const canSeeReal = status !== null;
+  const real = useMemo(
+    (): Extension['real'] =>
+      status && {
+        status,
+        Composer: RealComposer,
+      },
+    [status],
   );
   const pages = useMemo(
     (): Extension['pages'] => [
@@ -191,6 +212,18 @@ const Workspace = ({
           />
         ),
       },
+      ...(canSeeReal
+        ? [
+            {
+              view: 'real',
+              icon: Banknote,
+              label: 'nav.real',
+              content: (
+                <RealPage onRead={client.real.read} administration={client.real.administration} />
+              ),
+            } as const,
+          ]
+        : []),
       // Feedback goes to the administrator, who has no use for the own one.
       ...(isAdmin
         ? []
@@ -214,7 +247,7 @@ const Workspace = ({
           ]
         : []),
     ],
-    [session, client, access, statistics, isAdmin, hasEnded, pending],
+    [session, client, access, statistics, isAdmin, hasEnded, pending, canSeeReal],
   );
   const isLost = connection === 'lost';
   const isPaused = statement?.isPaused ?? false;
@@ -226,9 +259,10 @@ const Workspace = ({
       banner: <Banner access={access} isLost={isLost} isPaused={isPaused} deletions={deletions} />,
       estimateKey: JSON.stringify([isLost, available]),
       takesFocus,
+      real,
       selection: SelectionPanel,
     }),
-    [service, pages, access, isLost, isPaused, deletions, available, takesFocus],
+    [service, real, pages, access, isLost, isPaused, deletions, available, takesFocus],
   );
   const costOf = useMemo(() => costFrom(client.creditsOf), [client]);
   return (
