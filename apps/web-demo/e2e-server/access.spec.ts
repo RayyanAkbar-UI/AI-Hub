@@ -86,8 +86,11 @@ for (const locale of ['id', 'en'] as const) {
     await open(page, person, locale);
     await startTask(page, locale, 'Halo');
     await expect(notice(page)).toHaveText(words.completed);
+    await page.getByRole('textbox', { name: words.prompt }).fill('Halo lagi');
+    await expect(page.locator('.composer .estimate')).toHaveText(/^[^…]+$/);
+    // Only now. With an earlier end, the estimate already tells it, and there is no button to press.
     await endAccess(server, person, '-1 second');
-    await startTask(page, locale, 'Halo lagi');
+    await page.getByRole('button', { name: words.run }).click();
     await expect(notice(page)).toHaveText(t('reason.accessEnded'));
     await expect(banner(page)).toContainText(before('access.expired'));
     await expect(page.getByText(t('access.noTask'))).toBeVisible();
