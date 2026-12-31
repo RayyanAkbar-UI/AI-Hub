@@ -27,6 +27,7 @@ export interface LiveConnection {
    */
   readonly createProvider: (
     inputs: PriceInputs | null,
+    onStatus?: (status: number) => void,
   ) => Pick<LiveModelProvider, 'highestCostOf' | 'stream'>;
 }
 
@@ -44,7 +45,6 @@ export const createLiveConnection = (
   if (!settings) return null;
   const provider = 'openai';
   const readKey = () => readKeyFile(settings.keyFile);
-  const transport = createLiveTransport({ provider, readKey, pretended: rehearsal?.pretended });
   return {
     provider,
     callMs: LIVE_LIMITS.answerMs,
@@ -56,11 +56,16 @@ export const createLiveConnection = (
         return false;
       }
     },
-    createProvider: (inputs) =>
+    createProvider: (inputs, onStatus) =>
       onlyQuestions(
         createOpenAiProvider({
           ...withInputs(inputs),
-          transport,
+          transport: createLiveTransport({
+            provider,
+            readKey,
+            pretended: rehearsal?.pretended,
+            onStatus,
+          }),
           ...(rehearsal?.now && { now: rehearsal.now }),
         }),
       ),
