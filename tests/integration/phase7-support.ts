@@ -9,6 +9,7 @@ import {
   type TaskRequest,
   type Uuid,
 } from '@ai-hub/contracts';
+import { convertBill, createPriceCheck } from '@ai-hub/providers/live';
 import { execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -18,6 +19,7 @@ import { connect, createServer, type AddressInfo, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createLiveConnection } from '../../apps/api/src/live.ts';
+import { approve, enterPrices, type RealSetup } from '../../apps/api/src/real-setup.ts';
 import type { RealConnection } from '../../apps/api/src/real.ts';
 import {
   createTestServer,
@@ -541,4 +543,33 @@ export const createStage = async (
       rmSync(folder, { recursive: true, force: true });
     },
   };
+};
+
+/** Enters the prices and writes an approval with the functions of the commands, as a person does it. */
+export const approveAtServer = async (
+  { owner }: Pick<Stage, 'owner'>,
+  who: Person,
+  amount = '40000',
+): Promise<void> => {
+  const setup: RealSetup = {
+    owner,
+    print: () => undefined,
+    ask: async (question) => (question.includes('SAVE') ? 'SAVE' : 'APPROVE'),
+    highestCostOf: (name, inputs, modelId, output) =>
+      createPriceCheck(name, inputs, () => TODAY).highestCostOf(modelId, output),
+    convertBill,
+  };
+  const day = (offset: number): string =>
+    new Date(Date.now() + 7 * 3_600_000 + offset * 86_400_000).toISOString().slice(0, 10);
+  await enterPrices(setup, 'openai', inputsOf());
+  const isStored = await approve(setup, {
+    provider: 'openai',
+    model: MODEL,
+    account: who.account.id,
+    amount,
+    calls: '20',
+    firstDay: day(0),
+    lastDay: day(6),
+  });
+  if (!isStored) throw new Error('The approval was not stored');
 };
