@@ -233,8 +233,10 @@ describe('without a complete proof', () => {
     'indonesia',
     'training',
   ] as const;
-  const change = (part: (typeof parts)[number], value: unknown): PriceRecord =>
-    ({ ...record, [part]: value });
+  const change = (part: (typeof parts)[number], value: unknown): PriceRecord => ({
+    ...record,
+    [part]: value,
+  });
   const cases: (readonly [string, readonly PriceRecord[], PriceInputs | null])[] = [
     ['no record', [], inputs()],
     ['two records', [record, { ...record, version: 'other' }], inputs()],
