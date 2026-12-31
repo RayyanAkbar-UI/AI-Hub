@@ -18,7 +18,8 @@ const HeldItem = ({
   onSettle,
 }: {
   readonly item: Held;
-  readonly currentApprovalId: Uuid | null;
+  /** Undefined as long as the page does not know it. */
+  readonly currentApprovalId: Uuid | null | undefined;
   readonly isWorking: boolean;
   readonly onSettle: (billed: MicroIdr) => void;
 }) => {
@@ -56,7 +57,9 @@ const HeldItem = ({
             ? t('real.heldNotReported')
             : t('real.heldReported', { amount: money(reportedMicroIdr) })}
         </p>
-        {approvalId !== currentApprovalId && <p>{t('real.heldEarlier')}</p>}
+        {currentApprovalId !== undefined && approvalId !== currentApprovalId && (
+          <p>{t('real.heldEarlier')}</p>
+        )}
         <div className="field field-wide">
           <label htmlFor={`${id}-billed`}>{t('real.billed')}</label>
           <input
@@ -131,7 +134,8 @@ export const RealHeld = ({
 }: {
   readonly administration: Pick<RealAdministration, 'settle'>;
   readonly data: Loaded<LiveHeldList['reservations']>;
-  readonly approvalId: Uuid | null;
+  /** Undefined as long as the page does not know it. */
+  readonly approvalId: Uuid | null | undefined;
   readonly onChanged: () => void;
 }) => {
   const { t } = usePreferences();

@@ -83,9 +83,9 @@ export const MessageSchema = z
     /** What this answer was given from the project. Absent if the task did not ask for it. */
     usedContext: UsedContextListSchema.optional(),
     /**
-     * What this answer cost, and for a task with one answer also its tool. Only an answer of a completed
-     * task whose cost is confirmed has it. Absent means that the cost is not known here, not that it
-     * is zero.
+     * What this answer cost, and for a task with one answer also its tool. A simulated answer has it only
+     * if its task was completed. The answer of a real model also has it if it was stopped or failed and
+     * its cost is known for good. Absent means that the cost is not known here, not that it is zero.
      */
     charge: ChargeSchema.optional(),
     /**
@@ -100,10 +100,11 @@ export const MessageSchema = z
       (role === 'assistant' && mode === 'live' && ending === undefined && charge !== undefined),
     { error: 'Only the paid answer of a real model can be cut off', path: ['cutOff'] },
   )
-  .refine(({ role, ending, charge }) => !charge || (role === 'assistant' && ending === undefined), {
-    error: 'Only a complete answer has a cost',
-    path: ['charge'],
-  })
+  .refine(
+    ({ role, mode, ending, charge }) =>
+      !charge || (role === 'assistant' && (ending === undefined || mode === 'live')),
+    { error: 'Only a complete answer or one of a real model has a cost', path: ['charge'] },
+  )
   .refine(({ mode, charge }) => !charge || chargeMatchesMode(mode, charge), {
     error: 'The charge kind does not match the run mode',
     path: ['charge'],

@@ -5,7 +5,7 @@ COORD owns packages/contracts and versioned API schema. Validate via runtime sch
 - RunMode = mock | local | live.
 - Capability = text | reasoning | image_input | file_input | tools | image_output | video_output | audio_in | audio_out | search | computer | code.
 - ModelDescriptor: id, provider, displayName, mode, capabilities[], contextLimit, maxOutputTokens, priceVersion|null, enabled, unavailableReason|null. Mock entries may display synthetic names only. Model ids from real provider metadata only.
-- Message: id, conversationId, role(user/assistant/tool/system), contentParts[] (typed text, attachmentRef, citationRef, toolCallResult), createdAt, parentId|null, modelId|null, mode.
+- Message: id, conversationId, role(user/assistant/tool/system), contentParts[] (typed text, attachmentRef, citationRef, toolCallResult), createdAt, parentId|null, modelId|null, mode, ending? (stopped/failed), charge? (absent means not known here, never zero; together with ending only in live mode, see ADR-027).
 - TaskRequest: clientRequestId, projectId?, conversationId?, modelId, mode, taskType, prompt, attachmentIds[], memoryScope, maxCostIdr, maxOutputTokens, toolPolicy. Server validates bounded sizes.
 - Estimate: estimateId, priceVersion, currency IDR, worstCaseCostIdr, expiresAt, limits, featureFlags, breakdown[], warnings[].
 - Usage: providerRequestId, reportedAt, input/output/reasoning/cached counters where available, tool charge, normalizedCostIdr, priceVersion, status(estimated/confirmed/unresolved). Do not double-count provider-reported reasoning already included in output.

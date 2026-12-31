@@ -192,7 +192,7 @@ const Administrate = ({
       <RealHeld
         administration={administration}
         data={held}
-        approvalId={data.value?.approval?.id ?? null}
+        approvalId={data.value ? (data.value.approval?.id ?? null) : undefined}
         onChanged={() => {
           void data.reload();
           void held.reload();

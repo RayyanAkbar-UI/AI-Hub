@@ -192,6 +192,9 @@ describe('an amount that a person types', () => {
     ['id', '0,000001', 1],
     ['id', '0', 0],
     ['en', '18.25', 18_250_000],
+    // As `real bill` prints them.
+    ['id', '1250,069900', 1_250_069_900],
+    ['en', '1250.069900', 1_250_069_900],
   ] as const)('%s: %s', (locale, text, amount) => {
     expect(parseRupiah(locale, text)).toBe(amount);
   });
@@ -203,6 +206,11 @@ describe('an amount that a person types', () => {
     ['en', '18,250'],
     ['en', '18,25'],
     ['en', '1,018.25'],
+    // A fraction or thousands: nobody can tell.
+    ['id', '1,250'],
+    ['en', '1.250'],
+    ['id', '1250,069'],
+    ['en', '0.500'],
     ['id', ''],
     ['id', '-1'],
     ['id', '1e3'],

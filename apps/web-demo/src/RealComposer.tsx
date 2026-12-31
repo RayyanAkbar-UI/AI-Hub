@@ -26,10 +26,12 @@ export const RealComposer = ({
 }: RealComposerProps) => {
   const { t, locale } = usePreferences();
   const id = useId();
-  const [isChecking, setIsChecking] = useState(false);
+  /** The question whose cost is being asked. An edit makes it another one. */
+  const [checked, setChecked] = useState<string | null>(null);
   const [asked, setAsked] = useState<RealQuestion | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const isHere = useRef(true);
+  const newestCheck = useRef(0);
   useEffect(() => {
     isHere.current = true;
     return () => {
@@ -40,6 +42,11 @@ export const RealComposer = ({
   const { approval, offReason } = status;
   const provider = approval ? PROVIDER_NAMES[approval.provider] : '';
   const prompt = question.trim();
+  const isChecking = checked !== null && checked === prompt;
+  const newestPrompt = useRef(prompt);
+  useEffect(() => {
+    newestPrompt.current = prompt;
+  }, [prompt]);
   const limit = LIVE_BOUNDS.questionChars;
   const isTooLong = prompt.length > limit;
   const isOff = offReason !== null || approval === null;
@@ -52,21 +59,25 @@ export const RealComposer = ({
       document.getElementById(`${id}-question`)?.focus();
       return;
     }
-    setIsChecking(true);
+    setChecked(prompt);
+    const check = ++newestCheck.current;
+    // A cost belongs to its question, so an answer for a text that is no longer there is dropped.
+    const isWanted = (): boolean =>
+      isHere.current && check === newestCheck.current && newestPrompt.current === prompt;
     const wanted = { prompt, modelId: approval.modelId };
     try {
       // The first request accepts no more than what is left of the approval.
       const accepted = await onQuote({ ...wanted, accepted: remainingOf(status) }, locale);
-      if (isHere.current) setAsked({ ...wanted, accepted });
+      if (isWanted()) setAsked({ ...wanted, accepted });
     } catch (error) {
       // Nobody has accepted an amount yet, so what is too much here is what is left.
       const reason = realReasonOf(error);
       const shown = reason === 'above_accepted' ? 'above_remaining' : reason;
-      if (isHere.current) {
+      if (isWanted()) {
         setProblem(shown ? realReasonText(t, shown) : failureMessage(t, failureOf(error)));
       }
     } finally {
-      if (isHere.current) setIsChecking(false);
+      if (isHere.current && check === newestCheck.current) setChecked(null);
     }
   };
 
@@ -157,6 +168,11 @@ export const RealComposer = ({
               <p>{t('real.confirmUsual')}</p>
               <p>{t('real.confirmStop')}</p>
               <p>{t('real.sent', { provider })}</p>
+              {/* The text that is sent, and not the form, which can have changed. */}
+              <p>
+                <strong>{t('real.question')}</strong>
+              </p>
+              <p className="message-text">{asked.prompt}</p>
             </>
           }
           cancel={t('reset.cancel')}

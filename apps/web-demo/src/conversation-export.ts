@@ -211,7 +211,7 @@ export const exportConversation = ({
       }`,
       formatTimestamp(locale, message.createdAt),
       ...(message.stage === 'review' ? [t(message.ending ? 'review.failed' : 'review.note')] : []),
-      ...(text === '' ? [] : [verbatim(text)]),
+      ...(text === '' ? (isReal ? [t('export.noAnswer')] : []) : [verbatim(text)]),
       ...(message.ending ? [`**${t('export.unfinished')}**`] : []),
       ...(message.cutOff ? [`**${t('real.cutOff')}**`] : []),
       ...(credits === null ? [] : [t('answer.cost', { credits })]),

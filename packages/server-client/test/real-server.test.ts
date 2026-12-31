@@ -124,6 +124,31 @@ describe.skipIf(!canRunPostgres)('real answers on the page', { timeout: 60_000 }
       });
   });
 
+  it.each([
+    ['refused', REAL_USED, 1],
+    ['nothing-sent', 0, 0],
+    ['throw', null, 0],
+  ] as const)('say after a reload what is known (%s)', async (script, cost, parts) => {
+    const { profile, tab, client } = await enterApproved();
+    const { id } = await ask(client, question(script));
+    await collect(client, id);
+    await expect.poll(async () => (await answerOf(client))?.ending).toBe('failed');
+    const stored = await answerOf(client);
+    expect(stored?.contentParts).toHaveLength(parts);
+    expect(stored?.charge).toEqual(
+      cost === null ? undefined : { kind: 'real', currency: 'IDR', amountMicroIdr: cost },
+    );
+    // The books of the server say the same.
+    await expect
+      .poll(async () => {
+        await client.real.refresh();
+        return client.real.status.get();
+      })
+      .toMatchObject({ settledMicroIdr: cost ?? 0, held: { count: cost === null ? 1 : 0 } });
+    const next = (await reload(profile, tab)).client();
+    expect(await answerOf(next)).toEqual(stored);
+  });
+
   it('cannot start as a simulated task, nor the other way round', async () => {
     const { client } = await enterApproved();
     const { epoch } = await client.loadState();

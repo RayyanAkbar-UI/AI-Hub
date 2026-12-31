@@ -1597,7 +1597,7 @@ export const id = {
   'real.notice':
     'Mode AI sungguhan: pertanyaan ini akan dikirim lewat internet dan biayanya dibayar dengan uang sungguhan.',
   'real.sent':
-    'Yang dikirim ke {provider} di Amerika Serikat hanya pertanyaan ini, bersama petunjuk tetap AI Hub yang sama untuk setiap pertanyaan. Berkas, catatan, halaman web, instruksi khusus, dan pesan sebelumnya tidak dikirim.',
+    'Yang dikirim ke {provider} di Amerika Serikat hanya pertanyaan ini, bersama petunjuk tetap AI Hub, yang juga menyebut bahasa halaman ini. Berkas, catatan, halaman web, instruksi khusus, dan pesan sebelumnya tidak dikirim.',
   'real.kept': '{provider} dapat menyimpannya hingga 30 hari untuk memeriksa penyalahgunaan.',
   'real.unavailable':
     'Tidak tersedia dengan AI sungguhan: berkas, proyek, catatan, instruksi khusus, pemeriksaan jawaban, perbandingan, jawaban bersama, alur kerja, dan alat.',
@@ -1664,7 +1664,7 @@ export const id = {
   'real.billed': 'Tagihan sebenarnya dalam rupiah',
   'real.billedHint': 'Tulis angka tanpa pemisah ribuan. Pakai koma untuk pecahan, misalnya 18,25.',
   'real.billedInvalid':
-    'Jumlah ini tidak dapat dibaca. Tulis angka tanpa pemisah ribuan, misalnya 1250 atau 18,25.',
+    'Jumlah ini tidak dapat dibaca. Tulis angka tanpa pemisah ribuan, misalnya 1250 atau 18,25. Tepat tiga angka setelah koma tidak diterima, karena dapat berarti ribuan. Tambahkan nol, misalnya 18,2500.',
   'real.settle': 'Bukukan tagihan',
   'real.settleAsk': 'Bukukan tagihan ini?',
   'real.settleWhat':

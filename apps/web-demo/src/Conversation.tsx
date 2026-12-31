@@ -136,6 +136,8 @@ export const MessageCard = ({
   const credits = creditsIn(message);
   const isReal = message.mode === 'live';
   const cost = realCostIn(message);
+  // Otherwise an answer without a text would look like a fault of the page.
+  const hasNoAnswer = isReal && message.role === 'assistant' && textOf(message) === '';
   const cited = message.contentParts.flatMap((part) =>
     part.type === 'citation_ref'
       ? citations.filter((citation) => citation.id === part.citationId)
@@ -193,6 +195,7 @@ export const MessageCard = ({
           })}
         </p>
       )}
+      {hasNoAnswer && <p>{t('export.noAnswer')}</p>}
       {message.contentParts.map((part, index) => {
         switch (part.type) {
           case 'artifact_ref':

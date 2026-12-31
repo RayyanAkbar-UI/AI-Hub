@@ -16,11 +16,14 @@ const DIGITS = 6;
 /**
  * Null if it is not an amount as this language writes it. A separator of thousands is refused, and
  * so is the sign for fractions of the other language, because `18.250` would be another amount there.
+ * Exactly three digits after its own sign are refused too, because nobody can tell them from thousands.
+ * `real bill` prints six.
  */
 export const parseRupiah = (locale: Locale, text: string): MicroIdr | null => {
   const [whole = '', fraction, ...rest] = text.trim().split(FRACTION[locale]);
   if (rest.length > 0 || !/^\d{1,10}$/.test(whole)) return null;
   if (fraction !== undefined && !/^\d{1,6}$/.test(fraction)) return null;
+  if (fraction?.length === 3) return null;
   // Whole numbers only, so nothing is rounded.
   const amount =
     BigInt(whole) * BigInt(MICRO_IDR_PER_IDR) + BigInt((fraction ?? '').padEnd(DIGITS, '0'));

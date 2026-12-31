@@ -1596,7 +1596,7 @@ export const en = {
   'real.notice':
     'Real AI mode: this question will be sent over the internet and paid for with real money.',
   'real.sent':
-    'Only this question goes to {provider} in the USA, with the fixed rules of AI Hub that are the same for every question. No file, note, web page, custom instruction or earlier message is sent.',
+    'Only this question goes to {provider} in the USA, with the fixed rules of AI Hub, which also name the language of this page. No file, note, web page, custom instruction or earlier message is sent.',
   'real.kept': '{provider} may keep it for up to 30 days to check for abuse.',
   'real.unavailable':
     'Not available with real AI: files, projects, notes, custom instructions, answer checks, comparisons, the AI council, workflows and tools.',
@@ -1662,7 +1662,7 @@ export const en = {
   'real.billedHint':
     'Write the number without thousands separators. Use a point for fractions, for example 18.25.',
   'real.billedInvalid':
-    'This amount cannot be read. Write a number without thousands separators, for example 1250 or 18.25.',
+    'This amount cannot be read. Write a number without thousands separators, for example 1250 or 18.25. Exactly three digits after the point are not accepted, because they could mean thousands. Add a zero, for example 18.2500.',
   'real.settle': 'Book the bill',
   'real.settleAsk': 'Book this bill?',
   'real.settleWhat':

@@ -138,6 +138,7 @@ for (const locale of ['id', 'en'] as const) {
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText(HIGHEST[locale]);
     await expect(dialog).toContainText(t('real.sent', { provider: 'OpenAI' }));
+    await expect(dialog).toContainText('answer Halo');
     await expectAccessible(page, 'the confirmation');
     await shoot(page, '02-confirm');
 
@@ -277,6 +278,21 @@ for (const locale of ['id', 'en'] as const) {
       // The administrator learns nothing about the person or the question.
       await expect(held).not.toContainText(real.person.account.displayName);
       await expect(held).not.toContainText('Halo');
+      // As long as the state cannot be read, nobody says which approval it belongs to.
+      await expect(held).not.toContainText(t('real.heldEarlier'));
+      let states = 0;
+      // The menu asks first, and then the page itself, which gets no answer.
+      await admin.route(/\/real$/, (route) => {
+        states += 1;
+        return states === 1 ? route.continue() : route.abort();
+      });
+      await admin.reload();
+      await expect.poll(() => states).toBeGreaterThan(1);
+      await expect(held).toContainText(HIGHEST[locale]);
+      await expect(held).not.toContainText(t('real.heldEarlier'));
+      await admin.unroute(/\/real$/);
+      await admin.reload();
+      await expect(held).toContainText(HIGHEST[locale]);
       await expectAccessible(admin, 'the page of an administrator');
       await fits(admin, 'the page of an administrator');
       await shoot(admin, '06-administrator');
@@ -285,6 +301,12 @@ for (const locale of ['id', 'en'] as const) {
       await held.getByRole('button', { name: t('real.settle') }).click();
       await expect(held).toContainText(t('real.billedInvalid'));
       await expect(amount).toBeFocused();
+      // A fraction or thousands: nobody can tell.
+      await amount.fill(locale === 'id' ? '1,250' : '1.250');
+      await expect(held).not.toContainText(t('real.billedInvalid'));
+      await amount.press('Enter');
+      await expect(held).toContainText(t('real.billedInvalid'));
+      await expect(admin.getByRole('dialog')).toHaveCount(0);
       await amount.fill('13000');
       await amount.press('Enter');
       const dialog = admin.getByRole('dialog');
@@ -390,6 +412,93 @@ for (const locale of ['id', 'en'] as const) {
         await expect(page.locator('main h1')).toBeFocused();
       }
     });
+  });
+
+  test(`a cost belongs to the question that it was asked for (${locale})`, async ({
+    page,
+    real,
+  }) => {
+    await real.approve();
+    await enter(page, real.person);
+    const starts: string[] = [];
+    page.on('request', (request) => {
+      if (/\/real\/runs$/.test(request.url())) starts.push(request.url());
+    });
+    // The first three costs are held back until the test lets them go. A start asks once more.
+    const waiting: (() => void)[] = [];
+    await page.route(/\/real\/estimates$/, async (route) => {
+      if (waiting.length < 3) await new Promise<void>((resolve) => waiting.push(resolve));
+      await route.continue();
+    });
+    const dialog = page.getByRole('dialog');
+
+    await check(page, 'answer first');
+    await expect.poll(() => waiting.length).toBe(1);
+    await field(page).fill('answer second');
+    // The cost of the first text is not wanted any more, and the new one can be asked for at once.
+    await expect(button(page, t('real.check'))).toBeVisible();
+    const first = page.waitForResponse(/\/real\/estimates$/);
+    waiting[0]?.();
+    await (await first).finished();
+    await page.waitForTimeout(300);
+    await expect(dialog).toHaveCount(0);
+
+    await button(page, t('real.check')).click();
+    await expect.poll(() => waiting.length).toBe(2);
+    waiting[1]?.();
+    await expect(dialog).toContainText('answer second');
+    await expect(dialog).not.toContainText('answer first');
+    await dialog.getByRole('button', { name: t('reset.cancel') }).click();
+    await expect(field(page)).toHaveValue('answer second');
+    expect(starts).toEqual([]);
+    expect(real.provider.arrived).toEqual([]);
+
+    await button(page, t('real.check')).click();
+    await expect.poll(() => waiting.length).toBe(3);
+    waiting[2]?.();
+    await confirm(page);
+    await expect(notice(page)).toContainText(t('real.ended.completed'));
+    expect(real.provider.arrived.map(({ prompt }) => prompt)).toEqual(['answer second']);
+  });
+
+  test(`an incomplete answer says the same after a reload and in its file (${locale})`, async ({
+    page,
+    real,
+  }) => {
+    await real.approve();
+    await enter(page, real.person);
+    const notHere = t('real.costNotHere');
+    for (const [script, cost, hasText] of [
+      ['refused', USED[locale], true],
+      ['nothing-sent', t('real.cost', { amount: formatMicroIdr(locale, microIdr(0)) }), false],
+      ['throw', null, false],
+    ] as const) {
+      await page.goto('/#chat/new');
+      await check(page, `${script} Halo`);
+      await confirm(page);
+      await expect(notice(page), script).toContainText(
+        script === 'nothing-sent' ? t('real.costNone') : (cost ?? HIGHEST[locale]),
+      );
+      const messages = page.locator('.messages');
+      const same = async (): Promise<void> => {
+        await expect(messages, script).toContainText(t('real.unfinished'));
+        await expect(messages, script).toContainText(cost ?? notHere);
+        if (cost === null) await expect(messages).not.toContainText(NOTHING);
+        else await expect(messages).not.toContainText(notHere);
+        await expect(messages.getByText(t('export.noAnswer'))).toHaveCount(hasText ? 0 : 1);
+      };
+      await same();
+      await page.reload();
+      await same();
+      const download = page.waitForEvent('download');
+      await button(page, t('export.action')).click();
+      const file = await readFile(await (await download).path(), 'utf8');
+      if (cost === null) expect(file).not.toMatch(NOTHING);
+      else if (typeof cost === 'string') expect(file).toContain(cost);
+      else expect(file).toMatch(cost);
+      expect(file.includes(notHere)).toBe(cost === null);
+      expect(file.includes(t('export.noAnswer'))).toBe(!hasText);
+    }
   });
 
   test(`a question goes on after the page was reloaded (${locale})`, async ({ page, real }) => {
