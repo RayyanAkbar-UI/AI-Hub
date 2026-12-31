@@ -1,6 +1,6 @@
 import { LIVE_BOUNDS } from '@ai-hub/contracts';
 import { formatMicroIdr } from '@ai-hub/i18n';
-import { CircleAlert, CircleOff, ReceiptText, Square } from 'lucide-react';
+import { CircleAlert, CircleOff, ReceiptText } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { ConfirmDialog } from './Modal.tsx';
 import { usePreferences } from './preferences.tsx';
@@ -23,7 +23,6 @@ export const RealComposer = ({
   hasOtherChoices,
   running,
   onSend,
-  onStop,
 }: RealComposerProps) => {
   const { t, locale } = usePreferences();
   const id = useId();
@@ -78,8 +77,7 @@ export const RealComposer = ({
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        if (running) onStop();
-        else void check();
+        void check();
       }}
     >
       {/* During the own question, the reason would be this very question. */}
@@ -138,20 +136,12 @@ export const RealComposer = ({
           </p>
         )}
       </div>
-      <p className="helper">{t(running ? 'real.stopNote' : 'real.newConversation')}</p>
+      <p className="helper">{t('real.newConversation')}</p>
       <div className="composer-actions">
-        {/* One button in one place, so keyboard focus survives the change. */}
-        <button
-          type="submit"
-          className={running ? 'button button-secondary' : 'button'}
-          aria-disabled={!running && (isChecking || isOff)}
-        >
-          {running ? (
-            <Square size={16} aria-hidden="true" />
-          ) : (
-            <ReceiptText size={16} aria-hidden="true" />
-          )}
-          {t(running ? 'real.stop' : isChecking ? 'server.working' : 'real.check')}
+        {/* It never becomes the button that stops the answer. See `RealRunning`. */}
+        <button type="submit" className="button" aria-disabled={isChecking || isOff || running}>
+          <ReceiptText size={16} aria-hidden="true" />
+          {t(isChecking ? 'server.working' : 'real.check')}
         </button>
       </div>
       {asked !== null && (

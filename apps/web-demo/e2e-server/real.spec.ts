@@ -305,6 +305,93 @@ for (const locale of ['id', 'en'] as const) {
     await expect(page.getByText(t('real.costNotHere'))).toBeVisible();
   });
 
+  test.describe('one confirmation', () => {
+    test.use({ hasTouch: true });
+
+    test(`sends one question, and only a press of its own stops it (${locale})`, async ({
+      page,
+      real,
+    }) => {
+      await real.approve(real.person, REAL_PER_CALL * 20);
+      await enter(page, real.person);
+      const stops: string[] = [];
+      page.on('request', (request) => {
+        if (request.url().endsWith('/cancel')) stops.push(request.url());
+      });
+      const send = page.getByRole('dialog').getByRole('button', { name: HIGHEST[locale] });
+      const middle = async () => {
+        await settled(page);
+        const box = await send.boundingBox();
+        if (!box) throw new Error('The button is on the screen');
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      };
+      const enterTwice = (delay: number) => async () => {
+        await send.focus();
+        await page.keyboard.press('Enter');
+        await page.waitForTimeout(delay);
+        await page.keyboard.press('Enter');
+      };
+      const presses: readonly (readonly [string, () => Promise<void>])[] = [
+        ['Enter twice at once', enterTwice(0)],
+        ['Enter twice after 75 ms', enterTwice(75)],
+        ['Enter twice after 250 ms', enterTwice(250)],
+        [
+          'a held Enter key',
+          async () => {
+            await send.focus();
+            for (let repeat = 0; repeat < 15; repeat += 1) {
+              await page.keyboard.down('Enter');
+              await page.waitForTimeout(30);
+            }
+            await page.keyboard.up('Enter');
+          },
+        ],
+        [
+          'a double click',
+          async () => {
+            const { x, y } = await middle();
+            await page.mouse.dblclick(x, y, { delay: 40 });
+          },
+        ],
+        [
+          'a double tap',
+          async () => {
+            const { x, y } = await middle();
+            await page.touchscreen.tap(x, y);
+            await page.touchscreen.tap(x, y);
+          },
+        ],
+      ];
+      const stop = button(page, t('real.stop'));
+      for (const [index, [name, press]] of presses.entries()) {
+        await page.goto('/#chat/new');
+        await check(page, `wait Halo ${index}`);
+        await expect(send).toBeVisible();
+        await press();
+        await expect.poll(() => real.provider.arrived.length, name).toBe(index + 1);
+        await expect(page).toHaveURL(/#chat\/(?!new)/);
+        await page.waitForTimeout(300);
+        await expect(stop, name).toBeVisible();
+        expect(stops, name).toHaveLength(index);
+
+        // The second half of a double click that began somewhere else is no decision.
+        await stop.dispatchEvent('click', { detail: 2 });
+        expect(stops, name).toHaveLength(index);
+        // One press of its own is enough. The keyboard reaches the button with one step.
+        if (name.includes('double')) await stop.click();
+        else {
+          await page.keyboard.press('Tab');
+          await expect(stop, name).toBeFocused();
+          await page.keyboard.press('Enter');
+        }
+        await expect(notice(page), name).toContainText(t('real.ended.stopped'));
+        expect(stops, name).toHaveLength(index + 1);
+        // The button is gone, and the focus has a place.
+        await expect(page.locator('main h1')).toBeFocused();
+      }
+    });
+  });
+
   test(`a question goes on after the page was reloaded (${locale})`, async ({ page, real }) => {
     await real.approve();
     await enter(page, real.person);

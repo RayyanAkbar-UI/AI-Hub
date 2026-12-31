@@ -24,6 +24,7 @@ import { memoryConsentOf } from './memory.ts';
 import { OutdatedConsent } from './MemoryConsent.tsx';
 import { usePreferences } from './preferences.tsx';
 import { RealEnd } from './RealEnd.tsx';
+import { RealRunning } from './RealRunning.tsx';
 import { isRealConversation, useReal } from './real-answers.ts';
 import { navigate, type TaskView } from './route.ts';
 import { textOf, visibleRun } from './run-view.ts';
@@ -205,6 +206,10 @@ export const TaskPage = ({
   // It holds one real question. Nothing simulated is ever added to it.
   const isRealOne = isRealConversation(conversation);
   const isReal = isRealOne || isAskingReal;
+  const isRealHere =
+    !isTemporary &&
+    run?.mode === 'live' &&
+    (run.conversationId === null || run.conversationId === conversation?.id);
   const { canStoreFiles } = workspace;
   const hasConsent = memoryConsentOf(state, canStoreFiles) !== undefined;
   const isInProject = (item: { readonly projectId: Uuid }): boolean =>
@@ -555,7 +560,10 @@ export const TaskPage = ({
 
       {hasEnded && <EndedNote text="access.noTask" />}
 
-      {isRealOne && <RealEnd running={run?.conversationId === conversation?.id} onStop={stop} />}
+      {/* In one place from the confirmation to the end, so that it keeps the focus. */}
+      {isRealHere && <RealRunning isNew={run.conversationId === null} onStop={stop} />}
+
+      {isRealOne && !isRealHere && <RealEnd />}
 
       {onAskReal && (
         <div className="answer-mode">
@@ -625,7 +633,6 @@ export const TaskPage = ({
               },
             })
           }
-          onStop={stop}
         />
       )}
 

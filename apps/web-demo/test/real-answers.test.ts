@@ -277,7 +277,6 @@ describe('the form for a real question', () => {
           hasOtherChoices: true,
           running: false,
           onSend: () => undefined,
-          onStop: () => undefined,
         }),
       ),
     );

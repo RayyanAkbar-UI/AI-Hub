@@ -55,10 +55,10 @@ export interface RealComposerProps {
   readonly onQuestion: (text: string) => void;
   /** The person has chosen something for a simulated task that is not sent here. */
   readonly hasOtherChoices: boolean;
+  /** Something is being answered. It has a button of its own to stop it. */
   readonly running: boolean;
   /** Called only after the person has accepted this cost for this question. */
   readonly onSend: (question: RealQuestion) => void;
-  readonly onStop: () => void;
 }
 
 export interface RealQuestion {
